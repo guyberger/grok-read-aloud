@@ -798,15 +798,25 @@ hidden, and an index of every post holds more text than the one post on screen,
 so an unfiltered score picks the stale copy and then finds nothing in it but
 hidden nodes.
 
-The walk is the rendered tree. An open shadow root is entered, and a slot
-contributes the nodes it shows — assigned ones, or its fallback when nothing
-is assigned — so an article drawn inside a component is read, highlighted and
-clickable in the same places a light-DOM article is. Text the shadow does not
-show is left out. A closed shadow root cannot be seen.
+The walk is the rendered tree. A shadow root replaces the host's light
+children, and a slot contributes the nodes it shows — assigned ones, or its
+fallback when nothing is assigned — so an article drawn inside a component is
+read, highlighted and clickable in the same places a light-DOM article is.
+Text the shadow does not show is left out. An open root is `element.shadowRoot`.
+A closed one is not visible to a content script; Chrome exposes it through
+`chrome.dom.openOrClosedShadowRoot`, which needs no extra permission. Where
+that API is absent the closed root stays closed, and the light children are
+still not read when they paint nothing. A user-agent shadow (a dialog's
+backdrop, a control inside an input) is not the article, and is left alone.
 
 An `<article>` does not win just for being an article. One that sits in an
 aside, a complementary landmark, or a recommendation card loses to a story
-with more text. It is still read when it is the only thing on the page.
+with more text. It is still read when it is the only thing on the page. A
+painted `<main>`, or `role=main`, outranks a longer article outside it: the
+landmark is the story the page named, and the box has to actually be painted,
+so a hidden route left in the tree does not count. Among several painted
+mains the larger box is the one on screen. An article inside that landmark
+still wins on text, which keeps the entry when the entry is the article.
 
 "Rendered" is decided by walking the ancestors and reading computed styles
 rather than by `Element.checkVisibility`, which reports anything without a
@@ -878,6 +888,12 @@ An inline box ignores a height, so the words in it stay, and a
 `display: contents` wrapper has no box for a height to collapse. Opening the
 box — giving it a size again — reads what it was holding.
 
+A box flattened on both axes is the same absence without a clip. `transform:
+scale(0)` and a light child a shadow root never slotted both lay out as
+0×0, and neither is read. One axis remaining is still a line: a `<br>`, a
+rule, or text spilling out of a zero height. Glyphs drawn outside an empty
+box are ink, and they stay.
+
 `inert` is the same kind of absence, and it does not show up in the box
 either. The attribute leaves the subtree painted and takes it out of reach:
 a slide waiting off to the side of a carousel, a panel the page has not
@@ -913,6 +929,13 @@ is not a header is the site header and is left out. On the body, when the
 read has fallen back to the whole page, the site banner goes with the rest of
 the furniture. A selection of the landmark is read anyway: it is the thing
 that was pointed at, and a selection that merely contains one reads it too.
+
+An open dialog is furniture when it sits on top of an article, and it is the
+page when the rest of the document has nothing left to read once furniture is
+removed. That includes a notice that is the only prose, and one wrapped in a
+landmark that would otherwise be chosen and then dropped as chrome. The
+dialog becomes the root, so its own text is not skipped with it. A dialog
+beside a real article stays unread.
 
 A space the page drew is kept, including one that sits in a text node of its
 own between two inline elements. `<em>only</em> <em>while</em>` is "only
@@ -2014,15 +2037,17 @@ plays, so that playback is really tested — out of the speakers.
   it only for an allowlist of extension ids, which this is not. With neither,
   the popup says the document could not be read rather than reading the menu
   bar aloud.
-- **Readable-content detection is heuristic.** It looks for `<article>`,
-  `[role=main]` and `<main>` first, then falls back to scoring text density,
-  and if the winner yields almost nothing it reads the visible body instead,
-  minus navigation, headers, sidebars and footers, including when those are
-  landmark roles on a div. An article inside a sidebar or a recommendation
-  does not outrank the story. Open shadow roots are part of the rendered
-  tree; a closed one cannot be read. On an unusual layout it may
-  read too much or too little; selecting the text you want and reading the
-  selection always works.
+- **Readable-content detection is heuristic.** It looks for a painted
+  `<main>` or `[role=main]` first, then `<article>` and the other content
+  containers, and if the winner yields almost nothing it reads the visible
+  body instead, minus navigation, headers, sidebars and footers, including
+  when those are landmark roles on a div. An article inside a sidebar or a
+  recommendation does not outrank the story, and a longer article outside
+  `<main>` does not either. An open dialog that holds an otherwise empty
+  page is read; one sitting on an article is not. Shadow roots are part of
+  the rendered tree, including a closed root where the browser exposes it
+  to the extension. On an unusual layout it may read too much or too little;
+  selecting the text you want and reading the selection always works.
 - **A superscript number with no link and no citation class is read.** It is
   how an exponent is written (`mc²`), and it is also how a few pages write a
   footnote that points nowhere. Brackets, daggers, a `doc-noteref`, a citation
