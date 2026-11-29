@@ -771,6 +771,28 @@ async function handle(request, response) {
         });
         return;
       }
+      if (mode === "offset-timestamps") {
+        // Times are still one span per character, but the clock starts later
+        // than the audio. A real alignment pass can do this when its origin
+        // is not the first sample.
+        console.log("tts: injected timestamps offset past the audio");
+        const duration = Number((text.length * SECONDS_PER_CHAR).toFixed(3));
+        const stamps = timestampsFor(text);
+        const shift = 5;
+        send(response, 200, {
+          audio: renderWav(text, duration).toString("base64"),
+          content_type: "audio/wav",
+          duration,
+          audio_timestamps: {
+            graph_chars: stamps.graph_chars,
+            graph_times: stamps.graph_times.map(([start, end]) => [
+              Number((start + shift).toFixed(4)),
+              Number((end + shift).toFixed(4)),
+            ]),
+          },
+        });
+        return;
+      }
     }
     const duration = Number((text.length * SECONDS_PER_CHAR).toFixed(3));
     const format = body.output_format ?? {};
