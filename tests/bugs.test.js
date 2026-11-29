@@ -313,6 +313,8 @@ const SECTION_NUMBER_BUG = "A same-page link that is only a number is dropped fr
 const SCALED_TEXT_BUG = "Text scaled to nothing is still read aloud";
 const CLOSED_SHADOW_BUG = "A closed shadow host reads hidden light text instead of the words on screen";
 const PRESERVED_BREAK_BUG = "A preserved line break is spoken as a space";
+const IFRAME_ARTICLE_BUG = "A same-origin iframe article is skipped and only the outer caption is read";
+const OFFSET_TIMESTAMPS_BUG = "Timestamps that start after the audio leave the spoken words unhighlighted";
 
 const SENTENCE_OPENER = "TOKENOPEN The sluice was shut at dawn.";
 const SENTENCE_HEAD = "TOKENLONG The keeper walked the whole length of the dam";
@@ -1278,6 +1280,80 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   test("a break element keeps the two lines apart", { skip }, async () => {
     const result = await laidOut(`<article><p>LINEONE the sluice was shut<br>LINETWO the brake was checked</p></article>`);
     assert.match(result.text, /LINEONE the sluice was shut\nLINETWO the brake was checked/);
+  });
+
+  test("timestamps on the audio clock highlight the word being spoken", () => {
+    const text = "One two three four five";
+    const timing = fakeTimestamps(text, 0.2);
+    const timeline = buildChunkTimeline({ text, graphChars: timing.graphChars, graphTimes: timing.graphTimes, duration: timing.duration });
+    const index = loadContentNamespace().util.lastAtOrBefore(timeline.words, 0.5);
+    const word = text.slice(timeline.words[index].start, timeline.words[index].end);
+    assert.equal(word, "One");
+  });
+
+  test(OFFSET_TIMESTAMPS_BUG, { todo: OFFSET_TIMESTAMPS_BUG }, () => {
+    const text = "One two three four five";
+    const timing = fakeTimestamps(text, 0.2);
+    const shift = 5;
+    for (let run = 0; run < 2; run += 1) {
+      const timeline = buildChunkTimeline({
+        text,
+        graphChars: timing.graphChars,
+        graphTimes: timing.graphTimes.map(([start, end]) => [start + shift, end + shift]),
+        duration: timing.duration,
+      });
+      const index = loadContentNamespace().util.lastAtOrBefore(timeline.words, 0.5);
+      assert.ok(index >= 0, `run ${run} highlighted nothing while the clip was playing`);
+      const word = text.slice(timeline.words[index].start, timeline.words[index].end);
+      assert.equal(word, "One");
+    }
+  });
+
+  test("a same-origin frame is in the document", { skip }, async () => {
+    const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+    pages.push(page);
+    const result = await page.evaluate(`
+      (async () => {
+        document.body.innerHTML = '<p id="cap">CAPTIONTOKEN the outside caption.</p><iframe id="frame" srcdoc="<article><p>INNERTOKEN the framed article about the sluice.</p></article>"></iframe>';
+        const frame = document.getElementById("frame");
+        const deadline = performance.now() + 2000;
+        while (performance.now() < deadline && !frame.contentDocument?.body?.innerText?.includes("INNERTOKEN")) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const rect = frame.getBoundingClientRect();
+        return { inner: frame.contentDocument?.body?.innerText || "", height: rect.height };
+      })()
+    `);
+    assert.match(result.inner, /INNERTOKEN/);
+    assert.ok(result.height > 0, JSON.stringify(result));
+  });
+
+  test(IFRAME_ARTICLE_BUG, { skip, todo: IFRAME_ARTICLE_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+      pages.push(page);
+      const result = await page.evaluate(`
+        (async () => {
+          document.body.innerHTML = '<article><p>CAPTIONTOKEN the outside caption.</p><iframe id="frame" srcdoc="<article><p>INNERTOKEN the framed article about the sluice and the wheel.</p></article>"></iframe></article>';
+          const frame = document.getElementById("frame");
+          const deadline = performance.now() + 2000;
+          while (performance.now() < deadline && !frame.contentDocument?.body?.innerText?.includes("INNERTOKEN")) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const rect = frame.getBoundingClientRect();
+          const doc = globalThis.__readAloud.extract.extract("page");
+          return {
+            inner: frame.contentDocument?.body?.innerText || "",
+            height: rect.height,
+            text: doc?.text || "",
+          };
+        })()
+      `);
+      assert.match(result.inner, /INNERTOKEN/);
+      assert.ok(result.height > 20, JSON.stringify(result));
+      assert.match(result.text, /CAPTIONTOKEN/);
+      assert.match(result.text, /INNERTOKEN/);
+    }
   });
 
   test(PRESERVED_BREAK_BUG, { skip, todo: PRESERVED_BREAK_BUG }, async () => {
