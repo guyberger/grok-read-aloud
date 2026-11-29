@@ -112,15 +112,89 @@
     return false;
   }
 
+  // Whether a host's shadow root was already asked. Reset with the clip
+  // cache: a component can attach its shadow between one read and the next.
+  let shadowCache = new WeakMap();
+
+  /**
+   * The shadow root `element` renders, open or closed.
+   *
+   * An open root is `element.shadowRoot`. A closed one is not: the page that
+   * called `attachShadow({ mode: "closed" })` is the only script that was
+   * given the reference, and a content script does not share that realm.
+   * Chrome exposes the closed root to an extension through
+   * `chrome.dom.openOrClosedShadowRoot`, which needs no extra permission.
+   * Where that API is absent — a page script, and Firefox — a closed root
+   * stays closed.
+   *
+   * User-agent shadows (the controls inside an input or a video) are left
+   * alone. Those hosts are already skipped, and reading their private tree
+   * would speak the control labels.
+   */
+  function hostedShadow(element) {
+    if (!isElementNode(element)) return null;
+    const known = shadowCache.get(element);
+    if (known !== undefined) return known;
+    let root = element.shadowRoot || null;
+    if (!root && !SKIP_TAGS.has(tagOf(element))) {
+      const opener = globalThis.chrome?.dom?.openOrClosedShadowRoot;
+      if (typeof opener === "function") {
+        try {
+          root = opener.call(globalThis.chrome.dom, element) || null;
+        } catch {
+          root = null;
+        }
+      }
+      // A closed author shadow replaces its light children, so they have no
+      // box. A user-agent shadow (a dialog's backdrop, a control) does not:
+      // the light tree is what the page shows, and taking the shadow instead
+      // would drop it. Keep the author root; leave the user-agent one.
+      if (root && lightPaints(element)) root = null;
+    }
+    shadowCache.set(element, root);
+    return root;
+  }
+
+  /** Whether any light child of `element` has a box of its own. */
+  function lightPaints(element) {
+    const kids = element.childNodes;
+    if (!kids) return false;
+    for (let i = 0; i < kids.length; i += 1) {
+      const child = kids[i];
+      if (child.nodeType === Node.TEXT_NODE) {
+        if (textHasInk(child)) return true;
+        continue;
+      }
+      if (!isElementNode(child)) continue;
+      const box = child.getBoundingClientRect();
+      if (box.width > COLLAPSED_PX && box.height > COLLAPSED_PX) return true;
+    }
+    return false;
+  }
+
+  /** Whether `shadow` assigns `node` to a slot it actually shows. */
+  function shadowShows(shadow, node) {
+    if (!shadow?.querySelectorAll) return false;
+    for (const slot of shadow.querySelectorAll("slot")) {
+      if (typeof slot.assignedNodes !== "function") continue;
+      for (const assigned of slot.assignedNodes({ flatten: true })) {
+        if (assigned === node) return true;
+        if (isElementNode(assigned) && assigned.contains(node)) return true;
+      }
+    }
+    return false;
+  }
+
   /**
    * Rendered children, in order.
    *
-   * An open shadow root replaces the host's light children. A slot contributes
-   * the nodes it shows — its assigned nodes, or its fallback when nothing is
+   * A shadow root replaces the host's light children. A slot contributes the
+   * nodes it shows — its assigned nodes, or its fallback when nothing is
    * assigned. Light children of a shadow host are reached only through a
-   * slot, so a node the shadow does not show is not visited. A closed shadow
-   * root cannot be seen (`shadowRoot` is null); its light children are walked
-   * as they always were.
+   * slot, so a node the shadow does not show is not visited. A closed root
+   * is entered when `hostedShadow` can see it; otherwise its light children
+   * are what the walk still has, and a later check drops the ones that
+   * paint nothing.
    */
   function composedKids(node) {
     if (!node) return [];
@@ -129,7 +203,10 @@
       if (assigned.length) return [...assigned];
       return expandSlots(node);
     }
-    if (isElementNode(node) && node.shadowRoot) return composedKids(node.shadowRoot);
+    if (isElementNode(node)) {
+      const shadow = hostedShadow(node);
+      if (shadow) return composedKids(shadow);
+    }
     return expandSlots(node);
   }
 
@@ -168,12 +245,12 @@
     return kids.length ? kids[0] : null;
   }
 
-  /** Whether `element` or a descendant hosts an open shadow root. */
-  function hasOpenShadow(element) {
+  /** Whether `element` or a descendant hosts a shadow root the walk can enter. */
+  function hasShadowTree(element) {
     if (!isElementNode(element)) return false;
-    if (element.shadowRoot) return true;
+    if (hostedShadow(element)) return true;
     for (const host of element.querySelectorAll("*")) {
-      if (host.shadowRoot) return true;
+      if (hostedShadow(host)) return true;
     }
     return false;
   }
@@ -231,7 +308,75 @@
     if (style.contentVisibility === "hidden") return false;
     // Still in the tree, and none of the checks above notice it, but not on
     // the page. See `takenOutOfSight`.
-    return !takenOutOfSight(element, style);
+    if (takenOutOfSight(element, style)) return false;
+    // A box the layout has flattened to nothing on both axes — scaled away,
+    // or a light child a shadow root never slotted — paints no ink. One axis
+    // remaining is a line break or a rule, or text spilling out of a zero
+    // height, and that stays.
+    return paints(element, style);
+  }
+
+  /**
+   * Whether `element` puts ink on the page.
+   *
+   * `display: contents` has no box and is not hidden: its children are the
+   * ink. A border box that still has one axis — a line break, a rule, text
+   * spilling out of a zero height — is ink. Both axes gone is nothing,
+   * unless the glyphs themselves are drawn outside that empty box.
+   */
+  function paints(element, style) {
+    if (style.display === "contents") return true;
+    const rect = element.getBoundingClientRect();
+    if (rect.width > COLLAPSED_PX || rect.height > COLLAPSED_PX) return true;
+    const range = document.createRange();
+    try {
+      range.selectNodeContents(element);
+    } catch {
+      return false;
+    }
+    for (const box of range.getClientRects()) {
+      if (box.width > COLLAPSED_PX && box.height > COLLAPSED_PX) return true;
+    }
+    return false;
+  }
+
+  /** Whether `node`'s glyphs occupy a box. Whitespace the layout kept does. */
+  function textHasInk(node) {
+    const range = document.createRange();
+    try {
+      range.selectNodeContents(node);
+    } catch {
+      return false;
+    }
+    for (const box of range.getClientRects()) {
+      if (box.width > COLLAPSED_PX && box.height > COLLAPSED_PX) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether `node` is light text a shadow host does not paint.
+   *
+   * The rendered tree already skips it when the shadow can be entered. This
+   * is the other case: a closed root the walk could not open, so the light
+   * child is still in the tree and its box is empty, while the host has the
+   * size of the shadow that replaced it. A slotted node is the shadow's
+   * text and stays. A normal paragraph has ink of its own and stays.
+   */
+  function unpaintedLightText(node) {
+    if (node.nodeType !== Node.TEXT_NODE) return false;
+    const parent = node.parentElement;
+    if (!parent || node.parentNode !== parent) return false;
+    if (node.assignedSlot || parent.assignedSlot) return false;
+    const shadow = hostedShadow(parent);
+    if (shadow) return !shadowShows(shadow, node);
+    const box = parent.getBoundingClientRect();
+    if (box.width <= COLLAPSED_PX || box.height <= COLLAPSED_PX) return false;
+    for (const child of parent.children) {
+      const childBox = child.getBoundingClientRect();
+      if (childBox.width > COLLAPSED_PX && childBox.height > COLLAPSED_PX) return false;
+    }
+    return !textHasInk(node);
   }
 
   /**
@@ -1061,9 +1206,9 @@
       if (tag === "A") linked += node.textContent.length;
     };
     // The light-DOM path is the one every existing page is scored by.
-    // Open shadow roots are outside querySelectorAll, so a host whose
-    // article is drawn in one is scored from the rendered tree instead.
-    if (!hasOpenShadow(element)) {
+    // Shadow roots are outside querySelectorAll, so a host whose article
+    // is drawn in one is scored from the rendered tree instead.
+    if (!hasShadowTree(element)) {
       for (const node of element.querySelectorAll("p, li, h1, h2, h3, h4, blockquote")) add(node);
       for (const node of element.querySelectorAll("a")) add(node);
     } else {
@@ -1072,14 +1217,15 @@
     return total - linked * 1.5;
   }
 
-  /** `selector` matches in the document and in every open shadow root. */
+  /** `selector` matches in the document and in every shadow root the walk can enter. */
   function queryAllDeep(selector) {
     const found = [];
     const visit = (root) => {
       if (!root.querySelectorAll) return;
       found.push(...root.querySelectorAll(selector));
       for (const host of root.querySelectorAll("*")) {
-        if (host.shadowRoot) visit(host.shadowRoot);
+        const shadow = hostedShadow(host);
+        if (shadow) visit(shadow);
       }
     };
     visit(document);
@@ -1087,12 +1233,131 @@
   }
 
   function paragraphCount(element) {
-    if (!hasOpenShadow(element)) return element.querySelectorAll("p").length;
+    if (!hasShadowTree(element)) return element.querySelectorAll("p").length;
     let count = 0;
     walkComposed(element, (node) => {
       if (isElementNode(node) && node.tagName === "P") count += 1;
     });
     return count;
+  }
+
+  // A candidate has to clear this before it is trusted over the body.
+  // Below it, the guess is a label or a blurb, and the body is the page.
+  const MIN_CANDIDATE_SCORE = 400;
+
+  /** Whether `element` is the page's main landmark, by tag or by role. */
+  function isMainLandmark(element) {
+    return tagOf(element) === "MAIN" || landmarkRole(element) === "main";
+  }
+
+  /**
+   * Painted area of `element`, in CSS pixels squared.
+   *
+   * A `display: contents` landmark has no box; its children are the paint.
+   * An empty or flattened box is not a landmark the page is showing.
+   */
+  function paintedArea(element) {
+    const style = getComputedStyle(element);
+    if (style.display === "contents") {
+      let area = 0;
+      for (const child of element.children) area += paintedArea(child);
+      return area;
+    }
+    if (style.display === "none") return 0;
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= COLLAPSED_PX || rect.height <= COLLAPSED_PX) return 0;
+    return rect.width * rect.height;
+  }
+
+  /** The highest-scoring row matching `pred`. The first of two equal scores wins. */
+  function bestRow(rows, pred) {
+    let best = null;
+    for (const row of rows) {
+      if (!pred(row)) continue;
+      if (!best || row.score > best.score) best = row;
+    }
+    return best;
+  }
+
+  /**
+   * The content root inside a painted main landmark, or null when the page
+   * has none that clears the bar.
+   *
+   * Character count is how two articles are compared. It is not how an
+   * article is compared with the main landmark: a longer feature sitting
+   * outside `<main>` is not the story the page named. The landmark has to
+   * be painted — a hidden route left in the tree has no area — and among
+   * several painted mains the larger box is the one on screen. An article
+   * inside that landmark still wins on text, which is what keeps the entry
+   * rather than the landmark element when the entry is the article.
+   */
+  function pickLandmark(rows) {
+    let landmark = null;
+    let landmarkArea = 0;
+    for (const row of rows) {
+      if (!row.landmark || row.inert || row.marginal || row.score <= MIN_CANDIDATE_SCORE) continue;
+      const area = paintedArea(row.element);
+      if (area <= 0) continue;
+      if (!landmark || area > landmarkArea || (area === landmarkArea && row.score > landmark.score)) {
+        landmark = row;
+        landmarkArea = area;
+      }
+    }
+    if (!landmark) return null;
+    let inside = null;
+    for (const row of rows) {
+      if (row.element === landmark.element || row.inert || row.marginal) continue;
+      if (row.score <= MIN_CANDIDATE_SCORE) continue;
+      if (!flatContains(landmark.element, row.element)) continue;
+      if (!inside || row.score > inside.score) inside = row;
+    }
+    return (inside || landmark).element;
+  }
+
+  /**
+   * Whether `element` is an open dialog the page is actually showing.
+   * A closed `<dialog>` is `display: none`. A landmark role has no open
+   * flag; visibility is decided by the caller.
+   */
+  function dialogShowing(element) {
+    if (tagOf(element) === "DIALOG") return element.open === true;
+    const role = landmarkRole(element);
+    return role === "dialog" || role === "alertdialog";
+  }
+
+  /**
+   * An open dialog that holds the readable page, or null.
+   *
+   * A dialog is furniture when it sits on top of an article: the article is
+   * what was asked for. It is the page when the rest of the document, with
+   * that furniture removed, has nothing left to read — a notice that is the
+   * only prose, including one wrapped in a landmark that would otherwise
+   * be chosen and then dropped as chrome. The innermost dialog wins when
+   * one is nested in another, so its prose is not skipped as a dialog
+   * inside the outer one. A larger box wins between siblings.
+   */
+  function pageHoldingDialog(cache) {
+    const inert = new Map();
+    const rows = [];
+    for (const element of queryAllDeep("dialog, [role='dialog'], [role='alertdialog']")) {
+      if (!dialogShowing(element) || !visible(element, cache)) continue;
+      if (element.hasAttribute("inert") || inInert(element, document.body, inert)) continue;
+      const area = paintedArea(element);
+      if (area <= 0) continue;
+      const score = textWeight(element, cache, inert);
+      if (score <= 0) continue;
+      rows.push({ element, area, score });
+    }
+    if (!rows.length) return null;
+    const outside = buildFrom(document.body, null, PAGE_CHROME_TAGS, cache, {});
+    if ((outside?.text.trim().length ?? 0) >= MIN_PAGE_CHARS) return null;
+    rows.sort((a, b) => {
+      if (flatContains(a.element, b.element)) return 1;
+      if (flatContains(b.element, a.element)) return -1;
+      if (b.area !== a.area) return b.area - a.area;
+      return b.score - a.score;
+    });
+    return rows[0].element;
   }
 
   /**
@@ -1117,38 +1382,43 @@
    * story that clears the threshold. It is still the page when nothing
    * else does — a document that is only that card should be read, not
    * skipped.
+   *
+   * A painted `<main>` (or `role=main`) outranks a longer article outside
+   * it. See `pickLandmark`. An open dialog that holds an otherwise empty
+   * page is the root, so its prose is not dropped as furniture.
    */
   function findMainContent(cache = new Map()) {
     clipCache = new WeakMap();
+    shadowCache = new WeakMap();
     const inert = new Map();
-    let best = null;
-    let bestScore = 0;
-    let inertBest = null;
-    let inertScore = 0;
-    let marginalBest = null;
-    let marginalScore = 0;
+    const rows = [];
+    const seen = new Set();
 
     const rank = (element) => {
-      if (!visible(element, cache)) return;
-      const score = textWeight(element, cache, inert);
-      if (element.hasAttribute("inert")) {
-        if (score > inertScore) {
-          inertBest = element;
-          inertScore = score;
-        }
-        return;
-      }
-      if (inMarginal(element)) {
-        if (score > marginalScore) {
-          marginalBest = element;
-          marginalScore = score;
-        }
-        return;
-      }
-      if (score > bestScore) {
-        best = element;
-        bestScore = score;
-      }
+      if (seen.has(element) || !visible(element, cache)) return;
+      seen.add(element);
+      rows.push({
+        element,
+        score: textWeight(element, cache, inert),
+        inert: element.hasAttribute("inert"),
+        marginal: inMarginal(element),
+        landmark: isMainLandmark(element),
+      });
+    };
+
+    const choose = (allowMarginal) => {
+      const landmark = pickLandmark(rows);
+      if (landmark) return landmark;
+      const best = bestRow(rows, (row) => !row.inert && !row.marginal);
+      if (best && best.score > MIN_CANDIDATE_SCORE) return best.element;
+      // An inert article is the page when nothing rendered cleared the bar.
+      // A plain div does not get to outscore it by being considered afterwards.
+      const inertBest = bestRow(rows, (row) => row.inert);
+      if (inertBest && inertBest.score > MIN_CANDIDATE_SCORE) return inertBest.element;
+      if (!allowMarginal) return null;
+      const marginalBest = bestRow(rows, (row) => row.marginal && !row.inert);
+      if (marginalBest && marginalBest.score > MIN_CANDIDATE_SCORE) return marginalBest.element;
+      return null;
     };
 
     // Selector matches are considered before plain containers, and the
@@ -1157,20 +1427,18 @@
     for (const selector of MAIN_SELECTORS) {
       for (const element of queryAllDeep(selector)) rank(element);
     }
-    if (best && bestScore > 400) return best;
-    // An inert article is the page when nothing rendered cleared the bar.
-    // A plain div does not get to outscore it by being considered afterwards.
-    if (inertBest && inertScore > 400) return inertBest;
+    const fromSelectors = choose(false);
+    if (fromSelectors) return fromSelectors;
 
-    best = null;
-    bestScore = 0;
     for (const element of queryAllDeep("div, section, td")) {
       if (paragraphCount(element) < 3) continue;
       rank(element);
     }
-    if (best && bestScore > 400) return best;
-    if (marginalBest && marginalScore > 400) return marginalBest;
-    if (inertBest && inertScore > 400) return inertBest;
+    const fromBlocks = choose(true);
+    if (fromBlocks) return fromBlocks;
+
+    const dialog = pageHoldingDialog(cache);
+    if (dialog) return dialog;
     return document.body;
   }
 
@@ -1288,6 +1556,9 @@
       // After visibility, so a hidden subtree is not measured. A line the
       // indent pushed out has a normal box and would otherwise be read.
       if (indentHides(node)) return false;
+      // A light child of a shadow host has a normal parent box — the host
+      // is as tall as the shadow — and no glyphs of its own.
+      if (unpaintedLightText(node)) return false;
       if (skippedAncestor(parent)) return false;
       return true;
     };
@@ -1597,6 +1868,7 @@
    */
   function extract(scope, { readCodeBlocks = false, root: given = null } = {}) {
     clipCache = new WeakMap();
+    shadowCache = new WeakMap();
     blockOf = new WeakMap();
     indentOf = new WeakMap();
     const options = { readCodeBlocks };
@@ -1644,6 +1916,20 @@
       if (fallback && fallback.text.trim().length > (built?.text.trim().length ?? 0)) {
         built = fallback;
         root = body;
+      }
+    }
+
+    // A landmark that holds nothing but an open dialog reads as empty: the
+    // dialog is furniture once the landmark is the root. When that guess and
+    // the body fallback are both nearly empty, the dialog is the page.
+    if (!built || built.text.trim().length < MIN_PAGE_CHARS) {
+      const dialog = pageHoldingDialog(cache);
+      if (dialog && dialog !== root) {
+        const fromDialog = buildFrom(dialog, null, CONTENT_CHROME_TAGS, cache, options);
+        if (fromDialog && fromDialog.text.trim().length > (built?.text.trim().length ?? 0)) {
+          built = fromDialog;
+          root = dialog;
+        }
       }
     }
 

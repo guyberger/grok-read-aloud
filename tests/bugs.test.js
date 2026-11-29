@@ -1103,7 +1103,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.text.includes("STORYTOKEN"));
   });
 
-  test(LONGER_ARTICLE_BUG, { skip, todo: LONGER_ARTICLE_BUG }, async () => {
+  test(LONGER_ARTICLE_BUG, { skip }, async () => {
     const story = "STORYTOKEN The mill pond fills through the sluice and the keeper writes the hour. ".repeat(6);
     const other = "OTHERTKEN The feature keeps going with another creek and another wheel. ".repeat(14);
     const html = `<main id="story"><h1>Tide mill</h1><p>${story}</p></main><article id="other"><h1>Feature</h1><p>${other}</p></article>`;
@@ -1179,7 +1179,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.text.includes("DIALOGTOKEN"), result.text.slice(0, 80));
   });
 
-  test(DIALOG_EMPTY_BUG, { skip, todo: DIALOG_EMPTY_BUG }, async () => {
+  test(DIALOG_EMPTY_BUG, { skip }, async () => {
     const sentence = "DIALOGTOKEN the notice is the prose the window is showing about the sluice and the wheel. ";
     const html = `<dialog open id="notice"><h1>The notice</h1><p>${sentence}</p><p>${sentence}</p><p>${sentence}</p></dialog>`;
     for (let run = 0; run < 2; run += 1) {
@@ -1216,7 +1216,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(!result.text.includes("HIDDENTOKEN"), result.text);
   });
 
-  test(SCALED_TEXT_BUG, { skip, todo: SCALED_TEXT_BUG }, async () => {
+  test(SCALED_TEXT_BUG, { skip }, async () => {
     const html = `<article><p>VISIBLETOKEN the paragraph on screen names the sluice and the wheel.</p><p id="gone" style="display:block;transform:scale(0);transform-origin:top left">SCALEDTOKEN scaled away</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -1249,7 +1249,12 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(!result.text.includes("LIGHTTOKEN"), result.text);
   });
 
-  test(CLOSED_SHADOW_BUG, { skip, todo: CLOSED_SHADOW_BUG }, async () => {
+  test(CLOSED_SHADOW_BUG, { skip }, async () => {
+    // These unit tests evaluate the extractor in the page world, where a
+    // closed root stays closed. The extension reads it through
+    // chrome.dom.openOrClosedShadowRoot; this stands in for that API with
+    // the root the fixture just created. The fuzz scenario drives the real
+    // one.
     const after = `
       const host = document.createElement("article");
       host.id = "host";
@@ -1260,6 +1265,14 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       light.id = "light";
       light.textContent = "LIGHTTOKEN these words are not painted because the closed shadow does not slot them.";
       host.append(light);
+      globalThis.chrome = {
+        dom: {
+          openOrClosedShadowRoot(element) {
+            if (element === host) return shadow;
+            return element.shadowRoot || null;
+          },
+        },
+      };
     `;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut("<p>placeholder</p>", after);
@@ -1275,6 +1288,55 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.ok(result.text.includes("SHADOWTOKEN"), result.text.slice(0, 120));
       assert.ok(!result.text.includes("LIGHTTOKEN"), result.text.slice(0, 120));
     }
+  });
+
+  test("unpainted light text of a closed shadow is not read when the shadow stays closed", { skip }, async () => {
+    const after = `
+      const host = document.createElement("article");
+      host.id = "host";
+      document.body.append(host);
+      host.attachShadow({ mode: "closed" }).innerHTML = "<p>SHADOWTOKEN painted but not reachable from this world.</p>";
+      const light = document.createElement("p");
+      light.id = "light";
+      light.textContent = "LIGHTTOKEN these words are not painted because the closed shadow does not slot them.";
+      host.append(light);
+    `;
+    const result = await laidOut(
+      "<p>VISIBLETOKEN the paragraph that is actually in the light tree stays readable.</p>",
+      after,
+    );
+    const box = await pages.at(-1).evaluate(`
+      (() => {
+        const light = document.getElementById("light").getBoundingClientRect();
+        return { height: Math.round(light.height), width: Math.round(light.width) };
+      })()
+    `);
+    assert.equal(box.height, 0, JSON.stringify(box));
+    assert.equal(box.width, 0, JSON.stringify(box));
+    assert.ok(result.text.includes("VISIBLETOKEN"), result.text);
+    assert.ok(!result.text.includes("LIGHTTOKEN"), result.text);
+  });
+
+  test("an article inside main beats a longer article outside it", { skip }, async () => {
+    const story = "STORYTOKEN The mill pond fills through the sluice and the keeper writes the hour. ".repeat(6);
+    const other = "OTHERTKEN The feature keeps going with another creek and another wheel. ".repeat(14);
+    const result = await laidOut(
+      `<main><article id="story"><h1>Tide mill</h1><p>${story}</p></article></main><article id="other"><h1>Feature</h1><p>${other}</p></article>`,
+    );
+    assert.equal(result.root, "story", result.text.slice(0, 80));
+    assert.ok(result.text.includes("STORYTOKEN"), result.text.slice(0, 80));
+    assert.ok(!result.text.includes("OTHERTKEN"), result.text.slice(0, 80));
+  });
+
+  test("an open dialog beside the article stays furniture", { skip }, async () => {
+    const story = "STORYTOKEN The mill pond fills through the sluice and the keeper writes the hour. ".repeat(8);
+    const notice = "DIALOGTOKEN the notice sits on top of the story and is not the page. ".repeat(6);
+    const result = await laidOut(
+      `<article id="story"><h1>Tide mill</h1><p>${story}</p></article><dialog open id="notice"><h1>Notice</h1><p>${notice}</p></dialog>`,
+    );
+    assert.equal(result.root, "story", result.text.slice(0, 80));
+    assert.ok(result.text.includes("STORYTOKEN"), result.text.slice(0, 80));
+    assert.ok(!result.text.includes("DIALOGTOKEN"), result.text.slice(0, 120));
   });
 
   test("a break element keeps the two lines apart", { skip }, async () => {

@@ -172,7 +172,6 @@ export function todayScenarios(ctx) {
   return [
     {
       name: "longer-article-wins",
-      bug: "A longer article outside main is read and the story in main is skipped",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`longer-main.html?seed=${SEED}&r=${repeat}`);
@@ -183,27 +182,24 @@ export function todayScenarios(ctx) {
         const deadline = Date.now() + 8000;
         while (Date.now() < deadline) {
           text = await spoken();
-          if (text.includes("OTHERTKEN")) break;
+          if (text.includes("STORYTOKEN")) break;
           await sleep(150);
         }
         const storyFirst = boxes.story && boxes.other && boxes.story.top < boxes.other.top;
-        const skipped = storyFirst && text.includes("OTHERTKEN") && !text.includes("STORYTOKEN") && playing.status === "playing";
+        const read =
+          storyFirst && text.includes("STORYTOKEN") && !text.includes("OTHERTKEN") && playing.status === "playing";
         const path = save(`bug-longer-article-${repeat}.json`, {
           seed: SEED,
           boxes,
           status: playing.status,
-          skipped,
+          read,
           spoken: text.slice(0, 500),
         });
-        if (skipped) {
-          await screenshot(`bug-longer-article-${repeat}.png`);
-          await screenshot("bug-longer-article.png");
-          save("bug-longer-article.json", { seed: SEED, boxes, spoken: text.slice(0, 500) });
-        }
+        if (read) await screenshot("main-story-reading.png");
         return {
-          ok: skipped,
-          detail: skipped
-            ? `main at ${boxes.story.top}px was skipped; the longer article at ${boxes.other.top}px was spoken`
+          ok: read,
+          detail: read
+            ? `main at ${boxes.story.top}px was spoken; the longer article at ${boxes.other.top}px was not`
             : `status ${playing.status} storyFirst ${storyFirst} spoken ${text.slice(0, 120)}`,
           evidence: path,
         };
@@ -299,7 +295,6 @@ export function todayScenarios(ctx) {
     },
     {
       name: "dialog-page-empty",
-      bug: "An open dialog that holds the page is read as empty",
       async run(repeat) {
         await applySettings({ chunkChars: 4000 });
         await navigate(`dialog-page.html?seed=${SEED}&r=${repeat}`);
@@ -311,35 +306,28 @@ export function todayScenarios(ctx) {
             return { shown, top: rect ? Math.round(rect.top) : null, height: rect ? Math.round(rect.height) : 0, width: rect ? Math.round(rect.width) : 0 };
           })()
         `);
-        const started = await control("start", { scope: "page", from: "start" });
-        const state = started?.state || {};
-        await sleep(300);
-        const sample = await probe();
-        const text = await spoken();
-        const reproduced =
-          box.shown &&
-          box.height > 40 &&
-          state.status === "error" &&
-          /readable text/i.test(state.error || "") &&
-          !text.includes("DIALOGTOKEN") &&
-          sample.paused !== false;
+        await control("start", { scope: "page", from: "start" });
+        const state = await until((sample) => sample.status === "playing" || sample.status === "error", 12000);
+        let text = "";
+        const deadline = Date.now() + 8000;
+        while (Date.now() < deadline) {
+          text = await spoken();
+          if (text.includes("DIALOGTOKEN")) break;
+          await sleep(150);
+        }
+        const read = box.shown && box.height > 40 && state.status === "playing" && text.includes("DIALOGTOKEN");
         const path = save(`bug-dialog-empty-${repeat}.json`, {
           seed: SEED,
           box,
           status: state.status,
           error: state.error || "",
-          paused: sample.paused,
           spoken: text.slice(0, 200),
         });
-        if (reproduced) {
-          await screenshot(`bug-dialog-empty-${repeat}.png`);
-          await screenshot("bug-dialog-empty.png");
-          save("bug-dialog-empty.json", { seed: SEED, box, error: state.error || "" });
-        }
+        if (read) await screenshot("dialog-page-reading.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `dialog is ${box.width}×${box.height} and on screen; read ended with "${state.error}"`
+          ok: read,
+          detail: read
+            ? `dialog is ${box.width}×${box.height} and its prose was spoken`
             : `status ${state.status} box ${JSON.stringify(box)} error ${state.error || ""} spoken ${text.slice(0, 80)}`,
           evidence: path,
         };
@@ -390,7 +378,6 @@ export function todayScenarios(ctx) {
     },
     {
       name: "scaled-text-read",
-      bug: "Text scaled to nothing is still read aloud",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`scaled-away.html?seed=${SEED}&r=${repeat}`);
@@ -407,26 +394,25 @@ export function todayScenarios(ctx) {
         const deadline = Date.now() + 8000;
         while (Date.now() < deadline) {
           text = await spoken();
-          if (text.includes("VISIBLETOKEN") && text.includes("SCALEDTOKEN")) break;
+          if (text.includes("VISIBLETOKEN")) break;
           await sleep(150);
         }
-        const reproduced =
-          playing.status === "playing" && box.height === 0 && box.width === 0 && text.includes("SCALEDTOKEN") && text.includes("VISIBLETOKEN");
+        const read =
+          playing.status === "playing" &&
+          box.height === 0 &&
+          box.width === 0 &&
+          text.includes("VISIBLETOKEN") &&
+          !text.includes("SCALEDTOKEN");
         const path = save(`bug-scaled-text-${repeat}.json`, {
           seed: SEED,
           box,
           status: playing.status,
           spoken: text.slice(0, 400),
         });
-        if (reproduced) {
-          await screenshot(`bug-scaled-text-${repeat}.png`);
-          await screenshot("bug-scaled-text.png");
-          save("bug-scaled-text.json", { seed: SEED, box, spoken: text.slice(0, 400) });
-        }
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `the scaled paragraph is ${box.width}×${box.height} and was still sent to be spoken`
+          ok: read,
+          detail: read
+            ? `the scaled paragraph is ${box.width}×${box.height} and was left unread`
             : `status ${playing.status} box ${JSON.stringify(box)} spoken ${text.slice(0, 140)}`,
           evidence: path,
         };
@@ -434,7 +420,6 @@ export function todayScenarios(ctx) {
     },
     {
       name: "closed-shadow-light",
-      bug: "A closed shadow host reads hidden light text instead of the words on screen",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`closed-light.html?seed=${SEED}&r=${repeat}`);
@@ -460,28 +445,24 @@ export function todayScenarios(ctx) {
           if (text.includes("LIGHTTOKEN") || text.includes("SHADOWTOKEN") || playing.status === "error") break;
           await sleep(150);
         }
-        const reproduced =
+        const read =
           playing.status === "playing" &&
           boxes.shadowOpen === false &&
           boxes.host.height > 10 &&
           boxes.light.height === 0 &&
-          text.includes("LIGHTTOKEN") &&
-          !text.includes("SHADOWTOKEN");
+          text.includes("SHADOWTOKEN") &&
+          !text.includes("LIGHTTOKEN");
         const path = save(`bug-closed-shadow-${repeat}.json`, {
           seed: SEED,
           boxes,
           status: playing.status,
           spoken: text.slice(0, 400),
         });
-        if (reproduced) {
-          await screenshot(`bug-closed-shadow-${repeat}.png`);
-          await screenshot("bug-closed-shadow.png");
-          save("bug-closed-shadow.json", { seed: SEED, boxes, spoken: text.slice(0, 400) });
-        }
+        if (read) await screenshot("closed-shadow-reading.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `host is ${boxes.host.height}px tall on screen; the unspoken shadow text was replaced by the 0×0 light node`
+          ok: read,
+          detail: read
+            ? `host is ${boxes.host.height}px tall; the painted shadow text was spoken and the 0×0 light node was not`
             : `status ${playing.status} boxes ${JSON.stringify(boxes)} spoken ${text.slice(0, 140)}`,
           evidence: path,
         };
