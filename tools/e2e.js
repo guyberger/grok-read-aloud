@@ -5,6 +5,7 @@
  *
  *   node tools/e2e.js --cdp http://127.0.0.1:9333 --page http://127.0.0.1:8777/article.html
  */
+import { mkdirSync, writeFileSync } from "node:fs";
 const args = new Map();
 for (let i = 2; i < process.argv.length; i += 2) {
   args.set(process.argv[i].replace(/^--/, ""), process.argv[i + 1]);
@@ -2722,6 +2723,45 @@ async function main() {
   check("and it still moves through the page", strict.moved > 0, `${strict.moved.toFixed(4)} in 1s`);
   await control("stop");
   await control("setRate", { rate: 1 });
+
+  // 24. A 401 that quotes the bearer. The page notice and the reader error
+  // both have to describe the failure, and neither may repeat the key.
+  const echoedKey = "test-key-for-local-mock";
+  await ui.evaluate(
+    `fetch("https://api.x.ai/debug/fault", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "echo-key", remaining: 4 }) }).then((r) => r.json())`,
+  );
+  const shortUrl = new URL("short-read.html", PAGE_URL).href;
+  await page.send("Page.navigate", { url: `${shortUrl}?case=echo-key` });
+  await sleep(1500);
+  await control("start", { scope: "page", from: "start" });
+  world = await page.isolatedContextId();
+  const echoed = await awaitStatus("error", { timeoutMs: 15000 });
+  const echoedToast = await page.evaluate(`document.querySelector(".read-aloud-toast")?.textContent || ""`);
+  const echoedPopup = await tabState();
+  const hideKey = (text) => String(text || "").split(echoedKey).join("[redacted]");
+  const echoedText = `${echoed?.error || ""}\n${echoedToast}\n${echoedPopup?.state?.error || ""}`;
+  const echoedLeak = echoedText.includes(echoedKey) || echoedText.toLowerCase().includes(echoedKey.slice(0, 8));
+  check(
+    "an API error that quotes the key is described without the credential",
+    echoed?.status === "error" &&
+      !echoedLeak &&
+      /api key|rejected|401/i.test(echoed?.error || "") &&
+      /api key|rejected|401/i.test(echoedToast) &&
+      /api key|rejected|401/i.test(echoedPopup?.state?.error || ""),
+    hideKey(`status ${echoed?.status} error ${echoed?.error || ""} toast ${echoedToast}`),
+  );
+  try {
+    await page.send("Page.enable");
+    const shot = await page.send("Page.captureScreenshot", { format: "png" });
+    mkdirSync("/opt/cursor/artifacts", { recursive: true });
+    writeFileSync("/opt/cursor/artifacts/redacted-error-notice.png", Buffer.from(shot.data, "base64"));
+  } catch (error) {
+    console.log(`could not save the redacted-error screenshot: ${error.message}`);
+  }
+  await ui.evaluate(
+    `fetch("https://api.x.ai/debug/fault", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "", remaining: 0 }) }).then((r) => r.json())`,
+  );
+  await control("stop");
 
   // The tab goes back where the driver found it. Everything above assumes a
   // tab on the fixture server exists when the run starts, and this is the one

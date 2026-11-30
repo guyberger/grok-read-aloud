@@ -572,8 +572,7 @@ export function seedScenarios(ctx) {
       },
     },
     {
-      name: "api-error-shows-key",
-      bug: "An API error that quotes the key is shown on the page",
+      name: "api-error-hides-key",
       async run(repeat) {
         await setFault("echo-key", 2);
         await applySettings({ chunkChars: 4000, autoScroll: false });
@@ -581,23 +580,23 @@ export function seedScenarios(ctx) {
         await control("start", { scope: "page", from: "start" });
         const failed = await until((sample) => sample.status === "error" && sample.error, 12000);
         const toast = await evaluate(`document.querySelector(".read-aloud-toast")?.textContent || ""`);
-        const shown = [failed.error || "", toast].filter((text) => text.includes(KEY));
-        const path = save(`bug-error-shows-key-${repeat}.json`, {
+        const hide = (text) => (text || "").split(KEY).join("[redacted]");
+        const shown = `${failed.error || ""}\n${toast}`;
+        const leaked = shown.includes(KEY) || shown.toLowerCase().includes(KEY.slice(0, 8));
+        const described = /api key|rejected|401/i.test(shown);
+        const path = save(`redacted-error-${repeat}.json`, {
           seed: SEED,
           status: failed.status,
-          errorShown: Boolean(failed.error && failed.error.includes(KEY)),
-          toastShown: toast.includes(KEY),
-          // The credential itself stays out of the artifact.
-          error: (failed.error || "").replaceAll(KEY, "[redacted]"),
-          toast: toast.replaceAll(KEY, "[redacted]"),
+          leaked,
+          error: hide(failed.error),
+          toast: hide(toast),
         });
-        if (shown.length) await screenshot(`bug-error-shows-key-${repeat}.png`);
+        if (!leaked && (failed.error || toast)) await screenshot("redacted-error-notice.png");
         return {
-          ok: failed.status === "error" && shown.length > 0,
-          detail:
-            shown.length > 0
-              ? `the rejection was shown with the credential in ${shown.length} place(s)`
-              : `status ${failed.status} error ${(failed.error || "").replaceAll(KEY, "[redacted]").slice(0, 140)}`,
+          ok: failed.status === "error" && !leaked && described,
+          detail: leaked
+            ? "the rejection was shown with the credential"
+            : `status ${failed.status} error ${hide(failed.error).slice(0, 140)}`,
           evidence: path,
         };
       },

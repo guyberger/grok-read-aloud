@@ -1,3 +1,5 @@
+import { redactSecrets } from "./redact.js";
+
 export const API_BASE = "https://api.x.ai/v1";
 export const MAX_REQUEST_CHARS = 60000;
 
@@ -8,8 +10,9 @@ export const MAX_REQUEST_CHARS = 60000;
  */
 
 class TtsError extends Error {
-  constructor(message, { status = 0, retryable = false } = {}) {
-    super(message);
+  constructor(message, { status = 0, retryable = false, secrets = [] } = {}) {
+    const cleaned = redactSecrets(message, secrets);
+    super(cleaned || (status ? `The request failed (${status}).` : "The request failed."));
     this.name = "TtsError";
     this.status = status;
     this.retryable = retryable;
@@ -42,41 +45,49 @@ function errorDetail(body) {
   return "";
 }
 
-async function readError(response) {
+async function readError(response, secrets = []) {
   let detail = "";
   try {
     detail = errorDetail(await response.json());
   } catch {
     detail = "";
   }
+  // Scrub before the message exists. Retry keeps this object, and the worker
+  // forwards its text, so a credential quoted in the body must already be gone.
+  const safe = redactSecrets(detail, secrets);
+  const carried = { secrets };
   if (response.status === 401 || response.status === 403) {
-    return new TtsError(detail || "API key was rejected. Check it in the extension options.", {
+    return new TtsError(safe || "API key was rejected. Check it in the extension options.", {
       status: response.status,
+      ...carried,
     });
   }
   if (response.status === 400 && /api key/i.test(detail)) {
-    return new TtsError("API key was rejected. Check it in the extension options.", { status: 400 });
+    return new TtsError("API key was rejected. Check it in the extension options.", { status: 400, ...carried });
   }
   if (response.status === 429) {
     // The API explains itself better than a generic label can — it names the
-    // limit that was hit, and whether it resets on its own.
-    return new TtsError(detail || "Rate limited by the API. Slowing down and retrying.", {
+    // limit that was hit, and whether it resets on its own. Whether to retry
+    // is decided from the original text, so redaction cannot hide the reason.
+    return new TtsError(safe || "Rate limited by the API. Slowing down and retrying.", {
       status: 429,
       retryable: !EXHAUSTED.test(detail),
+      ...carried,
     });
   }
   if (response.status >= 500) {
-    return new TtsError(detail || `API error ${response.status}.`, {
+    return new TtsError(safe || `API error ${response.status}.`, {
       status: response.status,
       retryable: true,
+      ...carried,
     });
   }
-  return new TtsError(detail || `API error ${response.status}.`, { status: response.status });
+  return new TtsError(safe || `API error ${response.status}.`, { status: response.status, ...carried });
 }
 
 export async function listVoices(apiKey) {
   const response = await fetch(`${API_BASE}/tts/voices`, { headers: authHeaders(apiKey) });
-  if (!response.ok) throw await readError(response);
+  if (!response.ok) throw await readError(response, [apiKey]);
   const body = await response.json();
   return Array.isArray(body?.voices) ? body.voices : [];
 }
@@ -136,7 +147,7 @@ export async function synthesize({
     }),
   });
 
-  if (!response.ok) throw await readError(response);
+  if (!response.ok) throw await readError(response, [apiKey]);
 
   const body = await response.json();
   if (!body?.audio) throw new TtsError("API response contained no audio.");

@@ -1731,7 +1731,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     }
   });
 
-  test(KEY_ECHO_BUG, { todo: KEY_ECHO_BUG }, async () => {
+  test(KEY_ECHO_BUG, async () => {
     const token = "mock-local-key";
     const original = globalThis.fetch;
     globalThis.fetch = async () =>
@@ -1744,6 +1744,8 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
         await assert.rejects(() => synthesize({ apiKey: token, text: "Hello from the mill.", voiceId: "eve", language: "en" }), (error) => {
           assert.equal(error.status, 401);
           assert.equal(error.message.includes(token), false, error.message.replaceAll(token, "[redacted]"));
+          assert.equal(error.message.includes(token.slice(0, 8)), false, error.message);
+          assert.match(error.message, /API key/);
           return true;
         });
       }
