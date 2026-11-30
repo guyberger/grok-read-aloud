@@ -11,6 +11,7 @@
  * client of this flow. See README for which is which.
  */
 import { ext } from "./browser.js";
+import { redactSecrets } from "./redact.js";
 
 /** Where the tokens live in `storage.local`. Never leaves this module. */
 const STORE_KEY = "xaiOAuth";
@@ -74,8 +75,9 @@ export function needsRefresh(expiresAt, now = Date.now()) {
 }
 
 export class AuthError extends Error {
-  constructor(message, { code = "", status = 0, reauth = false } = {}) {
-    super(message);
+  constructor(message, { code = "", status = 0, reauth = false, secrets = [] } = {}) {
+    const cleaned = redactSecrets(message, secrets);
+    super(cleaned || (status ? `Sign-in failed (${status}).` : "Sign-in failed."));
     this.name = "AuthError";
     this.code = code;
     this.status = status;
@@ -271,6 +273,7 @@ export async function pollForToken({
     } catch (error) {
       throw new AuthError(`Could not reach ${XAI_OAUTH.issuer}: ${error.message}`, {
         code: "token_unreachable",
+        secrets: [deviceCode],
       });
     }
 
@@ -292,10 +295,11 @@ export async function pollForToken({
         code: "token_invalid",
       });
     }
-    throw new AuthError(
-      oauthErrorDetail(body, `xAI rejected the sign-in (HTTP ${response.status}).`),
-      { code: code || "token_failed", status: response.status },
-    );
+    throw new AuthError(oauthErrorDetail(body, `xAI rejected the sign-in (HTTP ${response.status}).`), {
+      code: code || "token_failed",
+      status: response.status,
+      secrets: [deviceCode],
+    });
   }
 
   throw new AuthError("The sign-in code expired before it was approved.", { code: "expired" });
@@ -326,6 +330,7 @@ export async function refreshTokens(refreshToken) {
   } catch (error) {
     throw new AuthError(`Could not reach ${XAI_OAUTH.issuer}: ${error.message}`, {
       code: "refresh_unreachable",
+      secrets: [refreshToken],
     });
   }
 
@@ -338,14 +343,12 @@ export async function refreshTokens(refreshToken) {
     );
   }
   if (!response.ok || !body?.access_token) {
-    throw new AuthError(
-      oauthErrorDetail(body, `Refreshing the xAI sign-in failed (HTTP ${response.status}).`),
-      {
-        code: String(body?.error || "refresh_failed"),
-        status: response.status,
-        reauth: response.status === 400 || response.status === 401,
-      },
-    );
+    throw new AuthError(oauthErrorDetail(body, `Refreshing the xAI sign-in failed (HTTP ${response.status}).`), {
+      code: String(body?.error || "refresh_failed"),
+      status: response.status,
+      reauth: response.status === 400 || response.status === 401,
+      secrets: [refreshToken],
+    });
   }
   return body;
 }
@@ -464,6 +467,17 @@ export async function clearTierDenied() {
   const record = await readStore();
   if (!record?.tierDenied) return;
   await writeStore({ ...record, tierDenied: false });
+}
+
+/**
+ * Tokens currently stored, so an error about to be shown can be scrubbed of
+ * them. The list is not a status and must not be logged or sent to a page.
+ */
+export async function heldSecrets() {
+  const [record, flow] = await Promise.all([readStore(), readPendingFlow()]);
+  return [record?.accessToken, record?.refreshToken, flow?.deviceCode].filter(
+    (value) => typeof value === "string" && value,
+  );
 }
 
 /**

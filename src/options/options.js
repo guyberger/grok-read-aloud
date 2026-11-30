@@ -1,4 +1,5 @@
 import { ext } from "../common/browser.js";
+import { publicError } from "../common/redact.js";
 import { DEFAULT_SETTINGS, FALLBACK_VOICES, LANGUAGES, getSettings, setSettings } from "../common/settings.js";
 
 const PREVIEW_TEXT =
@@ -47,6 +48,11 @@ const API_ORIGIN = { origins: ["https://api.x.ai/*"] };
 
 let savedTimer = 0;
 let previewAudio = null;
+
+/** An upstream failure, with the key in the field removed if the body quoted it. */
+function shownError(error) {
+  return publicError(error, [el.apiKey?.value || ""]);
+}
 
 function setStatus(node, text, tone) {
   node.textContent = text;
@@ -108,7 +114,7 @@ async function refreshVoiceList({ announce }) {
       setStatus(el.keyStatus, `Key works — ${response.voices.length} voices available.`, "ok");
     }
   } catch (error) {
-    if (announce) setStatus(el.keyStatus, error.message, "error");
+    if (announce) setStatus(el.keyStatus, shownError(error), "error");
   }
 }
 
@@ -154,7 +160,7 @@ function renderAuth({ status, flow, error }) {
   }
 
   if (error) {
-    setStatus(el.authStatus, error, "error");
+    setStatus(el.authStatus, shownError(error), "error");
     return;
   }
   if (!signedIn) {
@@ -328,7 +334,7 @@ el.preview.addEventListener("click", async () => {
     await previewAudio.play();
     setStatus(el.previewStatus, `${response.duration.toFixed(1)}s of audio`, "ok");
   } catch (error) {
-    setStatus(el.previewStatus, error.message, "error");
+    setStatus(el.previewStatus, shownError(error), "error");
   } finally {
     el.preview.disabled = false;
   }

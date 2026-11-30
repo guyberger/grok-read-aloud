@@ -156,7 +156,13 @@ for (const file of files) {
 // 6. The modules that hold credentials must not log. A token in a console line
 // is a token in the devtools of whoever opens the worker, and the only reliable
 // way to keep it out of there is to have nothing in these files that writes.
-for (const relative of ["common/xai-auth.js", "common/credentials.js"]) {
+for (const relative of [
+  "common/xai-auth.js",
+  "common/credentials.js",
+  "common/tts-client.js",
+  "common/redact.js",
+  "background/background.js",
+]) {
   const source = readFileSync(resolve(SRC, relative), "utf8");
   const calls = [...source.matchAll(/\bconsole\.\w+\s*\(/g)].map((match) => match[0]);
   if (calls.length) failures.push(`${relative} logs (${calls.join(", ")}); credentials pass through it`);

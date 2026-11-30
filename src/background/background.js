@@ -1,6 +1,7 @@
 import { ext } from "../common/browser.js";
 import { withCredential } from "../common/credentials.js";
 import { forgetTabState, rememberAuth, rememberTabState } from "../common/panel-cache.js";
+import { publicError } from "../common/redact.js";
 import { DEFAULT_SETTINGS, getPublicSettings, getSettings } from "../common/settings.js";
 import { API_BASE, listVoices, synthesizeWithRetry } from "../common/tts-client.js";
 import * as xaiAuth from "../common/xai-auth.js";
@@ -78,9 +79,29 @@ async function ensureContentScript(tabId) {
     return true;
   } catch (error) {
     throw new Error(
-      `Can't read this page. Browser-internal and extension pages are off limits. (${error.message})`,
+      `Can't read this page. Browser-internal and extension pages are off limits. (${publicError(error)})`,
     );
   }
+}
+
+/**
+ * The credentials a rejection might quote back. Read only when an error is
+ * about to leave the worker, and only so that text can be scrubbed.
+ */
+async function knownSecrets() {
+  const secrets = [];
+  try {
+    const key = String((await settings())?.apiKey || "").trim();
+    if (key) secrets.push(key);
+  } catch {
+    // Settings are unreadable. Shaped tokens are still removed.
+  }
+  try {
+    secrets.push(...(await xaiAuth.heldSecrets()));
+  } catch {
+    // No session to draw tokens from.
+  }
+  return secrets;
 }
 
 async function activeTabId() {
@@ -175,7 +196,8 @@ async function startSignIn({ openTab = true } = {}) {
     })
     .catch(async (error) => {
       await xaiAuth.clearPendingFlow();
-      announce({ type: "xaiAuthChanged", state: "failed", error: error?.message || String(error) });
+      const secrets = await knownSecrets().catch(() => []);
+      announce({ type: "xaiAuthChanged", state: "failed", error: publicError(error, secrets) });
     })
     .finally(() => {
       signInFlow = null;
@@ -298,7 +320,13 @@ async function handleMessage(message, sender) {
 ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
   handleMessage(message, sender)
     .then(sendResponse)
-    .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }));
+    .catch((error) => {
+      // One door. The page, the popup and the options page all learn about a
+      // failure from this reply, so a credential cannot leave with it.
+      knownSecrets()
+        .then((secrets) => sendResponse({ ok: false, error: publicError(error, secrets) }))
+        .catch(() => sendResponse({ ok: false, error: publicError(error) }));
+    });
   return true;
 });
 

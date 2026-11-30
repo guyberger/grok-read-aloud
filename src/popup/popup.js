@@ -21,7 +21,12 @@
  * `tools/popup-paint.js` measures all of it, and splits what this code costs
  * from what the browser spends opening a popup window at all.
  */
+import { publicError } from "../common/redact.js";
+
 const ext = globalThis.browser ?? globalThis.chrome;
+
+/** The API key, held only so an error string can be scrubbed. Never rendered. */
+let heldKeys = [];
 
 /**
  * The settings module, fetched on first use rather than imported at the top.
@@ -179,10 +184,11 @@ function render(state) {
   renderTimeLeft();
   countDown();
 
-  const problem = current.status === "error" ? current.error : "";
+  const scrub = (text) => (text ? publicError(text, heldKeys) : "");
+  const problem = current.status === "error" ? scrub(current.error) : "";
   const missingCredential =
     current.hasCredential === false ? "Sign in with xAI, or add an API key in Settings, to start." : "";
-  const text = problem || current.notice || missingCredential;
+  const text = problem || scrub(current.notice) || missingCredential;
   el.message.textContent = text;
   el.message.hidden = !text;
   el.message.classList.toggle("message--notice", !problem && Boolean(current.notice));
@@ -231,6 +237,7 @@ async function loadAuth() {
       ext.storage.local.get("apiKey"),
     ]);
     if (!auth?.ok) return;
+    heldKeys = typeof stored?.apiKey === "string" && stored.apiKey ? [stored.apiKey] : [];
     renderAuth({
       signedIn: auth.status.signedIn,
       tierDenied: auth.status.tierDenied,
@@ -254,7 +261,7 @@ el.signIn.addEventListener("click", async () => {
     el.signIn.hidden = true;
   } catch (error) {
     el.auth.dataset.state = "none";
-    el.authLabel.textContent = error.message;
+    el.authLabel.textContent = publicError(error, heldKeys);
   } finally {
     el.signIn.disabled = false;
   }
@@ -284,7 +291,7 @@ async function control(action, args = {}) {
     if (!response?.ok) throw new Error(response?.error || "Something went wrong.");
     show(response.state, "live");
   } catch (error) {
-    show({ status: "error", error: error.message, chunkCount: current.chunkCount ?? 0 }, "live");
+    show({ status: "error", error: publicError(error, heldKeys), chunkCount: current.chunkCount ?? 0 }, "live");
   }
 }
 
@@ -426,7 +433,7 @@ function load() {
       return response.state;
     })
     .catch((error) => {
-      show({ status: "error", error: error.message }, "live");
+      show({ status: "error", error: publicError(error, heldKeys) }, "live");
       return null;
     });
 

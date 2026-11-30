@@ -128,3 +128,33 @@ test("a rejected key is reported as such and never retried", async () => {
   });
   assert.equal(calls.length, 1);
 });
+
+test("a rejection that quotes the key keeps the explanation and drops the key", async () => {
+  const token = "mock-local-key";
+  const calls = stubFetch([
+    { status: 401, body: { error: { message: `Incorrect API key provided: ${token}` } } },
+  ]);
+
+  await assert.rejects(synthesizeWithRetry({ ...OPTIONS, apiKey: token }, { attempts: 3 }), (error) => {
+    assert.equal(error.status, 401);
+    assert.equal(error.message.includes(token), false);
+    assert.equal(error.message.includes(token.slice(0, 8)), false);
+    assert.match(error.message, /API key/);
+    return true;
+  });
+  assert.equal(calls.length, 1);
+});
+
+test("a server error that quotes a bearer is shown without that bearer", async () => {
+  const quoted = "sk-abcdefghijklmnop";
+  stubFetch([{ status: 500, body: { error: `upstream failed, saw Bearer ${quoted}` } }]);
+
+  await assert.rejects(synthesize(OPTIONS), (error) => {
+    assert.equal(error.status, 500);
+    assert.equal(error.retryable, true);
+    assert.equal(error.message.includes(quoted), false);
+    assert.equal(error.message.toLowerCase().includes("bearer"), false);
+    assert.match(error.message, /upstream failed/);
+    return true;
+  });
+});

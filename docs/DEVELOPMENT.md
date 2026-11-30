@@ -236,10 +236,12 @@ was before sign-in existed. Alongside a sign-in it is the fallback.
 ### Where the credentials live
 
 Both the key and the OAuth tokens are written to `browser.storage.local`, which
-is scoped to that browser profile. Neither is logged — `npm run check` fails if
-anything in `common/xai-auth.js` or `common/credentials.js` so much as calls
-`console`, which is the only reliable way to keep a token out of the worker's
-devtools. The key never leaves the background worker: page-side code is handed
+is scoped to that browser profile. Neither is logged — `npm run check` fails if anything in `common/xai-auth.js`,
+`common/credentials.js`, `common/tts-client.js`, `common/redact.js` or
+`background/background.js` so much as calls `console`, which is the only
+reliable way to keep a token out of the worker's devtools. Error text is
+scrubbed in `common/redact.js` before it is shown or stored, including a
+rejection that quotes the key back. The key never leaves the background worker: page-side code is handed
 everything *except* it, and the status the popup and options page read has no
 token in it at all. Nothing in this repository contains a credential, and
 `npm run check` fails the build if anything shaped like a key or a signed JWT is

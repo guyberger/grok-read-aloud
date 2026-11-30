@@ -19,6 +19,7 @@
  * the moment it arrives, and the popup marks which of the two is on screen.
  */
 import { ext } from "./browser.js";
+import { redactSecrets } from "./redact.js";
 
 const TAB_PREFIX = "panel:tab:";
 const AUTH_KEY = "panel:auth";
@@ -82,6 +83,8 @@ export function panelState(state) {
   for (const field of PAINTED) {
     if (state[field] !== undefined) kept[field] = state[field];
   }
+  if (typeof kept.error === "string") kept.error = redactSecrets(kept.error);
+  if (typeof kept.notice === "string") kept.notice = redactSecrets(kept.notice);
   if (kept.status === "error") kept.error = "";
   return kept;
 }

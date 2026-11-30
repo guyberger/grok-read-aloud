@@ -12,6 +12,7 @@
  * The API-key-only path through here is the one that existed before sign-in
  * did: one call, one key, the same errors.
  */
+import { publicError } from "./redact.js";
 import { getSettings } from "./settings.js";
 import * as xaiAuth from "./xai-auth.js";
 
@@ -89,7 +90,7 @@ export async function withCredential(attempt, { auth = xaiAuth, settings = null 
   // Stop leading with a sign-in xAI has gated until a call succeeds again.
   if (gated) await auth.markTierDenied();
 
-  if (!apiKey) throw new Error(gated ? MESSAGES.gatedNoKey : failure.message);
+  if (!apiKey) throw new Error(gated ? MESSAGES.gatedNoKey : publicError(failure, [apiKey]));
 
   return {
     result: await attempt(apiKey, "apiKey"),

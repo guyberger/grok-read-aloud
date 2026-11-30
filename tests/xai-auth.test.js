@@ -354,6 +354,25 @@ test("a revoked grant is reported as needing a new sign-in", async () => {
   });
 });
 
+test("a refresh error that quotes the refresh token does not keep it", async () => {
+  const refreshToken = "refresh-token-value";
+  store.set("xaiOAuth", { accessToken: "access-1", refreshToken, expiresAt: Date.now() + 60 * 1000 });
+  stubFetch([
+    {
+      status: 400,
+      body: { error: "invalid_grant", error_description: `Refresh token revoked: ${refreshToken}` },
+    },
+  ]);
+
+  await assert.rejects(auth.getAccessToken(), (error) => {
+    assert.equal(error.message.includes(refreshToken), false);
+    assert.equal(error.message.includes(refreshToken.slice(0, 8)), false);
+    assert.match(error.message, /revoked/);
+    assert.equal(error.reauth, true);
+    return true;
+  });
+});
+
 /* ------------------------------------------------------- the tier gate ---- */
 
 test("a 403 from the token endpoint is the tier gate, not a stale token", async () => {
