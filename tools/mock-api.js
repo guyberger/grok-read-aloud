@@ -734,6 +734,13 @@ async function handle(request, response) {
         send(response, 401, { error: "Incorrect API key provided." });
         return;
       }
+      if (mode === "echo-key") {
+        // Some rejections quote the credential back. The value is the bearer
+        // the extension just sent; it is not written to this process's log.
+        console.log("tts: injected an error that quotes the credential");
+        send(response, 401, { error: `Incorrect API key provided: ${bearer}` });
+        return;
+      }
       if (mode === "missing-audio") {
         console.log("tts: injected a response with no audio");
         send(response, 200, { duration: 1, content_type: "audio/wav" });
