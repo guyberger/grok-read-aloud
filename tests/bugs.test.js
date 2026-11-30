@@ -14,6 +14,7 @@
 import assert from "node:assert/strict";
 import test, { before, after, describe } from "node:test";
 import { panelState } from "../src/common/panel-cache.js";
+import { synthesize } from "../src/common/tts-client.js";
 import { Browser, contentBundle, findChrome, fixtureUrl } from "./headless.js";
 import { fakeTimestamps, loadContentNamespace } from "./load-content.js";
 
@@ -315,6 +316,19 @@ const CLOSED_SHADOW_BUG = "A closed shadow host reads hidden light text instead 
 const PRESERVED_BREAK_BUG = "A preserved line break is spoken as a space";
 const IFRAME_ARTICLE_BUG = "A same-origin iframe article is skipped and only the outer caption is read";
 const OFFSET_TIMESTAMPS_BUG = "Timestamps that start after the audio leave the spoken words unhighlighted";
+const LINK_MAIN_BUG = "A link-heavy story in main is skipped for a plainer article below";
+const TABLE_MAIN_BUG = "A data table in main is skipped for a plainer article below";
+const TRANSPARENT_BUG = "Transparent text is read aloud";
+const OFFSCREEN_BUG = "Text shifted off-screen with a transform or a relative offset is still read";
+const FLAT_SCALE_BUG = "Text flattened on one axis is still read aloud";
+const CLIP_PATH_BUG = "A clip-path that leaves no ink is still read aloud";
+const HIDDEN_SHOWN_BUG = "Text shown despite the hidden attribute is never read";
+const SVG_TEXT_BUG = "Words drawn as SVG text are never read";
+const ABSOLUTE_ORDER_BUG = "Absolutely positioned blocks are read in source order, not the order on the page";
+const CAPTION_UNDER_BUG = "A caption painted under the table is read before the rows";
+const BLOCK_LINKS_BUG = "Stacked block links are spoken as one sentence";
+const COVER_BUG = "A full-page cover over the article is ignored and the story underneath is read";
+const KEY_ECHO_BUG = "An API error that quotes the key is shown on the page";
 
 const SENTENCE_OPENER = "TOKENOPEN The sluice was shut at dawn.";
 const SENTENCE_HEAD = "TOKENLONG The keeper walked the whole length of the dam";
@@ -1435,6 +1449,306 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.ok(new Set(lines.tops).size >= 2, JSON.stringify(lines));
       assert.match(result.text, /LINEONE the sluice was shut\nLINETWO the brake was checked/);
       assert.ok(result.sentences.some((sentence) => sentence.includes("LINEONE") && !sentence.includes("LINETWO")), result.sentences);
+    }
+  });
+
+  const linked = "STORYTOKEN The mill pond fills through the sluice and the keeper writes the hour in the ledger. ";
+  const plainer = "OTHERTKEN The feature keeps going with another creek, another wheel, and another ledger. ";
+
+  test("ordinary paragraphs in main are chosen over a later article", { skip }, async () => {
+    const result = await laidOut(`<main id="story"><p>${linked.repeat(6)}</p></main><article id="other"><p>${plainer.repeat(6)}</p></article>`);
+    assert.equal(result.root, "story");
+    assert.ok(result.text.includes("STORYTOKEN"), result.text.slice(0, 80));
+  });
+
+  test(LINK_MAIN_BUG, { skip, todo: LINK_MAIN_BUG }, async () => {
+    const html = `<main id="story"><h1>The index</h1>${Array.from({ length: 8 }, (_, i) => `<p><a href="#p${i}">${linked}</a></p>`).join("")}</main><article id="other"><h1>Feature</h1><p>${plainer.repeat(6)}</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const tops = await pages.at(-1).evaluate(`
+        (() => {
+          const top = (id) => Math.round(document.getElementById(id).getBoundingClientRect().top);
+          return { story: top("story"), other: top("other") };
+        })()
+      `);
+      assert.ok(tops.story < tops.other, JSON.stringify(tops));
+      assert.equal(result.root, "story");
+      assert.ok(result.text.includes("STORYTOKEN"), result.text.slice(0, 120));
+      assert.ok(!result.text.includes("OTHERTKEN"), result.text.slice(0, 120));
+    }
+  });
+
+  test("a table that is the only article is read", { skip }, async () => {
+    const result = await laidOut(`<article><table><tr><td>ROWTOKEN the gudgeon was drawn and set true before the tide.</td></tr></table><p>After the table the keeper closes the ledger and walks the dam back to the wheel.</p></article>`);
+    assert.ok(result.text.includes("ROWTOKEN"), result.text);
+  });
+
+  test(TABLE_MAIN_BUG, { skip, todo: TABLE_MAIN_BUG }, async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => `<tr><td>ROWTOKEN the gudgeon was drawn and set true before the tide. ${i}</td><td>Task ${i}</td></tr>`).join("");
+    const html = `<main id="story"><h1>Season ledger</h1><p>A short note.</p><table>${rows}</table></main><article id="other"><p>${plainer.repeat(8)}</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const tops = await pages.at(-1).evaluate(`
+        (() => {
+          const top = (id) => Math.round(document.getElementById(id).getBoundingClientRect().top);
+          return { story: top("story"), other: top("other") };
+        })()
+      `);
+      assert.ok(tops.story < tops.other, JSON.stringify(tops));
+      assert.equal(result.root, "story");
+      assert.ok(result.text.includes("ROWTOKEN"), result.text.slice(0, 160));
+      assert.ok(!result.text.includes("OTHERTKEN"), result.text.slice(0, 160));
+    }
+  });
+
+  test("a sentence in ordinary ink is read", { skip }, async () => {
+    const result = await laidOut(`<article><p>SEENTOKEN the visible sentence about the sluice is long enough to be the page.</p></article>`);
+    assert.ok(result.text.includes("SEENTOKEN"), result.text);
+  });
+
+  test(TRANSPARENT_BUG, { skip, todo: TRANSPARENT_BUG }, async () => {
+    const html = `<article><p>SEENTOKEN the visible sentence about the sluice is long enough to be the page.</p><p style="color:transparent">HIDDENTOKEN transparent</p><p style="color:rgba(0,0,0,0)">ALPHATOKEN no alpha</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const colors = await pages.at(-1).evaluate(`[...document.querySelectorAll("p")].map((el) => getComputedStyle(el).color)`);
+      assert.ok(colors.includes("rgba(0, 0, 0, 0)"), JSON.stringify(colors));
+      assert.ok(result.text.includes("SEENTOKEN"), result.text);
+      assert.ok(!result.text.includes("HIDDENTOKEN"), result.text);
+      assert.ok(!result.text.includes("ALPHATOKEN"), result.text);
+    }
+  });
+
+  test("an absolutely positioned label parked off the page is left unread", { skip }, async () => {
+    const result = await laidOut(`<article><p style="position:absolute;left:-8000px">HIDDENTOKEN parked</p><p>SEENTOKEN the visible sentence about the sluice is long enough to be the page.</p></article>`);
+    assert.ok(result.text.includes("SEENTOKEN"), result.text);
+    assert.ok(!result.text.includes("HIDDENTOKEN"), result.text);
+  });
+
+  test(OFFSCREEN_BUG, { skip, todo: OFFSCREEN_BUG }, async () => {
+    const html = `<article><p style="position:relative;left:-8000px">RELTOKEN shifted</p><p style="transform:translateX(-4000px)">SLIDETOKEN slid</p><p>SEENTOKEN the visible sentence about the sluice is long enough to be the page.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const boxes = await pages.at(-1).evaluate(`
+        (() => [...document.querySelectorAll("p")].slice(0, 2).map((el) => {
+          const rect = el.getBoundingClientRect();
+          return { left: Math.round(rect.left), right: Math.round(rect.right) };
+        }))()
+      `);
+      assert.ok(boxes.every((box) => box.right < 0), JSON.stringify(boxes));
+      assert.ok(result.text.includes("SEENTOKEN"), result.text);
+      assert.ok(!result.text.includes("RELTOKEN"), result.text);
+      assert.ok(!result.text.includes("SLIDETOKEN"), result.text);
+    }
+  });
+
+  test(FLAT_SCALE_BUG, { skip, todo: FLAT_SCALE_BUG }, async () => {
+    const html = `<article><p>SEENTOKEN the visible sentence about the sluice is long enough to be the page.</p><p id="sx" style="transform:scaleX(0);transform-origin:left center">SXTOKEN flat</p><p id="sy" style="transform:scaleY(0);transform-origin:top left">SYTOKEN flat</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const boxes = await pages.at(-1).evaluate(`
+        (() => {
+          const box = (id) => {
+            const rect = document.getElementById(id).getBoundingClientRect();
+            return { width: Math.round(rect.width), height: Math.round(rect.height) };
+          };
+          return { sx: box("sx"), sy: box("sy") };
+        })()
+      `);
+      assert.equal(boxes.sx.width, 0);
+      assert.ok(boxes.sx.height > 0, JSON.stringify(boxes));
+      assert.equal(boxes.sy.height, 0);
+      assert.ok(boxes.sy.width > 0, JSON.stringify(boxes));
+      assert.ok(result.text.includes("SEENTOKEN"), result.text);
+      assert.ok(!result.text.includes("SXTOKEN"), result.text);
+      assert.ok(!result.text.includes("SYTOKEN"), result.text);
+    }
+  });
+
+  test("a circle of no radius is left unread", { skip }, async () => {
+    const result = await laidOut(`<article><p style="clip-path:circle(0)">HIDDENTOKEN no circle</p><p>SEENTOKEN the visible sentence about the sluice is long enough to be the page.</p></article>`);
+    assert.ok(result.text.includes("SEENTOKEN") && !result.text.includes("HIDDENTOKEN"), result.text);
+  });
+
+  test(CLIP_PATH_BUG, { skip, todo: CLIP_PATH_BUG }, async () => {
+    const html = `<article><p id="poly" style="clip-path:polygon(0px 0px, 0px 0px, 0px 0px)">POLYTOKEN clipped to a point</p><p>SEENTOKEN the visible sentence about the sluice is long enough to be the page.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const hit = await pages.at(-1).evaluate(`
+        (() => {
+          const el = document.getElementById("poly");
+          const rect = el.getBoundingClientRect();
+          const stack = document.elementsFromPoint(rect.left + 16, rect.top + 8).map((node) => node.id || node.tagName);
+          return stack;
+        })()
+      `);
+      assert.ok(!hit.includes("poly"), JSON.stringify(hit));
+      assert.ok(result.text.includes("SEENTOKEN"), result.text);
+      assert.ok(!result.text.includes("POLYTOKEN"), result.text);
+    }
+  });
+
+  test("a paragraph the page has not hidden is read", { skip }, async () => {
+    const result = await laidOut(`<article><p>SEENTOKEN the visible sentence about the sluice is long enough to be the page.</p></article>`);
+    assert.ok(result.text.includes("SEENTOKEN"), result.text);
+  });
+
+  test(HIDDEN_SHOWN_BUG, { skip, todo: HIDDEN_SHOWN_BUG }, async () => {
+    const html = `<article><p id="shown" hidden style="display:block !important">SHOWTOKEN the line is on screen.</p><p>SEENTOKEN the other sentence about the sluice is long enough to be the page.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const box = await pages.at(-1).evaluate(`
+        (() => {
+          const el = document.getElementById("shown");
+          const rect = el.getBoundingClientRect();
+          return { hidden: el.hasAttribute("hidden"), display: getComputedStyle(el).display, width: Math.round(rect.width), height: Math.round(rect.height) };
+        })()
+      `);
+      assert.equal(box.display, "block");
+      assert.ok(box.hidden && box.width > 40 && box.height > 8, JSON.stringify(box));
+      assert.ok(result.text.includes("SEENTOKEN"), result.text);
+      assert.ok(result.text.includes("SHOWTOKEN"), result.text);
+    }
+  });
+
+  test("an HTML caption beside an SVG is still read", { skip }, async () => {
+    const result = await laidOut(`<article><svg width="200" height="40"><text x="4" y="24">SVGTOKEN</text></svg><p>SEENTOKEN the caption under the diagram is ordinary prose about the sluice.</p></article>`);
+    assert.ok(result.text.includes("SEENTOKEN"), result.text);
+  });
+
+  test(SVG_TEXT_BUG, { skip, todo: SVG_TEXT_BUG }, async () => {
+    const html = `<article><svg width="440" height="64"><text id="label" x="8" y="40" font-size="22">SVGTOKEN the label drawn on the diagram</text></svg><p>SEENTOKEN the caption under the diagram is ordinary prose about the sluice.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const box = await pages.at(-1).evaluate(`
+        (() => {
+          const rect = document.getElementById("label").getBoundingClientRect();
+          return { width: Math.round(rect.width), height: Math.round(rect.height) };
+        })()
+      `);
+      assert.ok(box.width > 40 && box.height > 8, JSON.stringify(box));
+      assert.ok(result.text.includes("SEENTOKEN"), result.text);
+      assert.ok(result.text.includes("SVGTOKEN"), result.text);
+    }
+  });
+
+  test("paragraphs in document order that are also in visual order stay that way", { skip }, async () => {
+    const result = await laidOut(`<article><p id="a">UPPERTOKEN first.</p><p id="b">LOWERTOKEN second.</p></article>`);
+    assert.ok(result.text.indexOf("UPPERTOKEN") < result.text.indexOf("LOWERTOKEN"), result.text);
+  });
+
+  test(ABSOLUTE_ORDER_BUG, { skip, todo: ABSOLUTE_ORDER_BUG }, async () => {
+    const html = `<article style="position:relative;height:200px"><p id="lower" style="position:absolute;top:120px">LOWERTOKEN painted lower.</p><p id="upper" style="position:absolute;top:12px">UPPERTOKEN painted higher.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const tops = await pages.at(-1).evaluate(`
+        (() => {
+          const top = (id) => Math.round(document.getElementById(id).getBoundingClientRect().top);
+          return { upper: top("upper"), lower: top("lower") };
+        })()
+      `);
+      assert.ok(tops.upper < tops.lower, JSON.stringify(tops));
+      assert.ok(result.text.indexOf("UPPERTOKEN") < result.text.indexOf("LOWERTOKEN"), result.text);
+    }
+  });
+
+  test("a caption painted above its row is read before that row", { skip }, async () => {
+    const result = await laidOut(`<article><table style="caption-side:top"><caption>CAPTIONTOKEN above</caption><tbody><tr><td>BODYTOKEN below</td></tr></tbody></table></article>`);
+    assert.ok(result.text.indexOf("CAPTIONTOKEN") < result.text.indexOf("BODYTOKEN"), result.text);
+  });
+
+  test(CAPTION_UNDER_BUG, { skip, todo: CAPTION_UNDER_BUG }, async () => {
+    const html = `<article><table style="caption-side:bottom"><caption id="cap">CAPTIONTOKEN under the rows.</caption><tbody><tr><td id="body">BODYTOKEN the row.</td></tr></tbody></table></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const tops = await pages.at(-1).evaluate(`
+        (() => ({
+          cap: Math.round(document.getElementById("cap").getBoundingClientRect().top),
+          body: Math.round(document.getElementById("body").getBoundingClientRect().top),
+        }))()
+      `);
+      assert.ok(tops.cap > tops.body, JSON.stringify(tops));
+      assert.ok(result.text.indexOf("BODYTOKEN") < result.text.indexOf("CAPTIONTOKEN"), result.text);
+    }
+  });
+
+  test("an inline link stays in the sentence around it", { skip }, async () => {
+    const result = await laidOut(`<article><p>See the <a href="https://example.com/sluice">sluice</a> before the pond fills.</p></article>`);
+    assert.match(result.text, /See the sluice before the pond fills/);
+  });
+
+  test(BLOCK_LINKS_BUG, { skip, todo: BLOCK_LINKS_BUG }, async () => {
+    const html = `<article><div><a id="line" href="#a" style="display:block">LINETOKEN draw the gudgeon and set it true</a><a id="next" href="#b" style="display:block">BREAKTOKEN clear the sluice before the pond fills</a></div></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const tops = await pages.at(-1).evaluate(`
+        (() => ({
+          line: Math.round(document.getElementById("line").getBoundingClientRect().top),
+          next: Math.round(document.getElementById("next").getBoundingClientRect().top),
+        }))()
+      `);
+      assert.ok(tops.next > tops.line + 8, JSON.stringify(tops));
+      assert.match(result.text, /LINETOKEN draw the gudgeon and set it true\nBREAKTOKEN/);
+    }
+  });
+
+  test("the story is read when nothing is covering it", { skip }, async () => {
+    const result = await laidOut(`<main id="story"><p>${linked.repeat(6)}</p></main>`);
+    assert.equal(result.root, "story");
+    assert.ok(result.text.includes("STORYTOKEN"), result.text.slice(0, 80));
+  });
+
+  test(COVER_BUG, { skip, todo: COVER_BUG }, async () => {
+    const html = `<main id="story"><h1>Under the cover</h1><p>${linked.repeat(8)}</p></main><div id="cover" style="position:fixed;inset:0;background:#fff;z-index:50;padding:32px"><h1>The cover</h1><p>COVERTOKEN this cover is everything the window is showing about the sluice and the wheel.</p></div>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const hit = await pages.at(-1).evaluate(`
+        (() => {
+          const node = document.elementFromPoint(200, 120);
+          return { id: node?.closest?.("#cover")?.id || node?.id || "", text: (node?.innerText || "").slice(0, 40) };
+        })()
+      `);
+      assert.equal(hit.id, "cover", JSON.stringify(hit));
+      assert.ok(result.text.includes("COVERTOKEN"), result.text.slice(0, 160));
+      assert.ok(!result.text.includes("STORYTOKEN"), result.text.slice(0, 160));
+    }
+  });
+
+  test("a rejected key without an echoed token still fails the request", async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ error: "Incorrect API key provided." }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      });
+    try {
+      await assert.rejects(() => synthesize({ apiKey: "mock-local-key", text: "Hello from the mill.", voiceId: "eve", language: "en" }), (error) => {
+        assert.equal(error.status, 401);
+        assert.match(error.message, /API key/);
+        return true;
+      });
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  test(KEY_ECHO_BUG, { todo: KEY_ECHO_BUG }, async () => {
+    const token = "mock-local-key";
+    const original = globalThis.fetch;
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ error: `Incorrect API key provided: ${token}` }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      });
+    try {
+      for (let run = 0; run < 2; run += 1) {
+        await assert.rejects(() => synthesize({ apiKey: token, text: "Hello from the mill.", voiceId: "eve", language: "en" }), (error) => {
+          assert.equal(error.status, 401);
+          assert.equal(error.message.includes(token), false, error.message.replaceAll(token, "[redacted]"));
+          return true;
+        });
+      }
+    } finally {
+      globalThis.fetch = original;
     }
   });
 });

@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { huntPages, huntScenarios } from "./fuzz-hunt.js";
 import { nightPages, nightScenarios } from "./fuzz-night.js";
 import { playPages, playScenarios } from "./fuzz-play.js";
+import { seedPages, seedScenarios } from "./fuzz-seed.js";
 import { todayPages, todayScenarios } from "./fuzz-today.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -170,6 +171,7 @@ for (const [name, body] of huntPages) pages.set(name, body);
 for (const [name, body] of nightPages) pages.set(name, body);
 for (const [name, body] of todayPages) pages.set(name, body);
 for (const [name, body] of playPages) pages.set(name, body);
+for (const [name, body] of seedPages) pages.set(name, body);
 
 function mockRequest(path, { method = "GET", body } = {}) {
   return new Promise((resolve_, reject) => {
@@ -1162,6 +1164,23 @@ async function main() {
       probe,
       until,
       sleep,
+      resetMock,
+      requests,
+      save,
+      screenshot,
+      evaluate: (expression) => article.evaluate(expression, world),
+    }),
+    ...seedScenarios({
+      SEED,
+      KEY,
+      applySettings,
+      navigate,
+      control,
+      probe,
+      until,
+      sleep,
+      setTiming,
+      setFault,
       resetMock,
       requests,
       save,
