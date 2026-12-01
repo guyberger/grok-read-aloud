@@ -1463,7 +1463,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.text.includes("STORYTOKEN"), result.text.slice(0, 80));
   });
 
-  test(LINK_MAIN_BUG, { skip, todo: LINK_MAIN_BUG }, async () => {
+  test(LINK_MAIN_BUG, { skip }, async () => {
     const html = `<main id="story"><h1>The index</h1>${Array.from({ length: 8 }, (_, i) => `<p><a href="#p${i}">${linked}</a></p>`).join("")}</main><article id="other"><h1>Feature</h1><p>${plainer.repeat(6)}</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -1485,7 +1485,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.text.includes("ROWTOKEN"), result.text);
   });
 
-  test(TABLE_MAIN_BUG, { skip, todo: TABLE_MAIN_BUG }, async () => {
+  test(TABLE_MAIN_BUG, { skip }, async () => {
     const rows = Array.from({ length: 12 }, (_, i) => `<tr><td>ROWTOKEN the gudgeon was drawn and set true before the tide. ${i}</td><td>Task ${i}</td></tr>`).join("");
     const html = `<main id="story"><h1>Season ledger</h1><p>A short note.</p><table>${rows}</table></main><article id="other"><p>${plainer.repeat(8)}</p></article>`;
     for (let run = 0; run < 2; run += 1) {
@@ -1699,7 +1699,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.text.includes("STORYTOKEN"), result.text.slice(0, 80));
   });
 
-  test(COVER_BUG, { skip, todo: COVER_BUG }, async () => {
+  test(COVER_BUG, { skip }, async () => {
     const html = `<main id="story"><h1>Under the cover</h1><p>${linked.repeat(8)}</p></main><div id="cover" style="position:fixed;inset:0;background:#fff;z-index:50;padding:32px"><h1>The cover</h1><p>COVERTOKEN this cover is everything the window is showing about the sluice and the wheel.</p></div>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);

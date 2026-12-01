@@ -463,6 +463,22 @@
     return Number.isFinite(n) ? n : null;
   }
 
+  /**
+   * Alpha of a computed color, or null when the string is not a color this
+   * can read. `rgb()` with no alpha is opaque. `transparent` is none.
+   */
+  function colorAlpha(color) {
+    if (!color) return null;
+    const value = String(color).trim().toLowerCase();
+    if (value === "transparent") return 0;
+    const match = /^rgba?\(\s*[\d.]+[\s,]+[\d.]+[\s,]+[\d.]+(?:[\s,/]+([\d.]+%?))?\s*\)$/.exec(value);
+    if (!match) return null;
+    if (match[1] === undefined) return 1;
+    const n = Number.parseFloat(match[1]);
+    if (!Number.isFinite(n)) return null;
+    return match[1].endsWith("%") ? n / 100 : n;
+  }
+
   function overflowClips(style) {
     const clips = (value) => value === "hidden" || value === "clip";
     return clips(style.overflowX) && clips(style.overflowY);
@@ -1195,6 +1211,45 @@
     return false;
   }
 
+  const TABLE_TAGS = new Set(["TD", "TH", "CAPTION"]);
+
+  /**
+   * Whether a descendant will be scored on its own, so this node's text is
+   * not added again. A cell that holds a paragraph is the paragraph. A cell
+   * that holds the ledger line is the line.
+   */
+  function holdsScoredText(node) {
+    if (!isElementNode(node)) return false;
+    const scored = (child) => {
+      if (!isElementNode(child) || child === node) return false;
+      const tag = tagOf(child);
+      return WEIGHT_TAGS.has(tag) || TABLE_TAGS.has(tag);
+    };
+    if (!hasShadowTree(node)) {
+      for (const child of node.querySelectorAll("p, li, h1, h2, h3, h4, blockquote, td, th, caption")) {
+        if (scored(child)) return true;
+      }
+      return false;
+    }
+    let found = false;
+    walkComposed(node, (child) => {
+      if (!found && scored(child)) found = true;
+    });
+    return found;
+  }
+
+  /**
+   * How much of `element` reads as the page.
+   *
+   * `readable` is the prose a listener would hear: paragraphs, headings,
+   * list items, and the cells of a table. `score` is that length after the
+   * link penalty, which is how two unnamed containers are compared — a block
+   * of links is a poorer guess at the article than the same number of
+   * words of prose. The penalty is the wrong question for a main landmark.
+   * A story the page put in `<main>` is the story even when every paragraph
+   * is a link, and a ledger is the story even though its words live in
+   * cells. Those qualify on `readable`. See `pickLandmark`.
+   */
   function textWeight(element, cache, inert) {
     let total = 0;
     let linked = 0;
@@ -1203,18 +1258,19 @@
       if (!isElementNode(node) || !counts(node)) return;
       const tag = tagOf(node);
       if (WEIGHT_TAGS.has(tag)) total += node.textContent.length;
+      else if (TABLE_TAGS.has(tag) && !holdsScoredText(node)) total += node.textContent.length;
       if (tag === "A") linked += node.textContent.length;
     };
     // The light-DOM path is the one every existing page is scored by.
     // Shadow roots are outside querySelectorAll, so a host whose article
     // is drawn in one is scored from the rendered tree instead.
     if (!hasShadowTree(element)) {
-      for (const node of element.querySelectorAll("p, li, h1, h2, h3, h4, blockquote")) add(node);
+      for (const node of element.querySelectorAll("p, li, h1, h2, h3, h4, blockquote, td, th, caption")) add(node);
       for (const node of element.querySelectorAll("a")) add(node);
     } else {
       walkComposed(element, add);
     }
-    return total - linked * 1.5;
+    return { readable: total, score: total - linked * 1.5 };
   }
 
   /** `selector` matches in the document and in every shadow root the walk can enter. */
@@ -1287,15 +1343,19 @@
    * article is compared with the main landmark: a longer feature sitting
    * outside `<main>` is not the story the page named. The landmark has to
    * be painted — a hidden route left in the tree has no area — and among
-   * several painted mains the larger box is the one on screen. An article
-   * inside that landmark still wins on text, which is what keeps the entry
-   * rather than the landmark element when the entry is the article.
+   * several painted mains the larger box is the one on screen. It qualifies
+   * on the text it would actually speak, links and table cells included.
+   * The link penalty is how unnamed containers are ranked, and it would
+   * otherwise drop a story whose paragraphs are links, or a ledger whose
+   * words live in cells, below the bar. An article inside that landmark
+   * still wins on the penalized score, which is what keeps the entry rather
+   * than the landmark element when the entry is the article.
    */
   function pickLandmark(rows) {
     let landmark = null;
     let landmarkArea = 0;
     for (const row of rows) {
-      if (!row.landmark || row.inert || row.marginal || row.score <= MIN_CANDIDATE_SCORE) continue;
+      if (!row.landmark || row.inert || row.marginal || row.readable <= MIN_CANDIDATE_SCORE) continue;
       const area = paintedArea(row.element);
       if (area <= 0) continue;
       if (!landmark || area > landmarkArea || (area === landmarkArea && row.score > landmark.score)) {
@@ -1344,9 +1404,9 @@
       if (element.hasAttribute("inert") || inInert(element, document.body, inert)) continue;
       const area = paintedArea(element);
       if (area <= 0) continue;
-      const score = textWeight(element, cache, inert);
-      if (score <= 0) continue;
-      rows.push({ element, area, score });
+      const weight = textWeight(element, cache, inert);
+      if (weight.score <= 0) continue;
+      rows.push({ element, area, score: weight.score });
     }
     if (!rows.length) return null;
     const outside = buildFrom(document.body, null, PAGE_CHROME_TAGS, cache, {});
@@ -1384,8 +1444,11 @@
    * skipped.
    *
    * A painted `<main>` (or `role=main`) outranks a longer article outside
-   * it. See `pickLandmark`. An open dialog that holds an otherwise empty
-   * page is the root, so its prose is not dropped as furniture.
+   * it once the landmark has enough readable text, links and tables
+   * included. See `pickLandmark`. An open dialog that holds an otherwise
+   * empty page is the root, so its prose is not dropped as furniture.
+   * An opaque layer that covers the window is decided later, in `extract`:
+   * it is the page, and the story underneath is not.
    */
   function findMainContent(cache = new Map()) {
     clipCache = new WeakMap();
@@ -1397,9 +1460,11 @@
     const rank = (element) => {
       if (seen.has(element) || !visible(element, cache)) return;
       seen.add(element);
+      const weight = textWeight(element, cache, inert);
       rows.push({
         element,
-        score: textWeight(element, cache, inert),
+        score: weight.score,
+        readable: weight.readable,
         inert: element.hasAttribute("inert"),
         marginal: inMarginal(element),
         landmark: isMainLandmark(element),
@@ -1842,6 +1907,95 @@
     };
   }
 
+  /**
+   * Whether `style` paints over whatever is behind the box.
+   *
+   * A full-viewport layer with no background is a click shield: the story
+   * shows through it, and it is not the page. A layer with a solid
+   * background, or a gradient or image, is what the window is showing.
+   */
+  function opaqueBackdrop(style) {
+    const opacity = Number.parseFloat(style.opacity);
+    if (Number.isFinite(opacity) && opacity < 0.92) return false;
+    if (style.backgroundImage && style.backgroundImage !== "none") return true;
+    const alpha = colorAlpha(style.backgroundColor);
+    return alpha !== null && alpha >= 0.92;
+  }
+
+  /** Whether `element`'s border box covers the viewport, edges included. */
+  function coversViewport(element) {
+    const rect = element.getBoundingClientRect();
+    const slop = 4;
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.left <= slop &&
+      rect.top <= slop &&
+      rect.right >= window.innerWidth - slop &&
+      rect.bottom >= window.innerHeight - slop
+    );
+  }
+
+  /**
+   * The deepest ancestor of `node` that is an opaque viewport-sized box.
+   *
+   * `document.body` is skipped. It covers the window on every page and its
+   * background is the page color, not a layer laid over the story.
+   */
+  function deepestOpaqueCover(node) {
+    for (
+      let current = node;
+      current && current !== document.body && current !== document.documentElement;
+      current = current.parentElement
+    ) {
+      if (!coversViewport(current)) continue;
+      const style = getComputedStyle(current);
+      if (style.display === "none" || style.visibility === "hidden" || style.pointerEvents === "none") continue;
+      if (!opaqueBackdrop(style)) continue;
+      return current;
+    }
+    return null;
+  }
+
+  /**
+   * The opaque box the window is actually showing, or null.
+   *
+   * A fixed layer with a solid background that fills the viewport is the
+   * page: elementFromPoint lands on it, and the story underneath is not on
+   * screen. Sampled on a grid so a sticky header, which only covers the top,
+   * is not mistaken for one. The points have to agree. A layout shell that
+   * merely wraps the article covers the window too, and the caller tells
+   * those apart by whether the article sits inside the box.
+   */
+  function opaqueViewportCover() {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    if (width < 80 || height < 80) return null;
+    const xs = [0.2, 0.5, 0.8].map((part) => width * part);
+    const ys = [0.25, 0.5, 0.75].map((part) => height * part);
+    const hits = new Map();
+    let samples = 0;
+    for (const y of ys) {
+      for (const x of xs) {
+        samples += 1;
+        const node = document.elementFromPoint(x, y);
+        const cover = node ? deepestOpaqueCover(node) : null;
+        if (!cover) continue;
+        hits.set(cover, (hits.get(cover) || 0) + 1);
+      }
+    }
+    let best = null;
+    let bestCount = 0;
+    for (const [element, count] of hits) {
+      if (count > bestCount) {
+        best = element;
+        bestCount = count;
+      }
+    }
+    if (!best || bestCount < samples * 0.7) return null;
+    return best;
+  }
+
   function activeSelectionRange() {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
@@ -1906,7 +2060,18 @@
     const cache = new Map();
     const main = findMainContent(cache);
     let root = main && main !== body ? main : null;
+    // A cover that does not contain the chosen story is what the window
+    // shows. The body fallback must not then uncover the story: a short
+    // cover is still the page, and silence is closer to the truth than
+    // reading what the layer is hiding.
+    const cover = opaqueViewportCover();
+    const showingCover = Boolean(cover && !flatContains(cover, root || body));
+    if (showingCover) root = cover;
     let built = root ? buildFrom(root, null, CONTENT_CHROME_TAGS, cache, options) : null;
+
+    if (showingCover) {
+      return built ? { ...built, root, scope: "page", mapped: true } : null;
+    }
 
     // Picking the article body is a guess, and a guess that comes back nearly
     // empty is worth abandoning. Every visible word in the body minus the page
