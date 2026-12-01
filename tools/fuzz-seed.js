@@ -286,7 +286,6 @@ export function seedScenarios(ctx) {
     },
     {
       name: "transparent-text-read",
-      bug: "Transparent text is read aloud",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`transparent.html?seed=${SEED}&r=${repeat}`);
@@ -300,14 +299,14 @@ export function seedScenarios(ctx) {
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 12000);
         const text = await readUntil("SEENTOKEN");
         const clear = ink.filter((row) => row.color === "rgba(0, 0, 0, 0)");
-        const spoken = text.includes("HIDDENTOKEN") && text.includes("ALPHATOKEN") && text.includes("SEENTOKEN");
-        const path = save(`bug-transparent-text-${repeat}.json`, { seed: SEED, ink, status: playing.status, spoken: text.slice(0, 400) });
-        if (spoken && playing.status === "playing") await screenshot(`bug-transparent-text-${repeat}.png`);
+        const read = text.includes("SEENTOKEN") && !text.includes("HIDDENTOKEN") && !text.includes("ALPHATOKEN");
+        const path = save(`transparent-text-${repeat}.json`, { seed: SEED, ink, status: playing.status, spoken: text.slice(0, 400) });
+        if (read && playing.status === "playing") await screenshot("transparent-text.png");
         return {
-          ok: playing.status === "playing" && clear.length === 2 && spoken,
+          ok: playing.status === "playing" && clear.length === 2 && read,
           detail:
-            playing.status === "playing" && spoken
-              ? `two transparent paragraphs were spoken with the visible one`
+            playing.status === "playing" && read
+              ? `only the visible paragraph was spoken; both transparent ones were left out`
               : `status ${playing.status} clear ${clear.length} spoken ${text.slice(0, 160)}`,
           evidence: path,
         };
@@ -315,7 +314,6 @@ export function seedScenarios(ctx) {
     },
     {
       name: "offscreen-shift-read",
-      bug: "Text shifted off-screen with a transform or a relative offset is still read",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`offscreen.html?seed=${SEED}&r=${repeat}`);
@@ -333,14 +331,14 @@ export function seedScenarios(ctx) {
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 12000);
         const text = await readUntil("SEENTOKEN");
         const off = boxes.rel && boxes.slide && boxes.rel.left + boxes.rel.width < 0 && boxes.slide.left + boxes.slide.width < 0;
-        const spoken = text.includes("RELTOKEN") && text.includes("SLIDETOKEN");
-        const path = save(`bug-offscreen-shift-${repeat}.json`, { seed: SEED, boxes, status: playing.status, spoken: text.slice(0, 400) });
-        if (off && spoken) await screenshot(`bug-offscreen-shift-${repeat}.png`);
+        const read = text.includes("SEENTOKEN") && !text.includes("RELTOKEN") && !text.includes("SLIDETOKEN");
+        const path = save(`offscreen-shift-${repeat}.json`, { seed: SEED, boxes, status: playing.status, spoken: text.slice(0, 400) });
+        if (off && read) await screenshot("offscreen-shift.png");
         return {
-          ok: playing.status === "playing" && off && spoken,
+          ok: playing.status === "playing" && off && read,
           detail:
-            off && spoken
-              ? `glyphs ending at ${boxes.rel.left + boxes.rel.width}px and ${boxes.slide.left + boxes.slide.width}px were spoken`
+            off && read
+              ? `glyphs ending at ${boxes.rel.left + boxes.rel.width}px and ${boxes.slide.left + boxes.slide.width}px were left unread`
               : `status ${playing.status} boxes ${JSON.stringify(boxes)} spoken ${text.slice(0, 140)}`,
           evidence: path,
         };
@@ -348,7 +346,6 @@ export function seedScenarios(ctx) {
     },
     {
       name: "flat-scale-read",
-      bug: "Text flattened on one axis is still read aloud",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`flat-scale.html?seed=${SEED}&r=${repeat}`);
@@ -357,13 +354,13 @@ export function seedScenarios(ctx) {
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 12000);
         const text = await readUntil("SEENTOKEN");
         const flat = boxes.sx && boxes.sy && boxes.sx.width === 0 && boxes.sx.height > 0 && boxes.sy.height === 0 && boxes.sy.width > 0;
-        const spoken = text.includes("SXTOKEN") && text.includes("SYTOKEN") && text.includes("SEENTOKEN");
-        const path = save(`bug-flat-scale-${repeat}.json`, { seed: SEED, boxes, status: playing.status, spoken: text.slice(0, 300) });
-        if (flat && spoken) await screenshot(`bug-flat-scale-${repeat}.png`);
+        const read = text.includes("SEENTOKEN") && !text.includes("SXTOKEN") && !text.includes("SYTOKEN");
+        const path = save(`flat-scale-${repeat}.json`, { seed: SEED, boxes, status: playing.status, spoken: text.slice(0, 300) });
+        if (flat && read) await screenshot("flat-scale.png");
         return {
-          ok: playing.status === "playing" && flat && spoken,
-          detail: flat && spoken
-            ? `scaleX is ${boxes.sx.width}×${boxes.sx.height} and scaleY is ${boxes.sy.width}×${boxes.sy.height}, and both were spoken`
+          ok: playing.status === "playing" && flat && read,
+          detail: flat && read
+            ? `scaleX is ${boxes.sx.width}×${boxes.sx.height} and scaleY is ${boxes.sy.width}×${boxes.sy.height}, and only the visible paragraph was spoken`
             : `status ${playing.status} boxes ${JSON.stringify(boxes)} spoken ${text.slice(0, 140)}`,
           evidence: path,
         };
@@ -371,7 +368,6 @@ export function seedScenarios(ctx) {
     },
     {
       name: "clip-path-still-read",
-      bug: "A clip-path that leaves no ink is still read aloud",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`clip-empty.html?seed=${SEED}&r=${repeat}`);
@@ -389,13 +385,13 @@ export function seedScenarios(ctx) {
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 12000);
         const text = await readUntil("SEENTOKEN");
         const invisible = hit.stack[0] !== "poly" && !hit.stack.includes("poly");
-        const spoken = text.includes("POLYTOKEN") && text.includes("SEENTOKEN");
-        const path = save(`bug-clip-path-${repeat}.json`, { seed: SEED, hit, status: playing.status, spoken: text.slice(0, 300) });
-        if (invisible && spoken) await screenshot(`bug-clip-path-${repeat}.png`);
+        const read = text.includes("SEENTOKEN") && !text.includes("POLYTOKEN");
+        const path = save(`clip-path-${repeat}.json`, { seed: SEED, hit, status: playing.status, spoken: text.slice(0, 300) });
+        if (invisible && read) await screenshot("clip-path.png");
         return {
-          ok: playing.status === "playing" && invisible && spoken,
-          detail: invisible && spoken
-            ? `the point at the clipped line hit ${hit.stack[0]} and POLYTOKEN was spoken`
+          ok: playing.status === "playing" && invisible && read,
+          detail: invisible && read
+            ? `the point at the clipped line hit ${hit.stack[0]} and POLYTOKEN was left unread`
             : `status ${playing.status} hit ${JSON.stringify(hit)} spoken ${text.slice(0, 140)}`,
           evidence: path,
         };
@@ -403,7 +399,6 @@ export function seedScenarios(ctx) {
     },
     {
       name: "hidden-but-shown",
-      bug: "Text shown despite the hidden attribute is never read",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`hidden-shown.html?seed=${SEED}&r=${repeat}`);
@@ -422,15 +417,15 @@ export function seedScenarios(ctx) {
         `);
         await control("start", { scope: "page", from: "start" });
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 12000);
-        const text = await readUntil("SEENTOKEN");
+        const text = await readUntil("SHOWTOKEN");
         const visible = box.hidden && box.display === "block" && box.width > 40 && box.height > 8;
-        const skipped = visible && text.includes("SEENTOKEN") && !text.includes("SHOWTOKEN") && playing.status === "playing";
-        const path = save(`bug-hidden-shown-${repeat}.json`, { seed: SEED, box, status: playing.status, spoken: text.slice(0, 300) });
-        if (skipped) await screenshot(`bug-hidden-shown-${repeat}.png`);
+        const read = visible && text.includes("SEENTOKEN") && text.includes("SHOWTOKEN") && playing.status === "playing";
+        const path = save(`hidden-shown-${repeat}.json`, { seed: SEED, box, status: playing.status, spoken: text.slice(0, 300) });
+        if (read) await screenshot("hidden-shown.png");
         return {
-          ok: skipped,
-          detail: skipped
-            ? `the line is ${box.width}×${box.height} and display ${box.display}, and SHOWTOKEN was not spoken`
+          ok: read,
+          detail: read
+            ? `the line is ${box.width}×${box.height} and display ${box.display}, and SHOWTOKEN was spoken`
             : `status ${playing.status} box ${JSON.stringify(box)} spoken ${text.slice(0, 140)}`,
           evidence: path,
         };
