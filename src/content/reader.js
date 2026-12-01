@@ -783,7 +783,13 @@
    * does, which is the rule either way: the tab that spoke last keeps it.
    */
   function yieldRead() {
-    if (state.status !== "playing") return;
+    // A jump leaves the transport loading after the previous clip has already
+    // been stopped. That read has spoken, so another tab starting has to hold
+    // this one: the audio still in flight must not start, and must not take
+    // the read back. A first chunk that has never spoken is left alone. It
+    // claims the read when it starts, which is how the tab that spoke last
+    // keeps it.
+    if (state.status !== "playing" && !(state.status === "loading" && everPlayed)) return;
     state.notice = HANDOFF_NOTICE;
     pause();
   }
@@ -915,14 +921,16 @@
     // comes next, so retire that generation before starting the new one.
     // And retire a start that was still waiting for a click: this click is
     // the jump, and it must not also be the click that starts the audio
-    // being left behind. Audio already playing is left playing until the
-    // next chunk takes over. A failure of that request pauses it instead,
-    // and the chunk list below is what gets restored so the highlight still
-    // names the audio that is actually loaded.
+    // being left behind. The clip being left stops now. Leaving it running
+    // while the status says Loading freezes the highlight and takes Pause
+    // away, and a read that starts in another tab cannot silence it. A
+    // failure of the new request restores the chunk list below so the
+    // highlight still names the audio that is actually loaded.
     const superseded = apply({ type: "jump" });
     if (!superseded.accepted) return snapshot();
     stopLoop();
     player?.cancelStart();
+    if (superseded.engine === "pause") player?.pause();
 
     const previousChunks = chunks;
     const previousIndex = state.chunkIndex;

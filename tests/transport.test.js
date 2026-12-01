@@ -176,11 +176,23 @@ test("stop from error ends the read", () => {
   assert.equal(stopped.accepted, true);
 });
 
+test("a jump silences the clip being left", () => {
+  for (const status of ["playing", "paused", "loading"]) {
+    const transport = enter(status);
+    const jumped = transport.dispatch({ type: "jump" });
+    assert.equal(jumped.accepted, true, status);
+    assert.equal(jumped.status, "loading", status);
+    assert.equal(jumped.engine, "pause", status);
+    assert.equal(jumped.held, false, status);
+  }
+});
+
 test("a jump while paused asks to play from the new place", () => {
   const transport = enter("paused");
   const jumped = transport.dispatch({ type: "jump" });
   assert.equal(jumped.accepted, true);
   assert.equal(jumped.status, "loading");
+  assert.equal(jumped.engine, "pause");
   assert.equal(jumped.held, false);
   const ready = transport.dispatch({ type: "chunkReady", generation: transport.generation });
   assert.equal(ready.status, "playing");
