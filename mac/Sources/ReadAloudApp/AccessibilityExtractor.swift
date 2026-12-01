@@ -85,7 +85,7 @@ enum AccessibilityExtractor {
         let application = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(application, 2)
 
-        if let focused = copyElement(application, axString(kAXFocusedUIElementAttribute)) {
+        if let focused = copyElement(application, kAXFocusedUIElementAttribute) {
             let selected = selectedText(startingAt: focused)
             if !selected.isEmpty {
                 return ExtractedDocument(
@@ -131,7 +131,7 @@ enum AccessibilityExtractor {
 
     private static func collect(_ element: AXUIElement, depth: Int, into nodes: inout [AccessibilityNode]) {
         if depth > 30 || nodes.count >= 4000 { return }
-        let role = copyString(element, axString(kAXRoleAttribute))
+        let role = copyString(element, kAXRoleAttribute)
         if skippedRoles.contains(role) { return }
         let kids = copyChildren(element)
         let before = nodes.count
@@ -154,32 +154,32 @@ enum AccessibilityExtractor {
         var current: AXUIElement? = element
         var hops = 0
         while let element = current, hops < 12 {
-            let text = copyString(element, axString(kAXSelectedTextAttribute))
+            let text = copyString(element, kAXSelectedTextAttribute)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty { return text }
-            current = copyElement(element, axString(kAXParentAttribute))
+            current = copyElement(element, kAXParentAttribute)
             hops += 1
         }
         return ""
     }
 
     private static func focusedWindow(_ application: AXUIElement) -> AXUIElement? {
-        if let window = copyElement(application, axString(kAXFocusedWindowAttribute)) { return window }
-        if let window = copyElement(application, axString(kAXMainWindowAttribute)) { return window }
-        return copyElements(application, axString(kAXWindowsAttribute)).first
+        if let window = copyElement(application, kAXFocusedWindowAttribute) { return window }
+        if let window = copyElement(application, kAXMainWindowAttribute) { return window }
+        return copyElements(application, kAXWindowsAttribute).first
     }
 
     private static func windowTitle(of element: AXUIElement) -> String? {
-        let title = copyString(element, axString(kAXTitleAttribute))
+        let title = copyString(element, kAXTitleAttribute)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return title.isEmpty ? nil : title
     }
 
     private static func bestText(_ element: AXUIElement) -> String {
         let candidates = [
-            copyString(element, axString(kAXValueAttribute)),
-            copyString(element, axString(kAXTitleAttribute)),
-            copyString(element, axString(kAXDescriptionAttribute)),
+            copyString(element, kAXValueAttribute),
+            copyString(element, kAXTitleAttribute),
+            copyString(element, kAXDescriptionAttribute),
         ]
         return candidates.max { $0.count < $1.count } ?? ""
     }
@@ -196,7 +196,7 @@ enum AccessibilityExtractor {
     }
 
     private static func copyChildren(_ element: AXUIElement) -> [AXUIElement] {
-        copyElements(element, axString(kAXChildrenAttribute))
+        copyElements(element, kAXChildrenAttribute)
     }
 
     private static func copyElements(_ element: AXUIElement, _ attribute: String) -> [AXUIElement] {
@@ -209,17 +209,12 @@ enum AccessibilityExtractor {
     }
 
     private static func copyOriginX(_ element: AXUIElement) -> Double? {
-        guard let value = copyValue(element, axString(kAXPositionAttribute)) else { return nil }
+        guard let value = copyValue(element, kAXPositionAttribute) else { return nil }
         guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
         let axValue = value as! AXValue
         var point = CGPoint.zero
         guard AXValueGetValue(axValue, .cgPoint, &point) else { return nil }
         return Double(point.x)
-    }
-
-    /// AX attribute names are `Unmanaged<CFString>` in the Command Line Tools SDK.
-    private static func axString(_ symbol: Unmanaged<CFString>) -> String {
-        symbol.takeUnretainedValue() as String
     }
 
     private static func copyValue(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
