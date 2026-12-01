@@ -10,7 +10,7 @@ import ReadAloudCore
 /// asked for 1× audio; this unit is the only place speed is applied.
 @MainActor
 final class SpeechPlayer {
-    var onEnded: (() -> Void)?
+    var onEnded: (@MainActor () -> Void)?
 
     private let engine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
@@ -65,8 +65,9 @@ final class SpeechPlayer {
         let remaining = file.length - startFrame
         let playFrom = remaining > 0 ? startFrame : 0
         let frames = file.length - playFrom
-        guard frames > 0, frames <= AVAudioFramePosition(UInt32.max) else { throw PlayerError.undecodable }
+        guard frames > 0, frames <= AVAudioFramePosition(Int64(UInt32.max)) else { throw PlayerError.undecodable }
         spokenFrames = frames
+        let frameCount = AVAudioFrameCount(UInt32(frames))
         if !engine.isRunning {
             try engine.start()
         }
@@ -74,7 +75,7 @@ final class SpeechPlayer {
         playerNode.scheduleSegment(
             file,
             startingFrame: playFrom,
-            frameCount: AVAudioFrameCount(frames),
+            frameCount: frameCount,
             at: nil
         ) { [weak self] in
             Task { @MainActor in

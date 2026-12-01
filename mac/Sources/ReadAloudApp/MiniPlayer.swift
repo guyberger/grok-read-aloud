@@ -47,22 +47,28 @@ struct MiniPlayerView: View {
                 .foregroundStyle(.secondary)
             }
             HStack(spacing: 8) {
-                Button(action: model.previous) {
+                Button {
+                    model.previous()
+                } label: {
                     Image(systemName: "backward.fill")
                 }
                 .help("Previous part")
-                Button(action: model.next) {
+                Button {
+                    model.next()
+                } label: {
                     Image(systemName: "forward.fill")
                 }
                 .help("Next part")
-                Button(action: model.togglePlayPause) {
+                Button {
+                    model.togglePlayPause()
+                } label: {
                     Text(playLabel)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(ReadAloudColor.accent)
                 .disabled(model.status == .loading)
-                Button("Stop", action: model.stop)
+                Button("Stop") { model.stop() }
             }
             .controlSize(.small)
             HStack {

@@ -19,7 +19,7 @@ final class PlaybackQueueTests: XCTestCase {
 
     func testPauseDuringLoadHoldsTheChunkWhenItArrives() {
         var queue = PlaybackQueue()
-        let started = queue.start(text: page, title: "Notes", sourceApp: "Notion")
+        _ = queue.start(text: page, title: "Notes", sourceApp: "Notion")
         let session = queue.session
         XCTAssertTrue(queue.pause().accepted)
         XCTAssertEqual(queue.status, .paused)

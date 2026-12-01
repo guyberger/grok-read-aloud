@@ -69,9 +69,9 @@ final class HotkeyMonitor {
     private var handler: EventHandlerRef?
     private var installed = false
     private let lock = NSLock()
-    private var onPress: (() -> Void)?
+    private var onPress: (@Sendable () -> Void)?
 
-    func start(hotkey: Hotkey, onPress: @escaping () -> Void) {
+    func start(hotkey: Hotkey, onPress: @escaping @Sendable () -> Void) {
         lock.lock()
         self.onPress = onPress
         lock.unlock()
@@ -99,11 +99,7 @@ final class HotkeyMonitor {
         var spec = EventTypeSpec(eventClass: OSType(0x6B657962), eventKind: 5)
         InstallEventHandler(
             GetApplicationEventTarget(),
-            { _, _, userData in
-                guard let userData else { return noErr }
-                Unmanaged<HotkeyMonitor>.fromOpaque(userData).takeUnretainedValue().fire()
-                return noErr
-            },
+            hotKeyEventHandler,
             1,
             &spec,
             Unmanaged.passUnretained(self).toOpaque(),
@@ -130,4 +126,15 @@ final class HotkeyMonitor {
             hotKey = ref
         }
     }
+}
+
+/// File-level so this can be a C function pointer. A method would capture `self`.
+private func hotKeyEventHandler(
+    _: EventHandlerCallRef?,
+    _: EventRef?,
+    _ userData: UnsafeMutableRawPointer?
+) -> OSStatus {
+    guard let userData else { return noErr }
+    Unmanaged<HotkeyMonitor>.fromOpaque(userData).takeUnretainedValue().fire()
+    return noErr
 }

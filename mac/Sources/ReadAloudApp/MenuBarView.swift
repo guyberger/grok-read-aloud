@@ -86,24 +86,30 @@ struct MenuBarView: View {
 
     private var transport: some View {
         HStack(spacing: 8) {
-            Button(action: model.previous) {
+            Button {
+                model.previous()
+            } label: {
                 Image(systemName: "backward.fill")
             }
             .disabled(!canSkip)
             .help("Previous part")
-            Button(action: model.togglePlayPause) {
+            Button {
+                model.togglePlayPause()
+            } label: {
                 Text(playLabel)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .tint(ReadAloudColor.accent)
             .disabled(model.status == .loading)
-            Button(action: model.next) {
+            Button {
+                model.next()
+            } label: {
                 Image(systemName: "forward.fill")
             }
             .disabled(!canSkip)
             .help("Next part")
-            Button("Stop", action: model.stop)
+            Button("Stop") { model.stop() }
                 .disabled(model.status == .idle)
         }
         .controlSize(.regular)
@@ -130,7 +136,9 @@ struct MenuBarView: View {
                 }
             }
             .pickerStyle(.menu)
-            Button(action: model.readActiveWindow) {
+            Button {
+                model.readActiveWindow()
+            } label: {
                 HStack {
                     Text("Read Active Window")
                     Spacer()
@@ -139,7 +147,7 @@ struct MenuBarView: View {
                 }
             }
             .buttonStyle(.plain)
-            Button("Read Clipboard", action: model.readClipboard)
+            Button("Read Clipboard") { model.readClipboard() }
                 .buttonStyle(.plain)
         }
     }
@@ -150,7 +158,7 @@ struct MenuBarView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Open Accessibility Settings", action: model.requestAccessibility)
+            Button("Open Accessibility Settings") { model.requestAccessibility() }
         }
     }
 
