@@ -271,7 +271,7 @@ public enum Chunker {
             stop -= 1
         }
         guard let ender = text.character(stop), sentenceEnders.contains(ender) else { return false }
-        return ender == "." ? !abbreviates(text, stop) : true
+        return ender == "." ? !abbreviates(text, dot: stop) : true
     }
 
     private static func tokenRanges(_ text: IndexedText, ends: (Int) -> Bool) -> [ChunkRange] {
@@ -313,7 +313,7 @@ private struct IndexedText {
         guard let unit = unit(index) else { return nil }
         // Lone surrogates are not characters the sentence rules care about.
         if UTF16.isLeadSurrogate(unit) || UTF16.isTrailSurrogate(unit) { return nil }
-        return UnicodeScalar(unit)
+        return UnicodeScalar(UInt32(unit))
     }
 
     func isSpace(_ index: Int) -> Bool {
@@ -349,8 +349,7 @@ private struct IndexedText {
 
     func slice(_ start: Int, _ end: Int) -> String {
         guard start < end, start >= 0, end <= units.count else { return "" }
-        let piece = Array(units[start..<end])
-        return String(utf16CodeUnits: piece, count: piece.count)
+        return String(decoding: units[start..<end], as: UTF16.self)
     }
 
     /// Index of the last `\n` inside `[from, from + length)`, relative to `from`, or -1.

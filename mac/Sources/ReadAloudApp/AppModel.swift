@@ -69,11 +69,12 @@ final class AppModel: ObservableObject {
             self?.chunkEnded()
         }
         player.setRate(rate)
-        HotkeyMonitor.shared.start(hotkey: hotkey) { [weak self] in
+        let press: @Sendable () -> Void = {
             Task { @MainActor in
-                self?.hotkeyPressed()
+                AppModel.shared?.hotkeyPressed()
             }
         }
+        HotkeyMonitor.shared.start(hotkey: hotkey, onPress: press)
         nowPlaying.install(model: self)
         refreshVoices(reportError: false)
     }
@@ -449,9 +450,9 @@ final class AppModel: ObservableObject {
     private func syncClock() {
         if status == .playing {
             guard clock == nil else { return }
-            let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            let timer = Timer(timeInterval: 0.1, repeats: true) { _ in
                 Task { @MainActor in
-                    self?.refreshClock()
+                    AppModel.shared?.refreshClock()
                 }
             }
             RunLoop.main.add(timer, forMode: .common)

@@ -75,7 +75,9 @@ final class NowPlayingController {
         }
     }
 
-    private func hop(_ action: @escaping @MainActor (AppModel) -> Void) {
+    /// The media-key handler is not on the main actor. Hop without calling an
+    /// isolated method from that callback.
+    nonisolated private func hop(_ action: @escaping @MainActor (AppModel) -> Void) {
         Task { @MainActor [weak self] in
             guard let model = self?.model else { return }
             action(model)

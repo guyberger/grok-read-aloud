@@ -80,7 +80,7 @@ struct SettingsView: View {
             Section("Accessibility") {
                 Text(model.accessibilityTrusted ? "Accessibility access is on." : "Accessibility access is off.")
                     .foregroundStyle(.secondary)
-                Button("Open Accessibility Settings", action: model.requestAccessibility)
+                Button("Open Accessibility Settings") { model.requestAccessibility() }
                 Text("System Settings → Privacy & Security → Accessibility. Turn on Read Aloud, then try the shortcut again.")
                     .font(.callout)
                     .foregroundStyle(.secondary)

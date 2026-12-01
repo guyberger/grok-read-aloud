@@ -183,16 +183,11 @@ public struct TtsClient: Sendable {
             throw TtsFailure(message: "API response contained no audio.")
         }
         let contentType = (json["content_type"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "audio/mpeg"
-        let duration = json["duration"] as? Double ?? 0
+        let duration = Self.number(json["duration"]) ?? 0
         let timestamps = json["audio_timestamps"] as? [String: Any]
         let graphChars = timestamps?["graph_chars"] as? [String]
         let graphTimes = (timestamps?["graph_times"] as? [[Any]])?.compactMap { pair -> [Double]? in
-            let numbers = pair.compactMap { value -> Double? in
-                if let number = value as? Double { return number }
-                if let number = value as? Int { return Double(number) }
-                if let number = value as? NSNumber { return number.doubleValue }
-                return nil
-            }
+            let numbers = pair.compactMap { Self.number($0) }
             return numbers.count >= 2 ? [numbers[0], numbers[1]] : nil
         }
         return SpeechSynthesis(
@@ -256,6 +251,14 @@ public struct TtsClient: Sendable {
         }
         if (200..<300).contains(http.statusCode) { return data }
         throw TtsErrorInterpreter.failure(status: http.statusCode, body: data, secrets: [apiKey])
+    }
+
+    /// `JSONSerialization` boxes numbers as `NSNumber`, not `Double` or `Int`.
+    private static func number(_ value: Any?) -> Double? {
+        if let number = value as? Double { return number }
+        if let number = value as? Int { return Double(number) }
+        if let number = value as? NSNumber { return number.doubleValue }
+        return nil
     }
 
     private static func isCancellation(_ error: Error) -> Bool {

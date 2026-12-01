@@ -38,7 +38,7 @@ final class FrontAppTracker {
         return lastExternal
     }
 
-    private static func isUs(_ app: NSRunningApplication?) -> Bool {
+    nonisolated private static func isUs(_ app: NSRunningApplication?) -> Bool {
         guard let app else { return false }
         if app.processIdentifier == ProcessInfo.processInfo.processIdentifier { return true }
         if let bundle = Bundle.main.bundleIdentifier, app.bundleIdentifier == bundle { return true }
@@ -53,7 +53,8 @@ enum AccessibilityExtractor {
 
     /// Shows the system prompt and opens Privacy & Security → Accessibility.
     static func promptForAccess() {
-        let options = [kAXTrustedCheckOptionPrompt: true] as CFDictionary
+        let promptKey = kAXTrustedCheckOptionPrompt as String
+        let options = [promptKey: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
         let candidates = [
             "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility",
