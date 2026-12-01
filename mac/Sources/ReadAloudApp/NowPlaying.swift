@@ -6,11 +6,9 @@ import ReadAloudCore
 /// go through the same queue as the on-screen controls.
 @MainActor
 final class NowPlayingController {
-    private weak var model: AppModel?
     private var installed = false
 
-    func install(model: AppModel) {
-        self.model = model
+    func install() {
         guard !installed else { return }
         installed = true
         let center = MPRemoteCommandCenter.shared()
@@ -21,28 +19,28 @@ final class NowPlayingController {
         center.previousTrackCommand.isEnabled = true
         center.stopCommand.isEnabled = true
 
-        center.playCommand.addTarget { [weak self] _ in
-            self?.hop { $0.resumeFromRemote() }
+        center.playCommand.addTarget { _ in
+            Task { @MainActor in AppModel.shared?.resumeFromRemote() }
             return .success
         }
-        center.pauseCommand.addTarget { [weak self] _ in
-            self?.hop { $0.pause() }
+        center.pauseCommand.addTarget { _ in
+            Task { @MainActor in AppModel.shared?.pause() }
             return .success
         }
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
-            self?.hop { $0.togglePlayPause() }
+        center.togglePlayPauseCommand.addTarget { _ in
+            Task { @MainActor in AppModel.shared?.togglePlayPause() }
             return .success
         }
-        center.nextTrackCommand.addTarget { [weak self] _ in
-            self?.hop { $0.next() }
+        center.nextTrackCommand.addTarget { _ in
+            Task { @MainActor in AppModel.shared?.next() }
             return .success
         }
-        center.previousTrackCommand.addTarget { [weak self] _ in
-            self?.hop { $0.previous() }
+        center.previousTrackCommand.addTarget { _ in
+            Task { @MainActor in AppModel.shared?.previous() }
             return .success
         }
-        center.stopCommand.addTarget { [weak self] _ in
-            self?.hop { $0.stop() }
+        center.stopCommand.addTarget { _ in
+            Task { @MainActor in AppModel.shared?.stop() }
             return .success
         }
     }
@@ -75,12 +73,4 @@ final class NowPlayingController {
         }
     }
 
-    /// The media-key handler is not on the main actor. Hop without calling an
-    /// isolated method from that callback.
-    nonisolated private func hop(_ action: @escaping @MainActor (AppModel) -> Void) {
-        Task { @MainActor [weak self] in
-            guard let model = self?.model else { return }
-            action(model)
-        }
-    }
 }

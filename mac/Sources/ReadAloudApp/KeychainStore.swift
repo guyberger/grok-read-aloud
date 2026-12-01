@@ -8,11 +8,11 @@ enum KeychainStore {
 
     static func read() -> String? {
         let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
+            secKey(kSecClass): secObject(kSecClassGenericPassword),
+            secKey(kSecAttrService): service,
+            secKey(kSecAttrAccount): account,
+            secKey(kSecReturnData): true,
+            secKey(kSecMatchLimit): secObject(kSecMatchLimitOne),
         ]
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
@@ -27,29 +27,47 @@ enum KeychainStore {
         guard !trimmed.isEmpty else { throw KeychainError(status: errSecParam) }
         let data = Data(trimmed.utf8)
         let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            secKey(kSecClass): secObject(kSecClassGenericPassword),
+            secKey(kSecAttrService): service,
+            secKey(kSecAttrAccount): account,
         ]
-        let attributes: [String: Any] = [kSecValueData as String: data]
+        let attributes: [String: Any] = [secKey(kSecValueData): data]
         let updated = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         if updated == errSecSuccess { return }
         if updated != errSecItemNotFound { throw KeychainError(status: updated) }
         var add = query
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        add[secKey(kSecValueData)] = data
+        add[secKey(kSecAttrAccessible)] = secObject(kSecAttrAccessibleAfterFirstUnlock)
         let added = SecItemAdd(add as CFDictionary, nil)
         if added != errSecSuccess { throw KeychainError(status: added) }
     }
 
     static func delete() {
         let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            secKey(kSecClass): secObject(kSecClassGenericPassword),
+            secKey(kSecAttrService): service,
+            secKey(kSecAttrAccount): account,
         ]
         SecItemDelete(query as CFDictionary)
     }
+}
+
+/// Security constants are `CFString` in the Swift overlay and `Unmanaged<CFString>`
+/// in the C import. Either form has to become a dictionary key the SecItem calls accept.
+private func secKey(_ value: CFString) -> String {
+    value as String
+}
+
+private func secKey(_ value: Unmanaged<CFString>) -> String {
+    value.takeUnretainedValue() as String
+}
+
+private func secObject(_ value: CFString) -> Any {
+    value
+}
+
+private func secObject(_ value: Unmanaged<CFString>) -> Any {
+    value.takeUnretainedValue()
 }
 
 struct KeychainError: LocalizedError {

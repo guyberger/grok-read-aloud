@@ -75,7 +75,7 @@ final class AppModel: ObservableObject {
             }
         }
         HotkeyMonitor.shared.start(hotkey: hotkey, onPress: press)
-        nowPlaying.install(model: self)
+        nowPlaying.install()
         refreshVoices(reportError: false)
     }
 
