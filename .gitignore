@@ -1,4 +1,5 @@
 dist/
+mac/.build/
 fuzz-out/
 node_modules/
 *.zip
