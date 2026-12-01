@@ -170,6 +170,12 @@
           generation: state.generation + 1,
           held: false,
           audible: false,
+          // The clip being left is still in the engine. Leaving it running
+          // under Loading freezes the highlight, disables Pause, and keeps
+          // a sound another tab cannot silence. The new clip starts when it
+          // arrives, unless the listener — or another tab — has asked for
+          // quiet in the meantime.
+          engine: "pause",
           accepted: true,
         });
       default:
@@ -234,7 +240,13 @@
     }
   }
 
-  /** Another tab started speaking. A read that has not made sound yet is left to claim it when it does. */
+  /**
+   * Another tab started speaking. A read that has not made sound yet is left
+   * to claim it when it does. A jump is different: its status is loading, but
+   * the clip it left has already spoken, and the reader holds that arrival
+   * instead of letting it take the read back. The transport cannot see that
+   * on its own — `yield` from a plain load is still refused.
+   */
   function onYield(state) {
     switch (state.status) {
       case "playing":

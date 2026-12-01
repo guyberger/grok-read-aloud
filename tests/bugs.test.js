@@ -219,7 +219,11 @@ const HARNESS = `
           Object.assign(store, values);
         },
       },
-      onChanged: { addListener() {} },
+      onChanged: {
+        addListener(fn) {
+          (globalThis.__storageListeners = globalThis.__storageListeners || []).push(fn);
+        },
+      },
     },
   };
 
@@ -1895,7 +1899,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(observed.samples.includes("loading"), observed.samples.join(","));
   });
 
-  test(JUMP_AUDIO_BUG, { skip, todo: JUMP_AUDIO_BUG }, async () => {
+  test(JUMP_AUDIO_BUG, { skip }, async () => {
     const html = `<article id="story">${Array.from({ length: 14 }, (_, index) => `<p id="p${index}">Paragraph ${index} names the sluice, the wheel, the brake, and the elm bucket cut before the spring tide.</p>`).join("")}</article>`;
     const runs = [];
     for (let run = 0; run < 2; run += 1) {
@@ -1959,5 +1963,60 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
         verdicts.every((verdict) => verdict.errors.length === 0 && verdict.loading > 0 && verdict.speaking === 0),
       JSON.stringify(verdicts),
     );
+  });
+
+  test("a jump's late audio does not take the read back from another tab", { skip }, async () => {
+    const html = `<article id="story">${Array.from({ length: 14 }, (_, index) => `<p id="p${index}">Paragraph ${index} names the sluice, the wheel, the brake, and the elm bucket cut before the spring tide.</p>`).join("")}</article>`;
+    const page = await openReader();
+    const observed = await page.evaluate(`
+      (async () => {
+        document.body.innerHTML = ${JSON.stringify(html)};
+        globalThis.__clickToJump = true;
+        globalThis.__chunkChars = 220;
+        globalThis.__audioSeconds = 8;
+        globalThis.__mode = "normal";
+        await globalThis.__send({ type: "start", scope: "page", from: "start" });
+        const deadline = Date.now() + 4000;
+        let snap = globalThis.__readAloud.reader.snapshot();
+        while (Date.now() < deadline && !(snap.status === "playing" && globalThis.__audios.at(-1)?.currentTime > 0.05)) {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          snap = globalThis.__readAloud.reader.snapshot();
+        }
+        globalThis.__mode = "delay";
+        globalThis.__synthDelay = 400;
+        const target = document.getElementById("p10");
+        target.scrollIntoView({ block: "center" });
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const rect = target.getClientRects()[0];
+        const point = { bubbles: true, cancelable: true, view: window, button: 0, detail: 1, clientX: rect.left + 16, clientY: rect.top + rect.height / 2 };
+        target.dispatchEvent(new PointerEvent("pointerdown", { ...point, pointerType: "mouse" }));
+        target.dispatchEvent(new MouseEvent("click", point));
+        const loadingDeadline = Date.now() + 1000;
+        let mid = globalThis.__readAloud.reader.snapshot();
+        while (Date.now() < loadingDeadline && mid.status !== "loading") {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          mid = globalThis.__readAloud.reader.snapshot();
+        }
+        for (const listener of globalThis.__storageListeners || []) {
+          listener({ readingClaim: { newValue: { id: "other-tab", at: Date.now() } } }, "local");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        const audio = globalThis.__audios.at(-1);
+        const after = globalThis.__readAloud.reader.snapshot();
+        return {
+          started: snap.status,
+          mid: mid.status,
+          after: { status: after.status, notice: after.notice },
+          paused: audio ? audio.paused : null,
+          errors: globalThis.__errors.slice(),
+        };
+      })()
+    `);
+    assert.equal(observed.errors.length, 0, observed.errors.join(" | "));
+    assert.equal(observed.started, "playing");
+    assert.equal(observed.mid, "loading");
+    assert.equal(observed.after.status, "paused", JSON.stringify(observed));
+    assert.match(observed.after.notice, /another tab/i, JSON.stringify(observed));
+    assert.equal(observed.paused, true, JSON.stringify(observed));
   });
 });

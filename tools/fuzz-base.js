@@ -259,7 +259,6 @@ export function baseScenarios(ctx) {
     },
     {
       name: "jump-keeps-old-audio",
-      bug: "Jumping ahead keeps the old audio playing with Pause disabled and the highlight stuck",
       async run() {
         await applySettings({ chunkChars: 260, rate: 1, autoScroll: false, clickToJump: true });
         await navigate("far-jump.html?jump=1");
@@ -286,19 +285,15 @@ export function baseScenarios(ctx) {
               sample.reader.paused === false &&
               sample.reader.time > before.time + 0.08,
           );
-          const stuck = speaking.length > 0 && speaking.every((sample) => sample.reader.word === before.word);
-          const pauseLocked = speaking.some((sample) => sample.panel?.toggleDisabled === true && sample.panel?.state === "loading");
-          const path = save("bug-jump-old-audio.json", { before, click, stuck, pauseLocked, speaking, samples });
-          if (speaking.length) {
-            await capture(article, "bug-jump-old-audio-page.png").catch(() => {});
-            await capture(popup.popup, "bug-jump-old-audio-popup.png").catch(() => {});
-          }
-          const reproduced = speaking.length >= 2 && stuck && pauseLocked;
+          const loading = samples.some((sample) => sample.reader.status === "loading");
+          const quiet = loading && speaking.length === 0;
+          const path = save("jump-old-audio.json", { before, click, quiet, speaking, samples });
+          if (quiet) await capture(popup.popup, "jump-old-audio-popup.png").catch(() => {});
           return {
-            ok: reproduced,
-            detail: reproduced
-              ? `still saying "${before.word}" for ${speaking.length} samples while Loading, Pause disabled`
-              : `speaking ${speaking.length}, stuck ${stuck}, pause locked ${pauseLocked}, words ${samples.map((sample) => sample.reader.word).join("|")}`,
+            ok: quiet,
+            detail: quiet
+              ? `the clip stopped while Loading (${samples.filter((sample) => sample.reader.status === "loading").length} samples)`
+              : `speaking ${speaking.length}, words ${samples.map((sample) => sample.reader.word).join("|")}`,
             evidence: path,
           };
         } finally {
@@ -308,7 +303,6 @@ export function baseScenarios(ctx) {
     },
     {
       name: "second-tab-during-jump",
-      bug: "Starting a read in another tab does not stop audio left playing by a jump",
       async run() {
         await applySettings({ chunkChars: 260, rate: 1, autoScroll: false, clickToJump: true });
         await navigate("far-jump.html?tabs=1");
@@ -380,12 +374,18 @@ export function baseScenarios(ctx) {
             await sleep(150);
           }
           const handedBack = later.second.status === "paused" && /another tab/i.test(later.second.notice || "");
-          const path = save("bug-second-tab-during-jump.json", { atClick, overlap, handedBack, later, samples });
+          const held =
+            !overlap &&
+            !handedBack &&
+            later.second.status === "playing" &&
+            later.second.paused === false &&
+            later.first.status !== "playing";
+          const path = save("second-tab-during-jump.json", { atClick, overlap, handedBack, held, later, samples });
           return {
-            ok: Boolean(overlap),
-            detail: overlap
-              ? `both audible (first still on "${overlap.first.word}", second "${overlap.second.word}")${handedBack ? "; the new tab was then paused for the other one" : ""}`
-              : `no overlap; last first ${samples.at(-1)?.first.status}/${samples.at(-1)?.first.paused} second ${samples.at(-1)?.second.status}/${samples.at(-1)?.second.notice}`,
+            ok: held,
+            detail: held
+              ? `the jump stayed quiet and the second tab kept speaking ("${later.second.word}")`
+              : `overlap ${Boolean(overlap)} handedBack ${handedBack} first ${later.first.status}/${later.first.paused} second ${later.second.status}/${later.second.notice}`,
             evidence: path,
           };
         } finally {

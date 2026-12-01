@@ -647,10 +647,10 @@
         engine?.stop();
       },
       /**
-       * Drop a start that has not produced sound yet. Audio already playing
-       * is left to run: a jump keeps the chunk in progress until the next one
-       * is ready. A play still waiting for a click must not survive, or the
-       * click that asked for the new place would start the old one.
+       * Drop a start that has not produced sound yet. A play still waiting
+       * for a click must not survive, or the click that asked for a new
+       * place would start the old one. Audio that is already playing is
+       * stopped by the jump itself, not here.
        */
       cancelStart() {
         invalidatePlay();
