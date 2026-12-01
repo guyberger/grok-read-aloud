@@ -22,6 +22,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { basePages, baseScenarios } from "./fuzz-base.js";
 import { huntPages, huntScenarios } from "./fuzz-hunt.js";
 import { nightPages, nightScenarios } from "./fuzz-night.js";
 import { playPages, playScenarios } from "./fuzz-play.js";
@@ -167,6 +168,7 @@ pages.set(
 );
 const huge = Array.from({ length: 40 }, (_, index) => `<p>Paragraph ${index + 1}. The wheel turns, the pond empties, and the keeper writes one more line in the ledger about grease, pegs, and the state of the brake.</p>`).join("");
 pages.set("huge.html", pageShell("Long mill", `<article><h1>A long ledger</h1>${huge}</article>`));
+for (const [name, body] of basePages) pages.set(name, body);
 for (const [name, body] of huntPages) pages.set(name, body);
 for (const [name, body] of nightPages) pages.set(name, body);
 for (const [name, body] of todayPages) pages.set(name, body);
@@ -1186,6 +1188,39 @@ async function main() {
       save,
       screenshot,
       evaluate: (expression) => article.evaluate(expression, world),
+    }),
+    ...baseScenarios({
+      SEED,
+      PAGE_PORT,
+      applySettings,
+      navigate,
+      control,
+      probe,
+      until,
+      sleep,
+      setTiming,
+      article,
+      save,
+      capture,
+      ui,
+      activate,
+      browser,
+      findTarget,
+      Session,
+      attachConsole,
+      extensionId: () => extensionId,
+      evaluate: (expression) => article.evaluate(expression, world),
+      refreshWorld: async () => {
+        await waitFor("reload", () => article.evaluate(`document.readyState === "complete"`));
+        await activate();
+        const state = await command({ type: "getTabState" });
+        if (!state?.ok) throw new Error(`reload did not reinject: ${JSON.stringify(state)}`);
+        article.contexts.length = 0;
+        await article.send("Runtime.disable").catch(() => {});
+        await article.send("Runtime.enable");
+        world = await isolatedWorld();
+        await article.evaluate(AUDIO_PATCH, world);
+      },
     }),
     ...playScenarios({
       SEED,
