@@ -14,20 +14,22 @@ struct ExtractedDocument: Sendable {
 /// still reads the window the user was looking at.
 @MainActor
 final class FrontAppTracker {
+    private static weak var active: FrontAppTracker?
     private(set) var lastExternal: NSRunningApplication?
 
     func start() {
         let current = NSWorkspace.shared.frontmostApplication
         if !Self.isUs(current) { lastExternal = current }
+        Self.active = self
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
             queue: .main
-        ) { [weak self] note in
+        ) { note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             Task { @MainActor in
-                guard let self, let app, !FrontAppTracker.isUs(app) else { return }
-                self.lastExternal = app
+                guard let tracker = FrontAppTracker.active, let app, !FrontAppTracker.isUs(app) else { return }
+                tracker.lastExternal = app
             }
         }
     }
@@ -53,7 +55,7 @@ enum AccessibilityExtractor {
 
     /// Shows the system prompt and opens Privacy & Security → Accessibility.
     static func promptForAccess() {
-        let promptKey = kAXTrustedCheckOptionPrompt as String
+        let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         let options = [promptKey: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
         let candidates = [
@@ -83,7 +85,7 @@ enum AccessibilityExtractor {
         let application = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(application, 2)
 
-        if let focused = copyElement(application, kAXFocusedUIElementAttribute as String) {
+        if let focused = copyElement(application, axString(kAXFocusedUIElementAttribute)) {
             let selected = selectedText(startingAt: focused)
             if !selected.isEmpty {
                 return ExtractedDocument(
@@ -129,7 +131,7 @@ enum AccessibilityExtractor {
 
     private static func collect(_ element: AXUIElement, depth: Int, into nodes: inout [AccessibilityNode]) {
         if depth > 30 || nodes.count >= 4000 { return }
-        let role = copyString(element, kAXRoleAttribute as String)
+        let role = copyString(element, axString(kAXRoleAttribute))
         if skippedRoles.contains(role) { return }
         let kids = copyChildren(element)
         let before = nodes.count
@@ -152,32 +154,32 @@ enum AccessibilityExtractor {
         var current: AXUIElement? = element
         var hops = 0
         while let element = current, hops < 12 {
-            let text = copyString(element, kAXSelectedTextAttribute as String)
+            let text = copyString(element, axString(kAXSelectedTextAttribute))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty { return text }
-            current = copyElement(element, kAXParentAttribute as String)
+            current = copyElement(element, axString(kAXParentAttribute))
             hops += 1
         }
         return ""
     }
 
     private static func focusedWindow(_ application: AXUIElement) -> AXUIElement? {
-        if let window = copyElement(application, kAXFocusedWindowAttribute as String) { return window }
-        if let window = copyElement(application, kAXMainWindowAttribute as String) { return window }
-        return copyElements(application, kAXWindowsAttribute as String).first
+        if let window = copyElement(application, axString(kAXFocusedWindowAttribute)) { return window }
+        if let window = copyElement(application, axString(kAXMainWindowAttribute)) { return window }
+        return copyElements(application, axString(kAXWindowsAttribute)).first
     }
 
     private static func windowTitle(of element: AXUIElement) -> String? {
-        let title = copyString(element, kAXTitleAttribute as String)
+        let title = copyString(element, axString(kAXTitleAttribute))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return title.isEmpty ? nil : title
     }
 
     private static func bestText(_ element: AXUIElement) -> String {
         let candidates = [
-            copyString(element, kAXValueAttribute as String),
-            copyString(element, kAXTitleAttribute as String),
-            copyString(element, kAXDescriptionAttribute as String),
+            copyString(element, axString(kAXValueAttribute)),
+            copyString(element, axString(kAXTitleAttribute)),
+            copyString(element, axString(kAXDescriptionAttribute)),
         ]
         return candidates.max { $0.count < $1.count } ?? ""
     }
@@ -194,7 +196,7 @@ enum AccessibilityExtractor {
     }
 
     private static func copyChildren(_ element: AXUIElement) -> [AXUIElement] {
-        copyElements(element, kAXChildrenAttribute as String)
+        copyElements(element, axString(kAXChildrenAttribute))
     }
 
     private static func copyElements(_ element: AXUIElement, _ attribute: String) -> [AXUIElement] {
@@ -207,12 +209,17 @@ enum AccessibilityExtractor {
     }
 
     private static func copyOriginX(_ element: AXUIElement) -> Double? {
-        guard let value = copyValue(element, kAXPositionAttribute as String) else { return nil }
+        guard let value = copyValue(element, axString(kAXPositionAttribute)) else { return nil }
         guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
         let axValue = value as! AXValue
         var point = CGPoint.zero
         guard AXValueGetValue(axValue, .cgPoint, &point) else { return nil }
         return Double(point.x)
+    }
+
+    /// AX attribute names are `Unmanaged<CFString>` in the Command Line Tools SDK.
+    private static func axString(_ symbol: Unmanaged<CFString>) -> String {
+        symbol.takeUnretainedValue() as String
     }
 
     private static func copyValue(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
