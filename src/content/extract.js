@@ -297,7 +297,12 @@
    * drawn out of that box is still on the page.
    */
   function selfRendered(element) {
-    if (element.hasAttribute("hidden") || element.getAttribute("aria-hidden") === "true") return false;
+    // `hidden` is `display: none` in the user-agent sheet. An author rule
+    // that wins (`display: block !important`) puts the element on the page,
+    // so the attribute is not asked on its own. `aria-hidden` is different:
+    // it hides a copy from assistive technology while the copy on screen
+    // stays, and the formula path is what keeps that copy.
+    if (element.getAttribute("aria-hidden") === "true") return false;
     if (disclosureHides(element)) return false;
     if (collapsedHides(element)) return false;
     const style = getComputedStyle(element);
@@ -312,8 +317,34 @@
     // A box the layout has flattened to nothing on both axes — scaled away,
     // or a light child a shadow root never slotted — paints no ink. One axis
     // remaining is a line break or a rule, or text spilling out of a zero
-    // height, and that stays.
+    // height, and that stays. A transform that crushes the glyphs to a line
+    // is the exception: the border box still has the other axis, and the
+    // glyphs do not. See `transformFlattens`.
     return paints(element, style);
+  }
+
+  /**
+   * Whether `transform` crushes the painted area to nothing.
+   *
+   * `scaleX(0)` and `scaleY(0)` leave one axis of the border box, which is
+   * also what a line break looks like, so the box size cannot tell them
+   * apart. The determinant can: a rotation keeps its area, and a zero scale
+   * does not. `matrix(a, b, c, d, …)` has determinant `a·d − b·c`.
+   */
+  function transformFlattens(transform) {
+    if (!transform || transform === "none") return false;
+    const flat = /^matrix\(\s*([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)/.exec(transform);
+    if (flat) {
+      const a = Number(flat[1]);
+      const b = Number(flat[2]);
+      const c = Number(flat[3]);
+      const d = Number(flat[4]);
+      return Math.abs(a * d - b * c) < 1e-3;
+    }
+    const flat3 = /^matrix3d\(\s*([-\d.eE+]+(?:[,\s]+[-\d.eE+]+){15})\s*\)/.exec(transform);
+    if (!flat3) return false;
+    const n = flat3[1].split(/[,\s]+/).map(Number);
+    return Math.abs(n[0] * n[5] - n[1] * n[4]) < 1e-3;
   }
 
   /**
@@ -322,10 +353,13 @@
    * `display: contents` has no box and is not hidden: its children are the
    * ink. A border box that still has one axis — a line break, a rule, text
    * spilling out of a zero height — is ink. Both axes gone is nothing,
-   * unless the glyphs themselves are drawn outside that empty box.
+   * unless the glyphs themselves are drawn outside that empty box. A
+   * transform that flattens the glyphs is nothing even when one axis of the
+   * border box remains.
    */
   function paints(element, style) {
     if (style.display === "contents") return true;
+    if (transformFlattens(style.transform)) return false;
     const rect = element.getBoundingClientRect();
     if (rect.width > COLLAPSED_PX || rect.height > COLLAPSED_PX) return true;
     const range = document.createRange();
@@ -388,8 +422,10 @@
    *
    * - a one-pixel box, absolutely positioned, with the overflow clipped,
    *   often with `clip: rect(0, 0, 0, 0)` as well
-   * - `clip-path: inset(50%)` or `circle(0)`, which leave no ink
-   * - a box parked entirely off the page (`left: -9999px` is the old form)
+   * - `clip-path: inset(50%)`, `circle(0)`, or a polygon with no area
+   * - a box parked entirely off the scrollable page (`left: -9999px`, a
+   *   relative offset, or a transform). A paragraph merely scrolled out of
+   *   the window is still the page
    * - `opacity: 0`
    *
    * Reading them speaks "skip to content" and the other labels a page hides
@@ -402,9 +438,12 @@
   function takenOutOfSight(element, style) {
     if (Number.parseFloat(style.opacity) === 0) return true;
     if (clipPathHides(style.clipPath)) return true;
+    // Where the border box actually landed, whatever moved it: absolute,
+    // fixed, a relative offset, or a transform. A paragraph in normal flow
+    // sits inside the document and is not parked.
+    if (parkedOutside(element, style)) return true;
     if (style.position !== "absolute" && style.position !== "fixed") return false;
     if (clipHides(style.clip)) return true;
-    if (parkedOutside(element, style)) return true;
     if (!overflowClips(style)) return false;
     const width = cssPx(style.width);
     const height = cssPx(style.height);
@@ -521,7 +560,41 @@
     }
     const circle = /^circle\(\s*([-\d.]+)(px|%)\b/.exec(clipPath.trim());
     if (circle) return Number.parseFloat(circle[1]) <= 0;
-    return false;
+    return polygonHides(clipPath);
+  }
+
+  /**
+   * A polygon whose points enclose nothing. `polygon(0px 0px, 0px 0px, 0px 0px)`
+   * is a point. A percentage needs the box it is cut from, so a polygon that
+   * uses one is left alone.
+   */
+  function polygonHides(clipPath) {
+    const match = /^polygon\(\s*(?:(?:nonzero|evenodd)\s*,\s*)?(.+)\)$/i.exec(clipPath.trim());
+    if (!match) return false;
+    const points = [];
+    for (const part of match[1].split(",")) {
+      const bits = part.trim().split(/\s+/);
+      if (bits.length < 2) return false;
+      const x = clipLength(bits[0]);
+      const y = clipLength(bits[1]);
+      if (x === null || y === null) return false;
+      points.push([x, y]);
+    }
+    if (points.length < 3) return true;
+    let area = 0;
+    for (let i = 0; i < points.length; i += 1) {
+      const [x1, y1] = points[i];
+      const [x2, y2] = points[(i + 1) % points.length];
+      area += x1 * y2 - x2 * y1;
+    }
+    return Math.abs(area) <= 1;
+  }
+
+  /** A length in pixels, or null when the token is a percentage or not a length. */
+  function clipLength(token) {
+    if (!token || token.endsWith("%")) return null;
+    const n = Number.parseFloat(token);
+    return Number.isFinite(n) ? n : null;
   }
 
   /** A percentage, or 0 for a zero length. Null when the value needs a box. */
@@ -539,10 +612,12 @@
    *
    * Fixed boxes are compared with the viewport, which is what they are
    * positioned against. Everything else is compared with the document: a
-   * paragraph scrolled out of the window is still the page, and negative
-   * overflow — the `left: -9999px` label — is not, because nothing scrolls
-   * there. A few pixels of overlap is a design hanging off its container
-   * and stays.
+   * paragraph scrolled out of the window is still the page, and a box that
+   * lies entirely where nothing scrolls — negative overflow, or past the
+   * end of the scrollable overflow — is not. A transform moves the border
+   * box the same way a relative offset does, and `getBoundingClientRect`
+   * already includes it. A few pixels of overlap is a design hanging off
+   * its container and stays.
    */
   function parkedOutside(element, style) {
     const rect = element.getBoundingClientRect();
@@ -557,7 +632,45 @@
     }
     const top = rect.top + window.scrollY;
     const left = rect.left + window.scrollX;
-    return top + rect.height < -slop || left + rect.width < -slop;
+    const docWidth = Math.max(
+      document.documentElement?.scrollWidth || 0,
+      document.body?.scrollWidth || 0,
+      window.innerWidth,
+    );
+    const docHeight = Math.max(
+      document.documentElement?.scrollHeight || 0,
+      document.body?.scrollHeight || 0,
+      window.innerHeight,
+    );
+    return (
+      top + rect.height < -slop ||
+      left + rect.width < -slop ||
+      top > docHeight + slop ||
+      left > docWidth + slop
+    );
+  }
+
+  /**
+   * Whether `element`'s text draws no ink.
+   *
+   * `opacity` is the element. `color: transparent` and `rgba(0,0,0,0)` leave
+   * the element in place and take the glyphs away. A child that sets its own
+   * color still draws, which is why this is asked of the element that owns
+   * the text node and not of every ancestor. A shadow or a stroke is ink
+   * even when the fill is clear.
+   */
+  function textPaintsNothing(element) {
+    const style = getComputedStyle(element);
+    if ((colorAlpha(style.color) ?? 1) > 0) return false;
+    const fill = style.webkitTextFillColor;
+    if (fill && (colorAlpha(fill) ?? 1) > 0) return false;
+    // Gradient text is a transparent fill with the background clipped to the
+    // glyphs. The glyphs are what the page is showing.
+    const clip = style.webkitBackgroundClip || style.backgroundClip;
+    if (clip === "text" && style.backgroundImage && style.backgroundImage !== "none") return false;
+    if (style.textShadow && style.textShadow !== "none") return false;
+    const stroke = Number.parseFloat(style.webkitTextStrokeWidth || "0");
+    return !(stroke > 0);
   }
 
   // Which element lays out a text node's line, and whether that element's
@@ -1621,6 +1734,9 @@
       // After visibility, so a hidden subtree is not measured. A line the
       // indent pushed out has a normal box and would otherwise be read.
       if (indentHides(node)) return false;
+      // The element is on the page and its glyphs are not. Transparent text
+      // has a normal box, a normal opacity, and no ink.
+      if (textPaintsNothing(parent)) return false;
       // A light child of a shadow host has a normal parent box — the host
       // is as tall as the shadow — and no glyphs of its own.
       if (unpaintedLightText(node)) return false;

@@ -1508,7 +1508,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.text.includes("SEENTOKEN"), result.text);
   });
 
-  test(TRANSPARENT_BUG, { skip, todo: TRANSPARENT_BUG }, async () => {
+  test(TRANSPARENT_BUG, { skip }, async () => {
     const html = `<article><p>SEENTOKEN the visible sentence about the sluice is long enough to be the page.</p><p style="color:transparent">HIDDENTOKEN transparent</p><p style="color:rgba(0,0,0,0)">ALPHATOKEN no alpha</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -1526,7 +1526,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(!result.text.includes("HIDDENTOKEN"), result.text);
   });
 
-  test(OFFSCREEN_BUG, { skip, todo: OFFSCREEN_BUG }, async () => {
+  test(OFFSCREEN_BUG, { skip }, async () => {
     const html = `<article><p style="position:relative;left:-8000px">RELTOKEN shifted</p><p style="transform:translateX(-4000px)">SLIDETOKEN slid</p><p>SEENTOKEN the visible sentence about the sluice is long enough to be the page.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -1543,7 +1543,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     }
   });
 
-  test(FLAT_SCALE_BUG, { skip, todo: FLAT_SCALE_BUG }, async () => {
+  test(FLAT_SCALE_BUG, { skip }, async () => {
     const html = `<article><p>SEENTOKEN the visible sentence about the sluice is long enough to be the page.</p><p id="sx" style="transform:scaleX(0);transform-origin:left center">SXTOKEN flat</p><p id="sy" style="transform:scaleY(0);transform-origin:top left">SYTOKEN flat</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -1571,7 +1571,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.text.includes("SEENTOKEN") && !result.text.includes("HIDDENTOKEN"), result.text);
   });
 
-  test(CLIP_PATH_BUG, { skip, todo: CLIP_PATH_BUG }, async () => {
+  test(CLIP_PATH_BUG, { skip }, async () => {
     const html = `<article><p id="poly" style="clip-path:polygon(0px 0px, 0px 0px, 0px 0px)">POLYTOKEN clipped to a point</p><p>SEENTOKEN the visible sentence about the sluice is long enough to be the page.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -1594,7 +1594,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.text.includes("SEENTOKEN"), result.text);
   });
 
-  test(HIDDEN_SHOWN_BUG, { skip, todo: HIDDEN_SHOWN_BUG }, async () => {
+  test(HIDDEN_SHOWN_BUG, { skip }, async () => {
     const html = `<article><p id="shown" hidden style="display:block !important">SHOWTOKEN the line is on screen.</p><p>SEENTOKEN the other sentence about the sluice is long enough to be the page.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
