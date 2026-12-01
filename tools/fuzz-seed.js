@@ -232,27 +232,26 @@ export function seedScenarios(ctx) {
     },
     {
       name: "link-heavy-main",
-      bug: "A link-heavy story in main is skipped for a plainer article below",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`link-main.html?seed=${SEED}&r=${repeat}`);
         const boxes = await tops(["story", "other"]);
         await control("start", { scope: "page", from: "start" });
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 12000);
-        const text = await readUntil("OTHERTKEN");
+        const text = await readUntil("STORYTOKEN");
         const storyFirst = boxes.story && boxes.other && boxes.story.top < boxes.other.top;
-        const skipped = storyFirst && text.includes("OTHERTKEN") && !text.includes("STORYTOKEN") && playing.status === "playing";
-        const path = save(`bug-link-heavy-main-${repeat}.json`, {
+        const read = storyFirst && text.includes("STORYTOKEN") && !text.includes("OTHERTKEN") && playing.status === "playing";
+        const path = save(`link-heavy-main-${repeat}.json`, {
           seed: SEED,
           boxes,
           status: playing.status,
           spoken: text.slice(0, 400),
         });
-        if (skipped) await screenshot(`bug-link-heavy-main-${repeat}.png`);
+        if (read) await screenshot("link-heavy-main.png");
         return {
-          ok: skipped,
-          detail: skipped
-            ? `main at ${boxes.story.top}px was skipped and the article at ${boxes.other.top}px was spoken`
+          ok: read,
+          detail: read
+            ? `the linked story in main at ${boxes.story.top}px was spoken; the article at ${boxes.other.top}px was not`
             : `status ${playing.status} storyFirst ${storyFirst} spoken ${text.slice(0, 140)}`,
           evidence: path,
         };
@@ -260,27 +259,26 @@ export function seedScenarios(ctx) {
     },
     {
       name: "table-main-skipped",
-      bug: "A data table in main is skipped for a plainer article below",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`table-main.html?seed=${SEED}&r=${repeat}`);
         const boxes = await tops(["story", "other"]);
         await control("start", { scope: "page", from: "start" });
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 12000);
-        const text = await readUntil("OTHERTKEN");
+        const text = await readUntil("ROWTOKEN");
         const storyFirst = boxes.story && boxes.other && boxes.story.top < boxes.other.top;
-        const skipped = storyFirst && text.includes("OTHERTKEN") && !text.includes("ROWTOKEN") && playing.status === "playing";
-        const path = save(`bug-table-main-${repeat}.json`, {
+        const read = storyFirst && text.includes("ROWTOKEN") && !text.includes("OTHERTKEN") && playing.status === "playing";
+        const path = save(`table-main-${repeat}.json`, {
           seed: SEED,
           boxes,
           status: playing.status,
           spoken: text.slice(0, 400),
         });
-        if (skipped) await screenshot(`bug-table-main-${repeat}.png`);
+        if (read) await screenshot("table-main.png");
         return {
-          ok: skipped,
-          detail: skipped
-            ? `the ledger at ${boxes.story.top}px was skipped and the article at ${boxes.other.top}px was spoken`
+          ok: read,
+          detail: read
+            ? `the ledger in main at ${boxes.story.top}px was spoken; the article at ${boxes.other.top}px was not`
             : `status ${playing.status} storyFirst ${storyFirst} spoken ${text.slice(0, 140)}`,
           evidence: path,
         };
@@ -545,7 +543,6 @@ export function seedScenarios(ctx) {
     },
     {
       name: "cover-hides-story",
-      bug: "A full-page cover over the article is ignored and the story underneath is read",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`cover.html?seed=${SEED}&r=${repeat}`);
@@ -558,14 +555,14 @@ export function seedScenarios(ctx) {
         `);
         await control("start", { scope: "page", from: "start" });
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 12000);
-        const text = await readUntil("STORYTOKEN");
-        const covered = hit.id === "cover" && text.includes("STORYTOKEN") && !text.includes("COVERTOKEN") && playing.status === "playing";
-        const path = save(`bug-cover-story-${repeat}.json`, { seed: SEED, hit, status: playing.status, spoken: text.slice(0, 300) });
-        if (covered) await screenshot(`bug-cover-story-${repeat}.png`);
+        const text = await readUntil("COVERTOKEN");
+        const read = hit.id === "cover" && text.includes("COVERTOKEN") && !text.includes("STORYTOKEN") && playing.status === "playing";
+        const path = save(`cover-story-${repeat}.json`, { seed: SEED, hit, status: playing.status, spoken: text.slice(0, 300) });
+        if (read) await screenshot("cover-story.png");
         return {
-          ok: covered,
-          detail: covered
-            ? `the point hit #cover and the spoken text was the story underneath`
+          ok: read,
+          detail: read
+            ? `the point hit #cover and the cover was spoken; the story underneath was not`
             : `status ${playing.status} hit ${JSON.stringify(hit)} spoken ${text.slice(0, 140)}`,
           evidence: path,
         };
