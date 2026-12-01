@@ -196,7 +196,7 @@ const HARNESS = `
           }
           if (globalThis.__mode === "delay") {
             return new Promise((resolve) => {
-              setTimeout(() => resolve(audioFor(message.text || "")), 800);
+              setTimeout(() => resolve(audioFor(message.text || "")), globalThis.__synthDelay || 800);
             });
           }
           return answer();
@@ -329,6 +329,8 @@ const CAPTION_UNDER_BUG = "A caption painted under the table is read before the 
 const BLOCK_LINKS_BUG = "Stacked block links are spoken as one sentence";
 const COVER_BUG = "A full-page cover over the article is ignored and the story underneath is read";
 const KEY_ECHO_BUG = "An API error that quotes the key is shown on the page";
+const PROGRESS_JUMP_BUG = "The progress bar jumps to the end of the next part when a chunk ends";
+const JUMP_AUDIO_BUG = "Jumping ahead keeps the old audio playing with Pause disabled and the highlight stuck";
 
 const SENTENCE_OPENER = "TOKENOPEN The sluice was shut at dawn.";
 const SENTENCE_HEAD = "TOKENLONG The keeper walked the whole length of the dam";
@@ -1752,5 +1754,210 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     } finally {
       globalThis.fetch = original;
     }
+  });
+
+  test("playing to the end of a clip asks for the next part", { skip }, async () => {
+    const sentence = "The keeper walks the dam and checks every brake before the pond fills again. ";
+    const page = await openReader();
+    const observed = await page.evaluate(`
+      (async () => {
+        document.body.innerHTML = ${JSON.stringify(`<article id="story"><h1>Ledger</h1><p>${sentence.repeat(40)}</p></article>`)};
+        globalThis.__chunkChars = 240;
+        globalThis.__audioSeconds = 6;
+        await globalThis.__send({ type: "start", scope: "page", from: "start" });
+        const deadline = Date.now() + 4000;
+        let snap = globalThis.__readAloud.reader.snapshot();
+        while (Date.now() < deadline && !(snap.status === "playing" && globalThis.__audios.at(-1)?.currentTime > 0.05)) {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          snap = globalThis.__readAloud.reader.snapshot();
+        }
+        const audio = globalThis.__audios.at(-1);
+        const samples = [];
+        const timer = setInterval(() => {
+          const now = globalThis.__readAloud.reader.snapshot();
+          samples.push({ status: now.status, chunkIndex: now.chunkIndex, progress: now.progress });
+        }, 15);
+        audio.currentTime = Math.max(0, audio.duration - 0.05);
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        clearInterval(timer);
+        return { started: snap.status, samples, errors: globalThis.__errors.slice() };
+      })()
+    `);
+    assert.equal(observed.errors.length, 0, observed.errors.join(" | "));
+    assert.equal(observed.started, "playing");
+    assert.ok(
+      observed.samples.some((sample) => sample.chunkIndex > 0),
+      JSON.stringify(observed.samples.slice(-6)),
+    );
+  });
+
+  test(PROGRESS_JUMP_BUG, { skip, todo: PROGRESS_JUMP_BUG }, async () => {
+    const sentence = "The keeper walks the dam and checks every brake before the pond fills again. ";
+    const html = `<article id="story"><h1>Ledger</h1><p>${sentence.repeat(40)}</p></article>`;
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openReader();
+      runs.push(
+        await page.evaluate(`
+          (async () => {
+            document.body.innerHTML = ${JSON.stringify(html)};
+            globalThis.__chunkChars = 240;
+            globalThis.__audioSeconds = 8;
+            globalThis.__voice = "eve";
+            globalThis.__mode = "normal";
+            await globalThis.__send({ type: "start", scope: "page", from: "start" });
+            const deadline = Date.now() + 4000;
+            let snap = globalThis.__readAloud.reader.snapshot();
+            while (Date.now() < deadline && !(snap.status === "playing" && Number.isFinite(globalThis.__audios.at(-1)?.duration))) {
+              await new Promise((resolve) => setTimeout(resolve, 40));
+              snap = globalThis.__readAloud.reader.snapshot();
+            }
+            // The part already fetched was for Eve. Asking for Ara makes the
+            // join miss that audio, so the next part is fetched while the
+            // clock is still at the end of the clip that just finished.
+            globalThis.__voice = "ara";
+            globalThis.__mode = "delay";
+            globalThis.__synthDelay = 700;
+            await globalThis.__send({ type: "settingsChanged" });
+            const audio = globalThis.__audios.at(-1);
+            const samples = [];
+            const timer = setInterval(() => {
+              const now = globalThis.__readAloud.reader.snapshot();
+              samples.push({
+                status: now.status,
+                progress: now.progress,
+                chunkIndex: now.chunkIndex,
+                chunkCount: now.chunkCount,
+                paused: audio.paused,
+                ended: audio.ended,
+              });
+            }, 20);
+            audio.currentTime = Math.max(0, audio.duration - 0.05);
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            clearInterval(timer);
+            return { samples, errors: globalThis.__errors.slice(), duration: audio.duration };
+          })()
+        `),
+      );
+    }
+    const verdicts = runs.map((observed) => {
+      const boundary = observed.samples.find((sample) => sample.status === "loading" && sample.chunkIndex > 0);
+      const start = boundary ? boundary.chunkIndex / boundary.chunkCount : 0;
+      const width = boundary ? 1 / boundary.chunkCount : 1;
+      return {
+        errors: observed.errors,
+        boundary,
+        // The bar belongs at the start of the part being fetched. The clock of
+        // the clip that just ended must not be counted as progress inside it.
+        held: Boolean(boundary) && boundary.progress < start + width * 0.35,
+      };
+    });
+    assert.ok(
+      verdicts.length === 2 && verdicts.every((verdict) => verdict.errors.length === 0 && verdict.boundary && verdict.held),
+      JSON.stringify(verdicts.map((verdict) => verdict.boundary)),
+    );
+  });
+
+  test("a far paragraph accepts a click while audio is playing", { skip }, async () => {
+    const html = `<article id="story">${Array.from({ length: 14 }, (_, index) => `<p id="p${index}">Paragraph ${index} names the sluice, the wheel, the brake, and the elm bucket cut before the spring tide.</p>`).join("")}</article>`;
+    const page = await openReader();
+    const observed = await page.evaluate(`
+      (async () => {
+        document.body.innerHTML = ${JSON.stringify(html)};
+        globalThis.__clickToJump = true;
+        globalThis.__chunkChars = 220;
+        globalThis.__audioSeconds = 8;
+        await globalThis.__send({ type: "start", scope: "page", from: "start" });
+        const deadline = Date.now() + 4000;
+        let snap = globalThis.__readAloud.reader.snapshot();
+        while (Date.now() < deadline && snap.status !== "playing") {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          snap = globalThis.__readAloud.reader.snapshot();
+        }
+        const target = document.getElementById("p10");
+        target.scrollIntoView({ block: "center" });
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const rect = target.getClientRects()[0];
+        const point = { bubbles: true, cancelable: true, view: window, button: 0, detail: 1, clientX: rect.left + 16, clientY: rect.top + rect.height / 2 };
+        target.dispatchEvent(new PointerEvent("pointerdown", { ...point, pointerType: "mouse" }));
+        target.dispatchEvent(new MouseEvent("click", point));
+        const samples = [];
+        const until = Date.now() + 500;
+        while (Date.now() < until) {
+          samples.push(globalThis.__readAloud.reader.snapshot().status);
+          await new Promise((resolve) => setTimeout(resolve, 40));
+        }
+        return { started: snap.status, samples, errors: globalThis.__errors.slice() };
+      })()
+    `);
+    assert.equal(observed.errors.length, 0, observed.errors.join(" | "));
+    assert.equal(observed.started, "playing");
+    assert.ok(observed.samples.includes("loading"), observed.samples.join(","));
+  });
+
+  test(JUMP_AUDIO_BUG, { skip, todo: JUMP_AUDIO_BUG }, async () => {
+    const html = `<article id="story">${Array.from({ length: 14 }, (_, index) => `<p id="p${index}">Paragraph ${index} names the sluice, the wheel, the brake, and the elm bucket cut before the spring tide.</p>`).join("")}</article>`;
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openReader();
+      runs.push(
+        await page.evaluate(`
+          (async () => {
+            document.body.innerHTML = ${JSON.stringify(html)};
+            globalThis.__clickToJump = true;
+            globalThis.__chunkChars = 220;
+            globalThis.__audioSeconds = 8;
+            globalThis.__mode = "normal";
+            await globalThis.__send({ type: "start", scope: "page", from: "start" });
+            const deadline = Date.now() + 4000;
+            let snap = globalThis.__readAloud.reader.snapshot();
+            while (Date.now() < deadline && !(snap.status === "playing" && globalThis.__audios.at(-1)?.currentTime > 0.05)) {
+              await new Promise((resolve) => setTimeout(resolve, 40));
+              snap = globalThis.__readAloud.reader.snapshot();
+            }
+            globalThis.__mode = "delay";
+            const audio = globalThis.__audios.at(-1);
+            const wordOf = () => {
+              const highlight = CSS.highlights?.get?.("read-aloud-word");
+              let word = "";
+              if (highlight) for (const range of highlight) word = range.toString();
+              return word;
+            };
+            const before = { status: snap.status, time: audio.currentTime, paused: audio.paused, word: wordOf() };
+            const target = document.getElementById("p10");
+            target.scrollIntoView({ block: "center" });
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const rect = target.getClientRects()[0];
+            const point = { bubbles: true, cancelable: true, view: window, button: 0, detail: 1, clientX: rect.left + 16, clientY: rect.top + rect.height / 2 };
+            target.dispatchEvent(new PointerEvent("pointerdown", { ...point, pointerType: "mouse" }));
+            target.dispatchEvent(new MouseEvent("click", point));
+            const samples = [];
+            const until = Date.now() + 650;
+            while (Date.now() < until) {
+              const now = globalThis.__readAloud.reader.snapshot();
+              samples.push({ status: now.status, time: audio.currentTime, paused: audio.paused, word: wordOf() });
+              await new Promise((resolve) => setTimeout(resolve, 40));
+            }
+            return { before, samples, errors: globalThis.__errors.slice() };
+          })()
+        `),
+      );
+    }
+    const verdicts = runs.map((observed) => {
+      const loading = observed.samples.filter((sample) => sample.status === "loading");
+      const speaking = loading.filter((sample) => sample.paused === false && sample.time > observed.before.time + 0.05);
+      return {
+        errors: observed.errors,
+        loading: loading.length,
+        speaking: speaking.length,
+        word: observed.before.word,
+        stuck: speaking.length > 0 && speaking.every((sample) => sample.word === observed.before.word),
+      };
+    });
+    assert.ok(
+      verdicts.length === 2 &&
+        verdicts.every((verdict) => verdict.errors.length === 0 && verdict.loading > 0 && verdict.speaking === 0),
+      JSON.stringify(verdicts),
+    );
   });
 });
