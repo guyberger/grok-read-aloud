@@ -186,7 +186,7 @@
   }
 
   /**
-   * Rendered children, in order.
+   * Rendered children, in the order they are painted.
    *
    * A shadow root replaces the host's light children. A slot contributes the
    * nodes it shows — its assigned nodes, or its fallback when nothing is
@@ -195,9 +195,23 @@
    * is entered when `hostedShadow` can see it; otherwise its light children
    * are what the walk still has, and a later check drops the ones that
    * paint nothing.
+   *
+   * Source order is the paint order for ordinary blocks and for inline text.
+   * Flex, grid, table sections, and out-of-flow boxes are not, so those
+   * siblings are reordered by where they are drawn. The slices stay in that
+   * order, which is what the highlight and a click follow.
    */
   function composedKids(node) {
     if (!node) return [];
+    const count = node.childNodes?.length ?? -1;
+    const hit = paintOrderCache.get(node);
+    if (hit && hit.count === count) return hit.kids;
+    const kids = orderByPaint(node, rawComposedKids(node));
+    paintOrderCache.set(node, { count, kids });
+    return kids;
+  }
+
+  function rawComposedKids(node) {
     if (isElementNode(node) && node.tagName === "SLOT") {
       const assigned = node.assignedNodes({ flatten: true });
       if (assigned.length) return [...assigned];
@@ -208,6 +222,139 @@
       if (shadow) return composedKids(shadow);
     }
     return expandSlots(node);
+  }
+
+  // Displays whose items are placed somewhere other than source order:
+  // flex and grid `order`, column-reverse, and the table's caption,
+  // header, and footer, which the browser draws by role rather than by
+  // where they were written.
+  const REORDER_DISPLAYS = new Set(["flex", "inline-flex", "grid", "inline-grid", "table", "inline-table"]);
+
+  // A long list is not where two blocks are painted out of source order,
+  // and measuring every child of one is the cost this cap avoids.
+  const MAX_REORDER = 80;
+  const MAX_FLOW_PROBE = 24;
+
+  // Reset with the other per-extract caches. A cached child list from the
+  // previous read would keep a panel that has since opened in its old order.
+  let paintOrderCache = new WeakMap();
+
+  /** The element that actually lays `node`'s children out, and its style. */
+  function layoutBox(node) {
+    let current = node?.nodeType === Node.DOCUMENT_FRAGMENT_NODE && node.host ? node.host : node;
+    for (let hop = 0; hop < 8 && isElementNode(current); hop += 1) {
+      const style = getComputedStyle(current);
+      if (style.display !== "contents") return { style };
+      const parent = flatParent(current);
+      if (!isElementNode(parent)) return { style };
+      current = parent;
+    }
+    return null;
+  }
+
+  function columnCount(style) {
+    const raw = style.columnCount;
+    if (!raw || raw === "auto") return 1;
+    const count = Number(raw);
+    return Number.isFinite(count) && count > 1 ? count : 1;
+  }
+
+  /**
+   * Whether any sibling is taken out of flow.
+   *
+   * Only a short list is asked. Absolute and fixed boxes are a few siblings
+   * in a positioned container, not every paragraph of a long article.
+   */
+  function outOfFlowSiblings(kids) {
+    let elements = 0;
+    const probe = [];
+    for (let i = 0; i < kids.length; i += 1) {
+      if (!isElementNode(kids[i])) continue;
+      elements += 1;
+      if (elements > MAX_FLOW_PROBE) return false;
+      probe.push(kids[i]);
+    }
+    if (elements < 2) return false;
+    for (const child of probe) {
+      const position = getComputedStyle(child).position;
+      if (position === "absolute" || position === "fixed") return true;
+    }
+    return false;
+  }
+
+  /** How far apart two boxes can sit and still be the same row or column. */
+  function bandSlop(a, b) {
+    const size = Math.min(a, b);
+    if (!(size > 0)) return 4;
+    return Math.max(4, Math.min(size * 0.5, 28));
+  }
+
+  /**
+   * Reading order for two painted boxes.
+   *
+   * Horizontal text goes down the page, then across the line. The cross
+   * direction follows `direction`, so a row in an RTL container is read
+   * from the right. Vertical writing modes swap the two axes.
+   */
+  function comparePaint(a, b, vertical, rtl) {
+    if (vertical) {
+      if (Math.abs(a.top - b.top) > bandSlop(a.height, b.height)) return a.top - b.top;
+      const delta = a.left - b.left;
+      return rtl ? -delta : delta;
+    }
+    if (Math.abs(a.left - b.left) > bandSlop(a.width, b.width)) return a.left - b.left;
+    const delta = a.top - b.top;
+    return rtl ? -delta : delta;
+  }
+
+  /**
+   * Reorder element siblings by where they are drawn.
+   *
+   * Text nodes stay in their slots, so inline words are not rearranged.
+   * A box with no area stays where it was written. Multi-column layout is
+   * left in source order: that order is the column flow, and sorting by
+   * the top of the viewport would read across the columns instead.
+   */
+  function orderByPaint(node, kids) {
+    if (!kids || kids.length < 2) return kids;
+    const layout = layoutBox(node);
+    if (!layout) return kids;
+    const { style } = layout;
+    if (columnCount(style) > 1) return kids;
+    if (!REORDER_DISPLAYS.has(style.display) && !outOfFlowSiblings(kids)) return kids;
+
+    const slots = [];
+    for (let i = 0; i < kids.length; i += 1) {
+      if (isElementNode(kids[i])) slots.push(i);
+    }
+    if (slots.length < 2 || slots.length > MAX_REORDER) return kids;
+
+    const vertical = !String(style.writingMode || "").startsWith("vertical");
+    const rtl = style.direction === "rtl";
+    const placed = [];
+    for (const index of slots) {
+      const rect = kids[index].getBoundingClientRect();
+      if (rect.width < 1 && rect.height < 1) continue;
+      placed.push({ index, rect });
+    }
+    if (placed.length < 2) return kids;
+
+    const ordered = placed
+      .slice()
+      .sort((a, b) => comparePaint(a.rect, b.rect, vertical, rtl) || a.index - b.index);
+    let changed = false;
+    for (let i = 1; i < ordered.length; i += 1) {
+      if (ordered[i].index < ordered[i - 1].index) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return kids;
+
+    const next = kids.slice();
+    const targets = placed.map((entry) => entry.index).sort((a, b) => a - b);
+    for (let i = 0; i < targets.length; i += 1) next[targets[i]] = kids[ordered[i].index];
+    return next;
   }
 
   function expandSlots(node) {
@@ -2301,6 +2448,7 @@
     shadowCache = new WeakMap();
     blockOf = new WeakMap();
     indentOf = new WeakMap();
+    paintOrderCache = new WeakMap();
     const options = { readCodeBlocks };
     const picked = scope === "selection" ? selectionTarget() : null;
     if (scope === "selection" && !picked) return null;

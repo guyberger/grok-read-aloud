@@ -207,7 +207,6 @@ export function todayScenarios(ctx) {
     },
     {
       name: "flex-visual-order",
-      bug: "Flex and grid order is read in source order, not the order on the page",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`flex-order.html?seed=${SEED}&r=${repeat}`);
@@ -224,38 +223,33 @@ export function todayScenarios(ctx) {
         const columnReversed = boxes.oldest && boxes.newest && boxes.oldest.top < boxes.newest.top;
         const flexOrdered = boxes.order1 && boxes.order2 && boxes.order1.top < boxes.order2.top;
         const gridOrdered = boxes.grid1 && boxes.grid2 && boxes.grid1.top < boxes.grid2.top;
-        const spokenBackwards =
-          text.indexOf("NEWESTTOKEN") >= 0 &&
-          text.indexOf("NEWESTTOKEN") < text.indexOf("OLDESTTOKEN") &&
-          text.indexOf("ORDER2TOKEN") < text.indexOf("ORDER1TOKEN") &&
-          text.indexOf("GRID2TOKEN") < text.indexOf("GRID1TOKEN");
-        const reproduced = playing.status === "playing" && columnReversed && flexOrdered && gridOrdered && spokenBackwards;
+        const spokenInPaintOrder =
+          text.indexOf("OLDESTTOKEN") >= 0 &&
+          text.indexOf("OLDESTTOKEN") < text.indexOf("NEWESTTOKEN") &&
+          text.indexOf("ORDER1TOKEN") < text.indexOf("ORDER2TOKEN") &&
+          text.indexOf("GRID1TOKEN") < text.indexOf("GRID2TOKEN");
+        const ordered = playing.status === "playing" && columnReversed && flexOrdered && gridOrdered && spokenInPaintOrder;
         const path = save(`bug-flex-order-${repeat}.json`, {
           seed: SEED,
           boxes,
           columnReversed,
           flexOrdered,
           gridOrdered,
-          spokenBackwards,
+          spokenInPaintOrder,
           spoken: text.slice(0, 600),
         });
-        if (reproduced) {
-          await screenshot(`bug-flex-order-${repeat}.png`);
-          await screenshot("bug-flex-order.png");
-          save("bug-flex-order.json", { seed: SEED, boxes, spoken: text.slice(0, 600) });
-        }
+        if (ordered) await screenshot("visual-order.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `visual tops oldest ${boxes.oldest.top} < newest ${boxes.newest.top}, but newest was spoken first`
-            : `status ${playing.status} layout ${columnReversed}/${flexOrdered}/${gridOrdered} spokenBackwards ${spokenBackwards}`,
+          ok: ordered,
+          detail: ordered
+            ? `oldest at ${boxes.oldest.top}px was spoken before newest at ${boxes.newest.top}px`
+            : `status ${playing.status} layout ${columnReversed}/${flexOrdered}/${gridOrdered} spokenInPaintOrder ${spokenInPaintOrder}`,
           evidence: path,
         };
       },
     },
     {
       name: "caption-after-rows",
-      bug: "A table caption is read after the rows it sits above",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`caption-last.html?seed=${SEED}&r=${repeat}`);
@@ -270,25 +264,21 @@ export function todayScenarios(ctx) {
           await sleep(150);
         }
         const captionAbove = boxes.cap && boxes.body && boxes.cap.top < boxes.body.top;
-        const spokenAfter = text.indexOf("BODYTOKEN") >= 0 && text.indexOf("BODYTOKEN") < text.indexOf("CAPTIONTOKEN");
-        const reproduced = playing.status === "playing" && captionAbove && spokenAfter;
+        const spokenFirst =
+          text.indexOf("CAPTIONTOKEN") >= 0 && text.indexOf("CAPTIONTOKEN") < text.indexOf("BODYTOKEN");
+        const ordered = playing.status === "playing" && captionAbove && spokenFirst;
         const path = save(`bug-caption-order-${repeat}.json`, {
           seed: SEED,
           boxes,
           captionAbove,
-          spokenAfter,
+          spokenFirst,
           spoken: text.slice(0, 400),
         });
-        if (reproduced) {
-          await screenshot(`bug-caption-order-${repeat}.png`);
-          await screenshot("bug-caption-order.png");
-          save("bug-caption-order.json", { seed: SEED, boxes, spoken: text.slice(0, 400) });
-        }
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `caption at ${boxes.cap.top}px is above the row at ${boxes.body.top}px and was spoken after it`
-            : `status ${playing.status} above ${captionAbove} after ${spokenAfter}`,
+          ok: ordered,
+          detail: ordered
+            ? `caption at ${boxes.cap.top}px was spoken before the row at ${boxes.body.top}px`
+            : `status ${playing.status} above ${captionAbove} first ${spokenFirst}`,
           evidence: path,
         };
       },
