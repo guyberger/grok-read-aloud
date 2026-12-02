@@ -1041,7 +1041,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(order.text.indexOf("BODYTOKEN") < order.text.indexOf("FOOTTOKEN"));
   });
 
-  test(TABLE_ORDER_BUG, { skip, todo: TABLE_ORDER_BUG }, async () => {
+  test(TABLE_ORDER_BUG, { skip }, async () => {
     const results = [];
     for (let run = 0; run < 2; run += 1) {
       const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
@@ -1149,11 +1149,15 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.text.indexOf("ALPHATOKEN") < result.text.indexOf("BRAVOTOKEN"), result.text);
   });
 
-  test(FLEX_ORDER_BUG, { skip, todo: FLEX_ORDER_BUG }, async () => {
+  test(FLEX_ORDER_BUG, { skip }, async () => {
     const html = `<article>
       <div style="display:flex;flex-direction:column-reverse;width:480px">
         <p id="newest">NEWESTTOKEN painted at the bottom.</p>
         <p id="oldest">OLDESTTOKEN painted at the top.</p>
+      </div>
+      <div style="display:flex;flex-direction:column;width:480px">
+        <p id="order2" style="order:2">ORDER2TOKEN painted second.</p>
+        <p id="order1" style="order:1">ORDER1TOKEN painted first.</p>
       </div>
       <div style="display:grid;width:480px">
         <p id="grid2" style="order:2">GRID2TOKEN painted second.</p>
@@ -1165,12 +1169,21 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       const tops = await pages.at(-1).evaluate(`
         (() => {
           const top = (id) => Math.round(document.getElementById(id).getBoundingClientRect().top);
-          return { oldest: top("oldest"), newest: top("newest"), grid1: top("grid1"), grid2: top("grid2") };
+          return {
+            oldest: top("oldest"),
+            newest: top("newest"),
+            order1: top("order1"),
+            order2: top("order2"),
+            grid1: top("grid1"),
+            grid2: top("grid2"),
+          };
         })()
       `);
       assert.ok(tops.oldest < tops.newest, JSON.stringify(tops));
+      assert.ok(tops.order1 < tops.order2, JSON.stringify(tops));
       assert.ok(tops.grid1 < tops.grid2, JSON.stringify(tops));
       assert.ok(result.text.indexOf("OLDESTTOKEN") < result.text.indexOf("NEWESTTOKEN"), result.text);
+      assert.ok(result.text.indexOf("ORDER1TOKEN") < result.text.indexOf("ORDER2TOKEN"), result.text);
       assert.ok(result.text.indexOf("GRID1TOKEN") < result.text.indexOf("GRID2TOKEN"), result.text);
     }
   });
@@ -1180,7 +1193,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.text.indexOf("CAPTIONTOKEN") < result.text.indexOf("BODYTOKEN"), result.text);
   });
 
-  test(CAPTION_ORDER_BUG, { skip, todo: CAPTION_ORDER_BUG }, async () => {
+  test(CAPTION_ORDER_BUG, { skip }, async () => {
     const html = `<article><table><tbody><tr><td id="body">BODYTOKEN the row</td></tr></tbody><caption id="cap">CAPTIONTOKEN the caption</caption></table></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -1645,7 +1658,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.text.indexOf("UPPERTOKEN") < result.text.indexOf("LOWERTOKEN"), result.text);
   });
 
-  test(ABSOLUTE_ORDER_BUG, { skip, todo: ABSOLUTE_ORDER_BUG }, async () => {
+  test(ABSOLUTE_ORDER_BUG, { skip }, async () => {
     const html = `<article style="position:relative;height:200px"><p id="lower" style="position:absolute;top:120px">LOWERTOKEN painted lower.</p><p id="upper" style="position:absolute;top:12px">UPPERTOKEN painted higher.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -1665,7 +1678,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.text.indexOf("CAPTIONTOKEN") < result.text.indexOf("BODYTOKEN"), result.text);
   });
 
-  test(CAPTION_UNDER_BUG, { skip, todo: CAPTION_UNDER_BUG }, async () => {
+  test(CAPTION_UNDER_BUG, { skip }, async () => {
     const html = `<article><table style="caption-side:bottom"><caption id="cap">CAPTIONTOKEN under the rows.</caption><tbody><tr><td id="body">BODYTOKEN the row.</td></tr></tbody></table></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);

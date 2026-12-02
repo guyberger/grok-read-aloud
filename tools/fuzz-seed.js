@@ -461,7 +461,6 @@ export function seedScenarios(ctx) {
     },
     {
       name: "absolute-visual-order",
-      bug: "Absolutely positioned blocks are read in source order, not the order on the page",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`absolute-order.html?seed=${SEED}&r=${repeat}`);
@@ -470,14 +469,14 @@ export function seedScenarios(ctx) {
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 12000);
         const text = await readUntil("LOWERTOKEN");
         const upperFirst = boxes.upper && boxes.lower && boxes.upper.top < boxes.lower.top;
-        const spokenBackwards = text.indexOf("LOWERTOKEN") >= 0 && text.indexOf("LOWERTOKEN") < text.indexOf("UPPERTOKEN");
+        const spokenDown =
+          text.indexOf("UPPERTOKEN") >= 0 && text.indexOf("UPPERTOKEN") < text.indexOf("LOWERTOKEN");
         const path = save(`bug-absolute-order-${repeat}.json`, { seed: SEED, boxes, status: playing.status, spoken: text.slice(0, 300) });
-        if (upperFirst && spokenBackwards) await screenshot(`bug-absolute-order-${repeat}.png`);
         return {
-          ok: playing.status === "playing" && upperFirst && spokenBackwards,
+          ok: playing.status === "playing" && upperFirst && spokenDown,
           detail:
-            upperFirst && spokenBackwards
-              ? `upper at ${boxes.upper.top}px was spoken after lower at ${boxes.lower.top}px`
+            upperFirst && spokenDown
+              ? `upper at ${boxes.upper.top}px was spoken before lower at ${boxes.lower.top}px`
               : `status ${playing.status} boxes ${JSON.stringify(boxes)} spoken ${text.slice(0, 160)}`,
           evidence: path,
         };
@@ -485,7 +484,6 @@ export function seedScenarios(ctx) {
     },
     {
       name: "caption-under-rows",
-      bug: "A caption painted under the table is read before the rows",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`caption-bottom.html?seed=${SEED}&r=${repeat}`);
@@ -494,15 +492,15 @@ export function seedScenarios(ctx) {
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 12000);
         const text = await readUntil("BODYTOKEN");
         const captionBelow = boxes.cap && boxes.body && boxes.cap.top > boxes.body.top;
-        const spokenBefore = text.indexOf("CAPTIONTOKEN") >= 0 && text.indexOf("CAPTIONTOKEN") < text.indexOf("BODYTOKEN");
+        const spokenAfter =
+          text.indexOf("BODYTOKEN") >= 0 && text.indexOf("BODYTOKEN") < text.indexOf("CAPTIONTOKEN");
         const path = save(`bug-caption-under-${repeat}.json`, { seed: SEED, boxes, status: playing.status, spoken: text.slice(0, 300) });
-        if (captionBelow && spokenBefore) await screenshot(`bug-caption-under-${repeat}.png`);
         return {
-          ok: playing.status === "playing" && captionBelow && spokenBefore,
+          ok: playing.status === "playing" && captionBelow && spokenAfter,
           detail:
-            captionBelow && spokenBefore
-              ? `caption at ${boxes.cap.top}px is under the row at ${boxes.body.top}px and was spoken first`
-              : `status ${playing.status} below ${captionBelow} before ${spokenBefore}`,
+            captionBelow && spokenAfter
+              ? `row at ${boxes.body.top}px was spoken before the caption at ${boxes.cap.top}px`
+              : `status ${playing.status} below ${captionBelow} after ${spokenAfter}`,
           evidence: path,
         };
       },

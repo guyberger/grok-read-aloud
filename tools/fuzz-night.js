@@ -310,7 +310,6 @@ export function nightScenarios(ctx) {
     },
     {
       name: "table-source-order",
-      bug: "Table headers and footers are read in source order, not the order on the page",
       async run(repeat) {
         await applySettings({ chunkChars: 2000, autoScroll: false });
         await navigate(`table-order.html?seed=${SEED}&r=${repeat}`);
@@ -375,12 +374,19 @@ export function nightScenarios(ctx) {
             spoken: text.slice(0, 700),
           });
         }
-        const reproduced = playing.status === "playing" && (footBug || headBug);
+        const ordered =
+          playing.status === "playing" &&
+          visualFootLast &&
+          visualHeadFirst &&
+          !spokenFootFirst &&
+          !spokenHeadAfterBody &&
+          !order.footBeforeBody &&
+          order.lateHeadBeforeBody;
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `footer spoken before the rows ${footBug}; header spoken after the rows it labels ${headBug}`
-            : `status ${playing.status} did not reproduce (foot ${footBug}, head ${headBug})`,
+          ok: ordered,
+          detail: ordered
+            ? `footer at ${order.tops.foot}px follows the rows; header at ${order.tops.lateHead}px precedes them`
+            : `status ${playing.status} footFirst ${spokenFootFirst} headAfter ${spokenHeadAfterBody} extract ${order.footBeforeBody}/${order.lateHeadBeforeBody}`,
           evidence: path,
         };
       },
