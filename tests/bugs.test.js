@@ -335,6 +335,9 @@ const COVER_BUG = "A full-page cover over the article is ignored and the story u
 const KEY_ECHO_BUG = "An API error that quotes the key is shown on the page";
 const PROGRESS_JUMP_BUG = "The progress bar jumps to the end of the next part when a chunk ends";
 const JUMP_AUDIO_BUG = "Jumping ahead keeps the old audio playing with Pause disabled and the highlight stuck";
+const SELECTION_REREAD_BUG = "Stopping a selection read and reading the selection again speaks the whole page";
+const FIELD_SELECTION_BUG = "Text selected in a field is ignored and the rest of the page is read";
+const STALE_SPEED_BUG = "A settings read still in flight puts the speed back after it was changed";
 
 const SENTENCE_OPENER = "TOKENOPEN The sluice was shut at dawn.";
 const SENTENCE_HEAD = "TOKENLONG The keeper walked the whole length of the dam";
@@ -2018,5 +2021,219 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.equal(observed.after.status, "paused", JSON.stringify(observed));
     assert.match(observed.after.notice, /another tab/i, JSON.stringify(observed));
     assert.equal(observed.paused, true, JSON.stringify(observed));
+  });
+
+  test("a selection read speaks only the selected paragraph", { skip }, async () => {
+    const page = await openReader();
+    const spoken = await page.evaluate(`
+      (async () => {
+        document.body.innerHTML = '<article><p id="keep">KEEPTOKEN the selected sentence about the sluice should be the only thing spoken.</p><p id="other">OTHERTTOKEN the rest of the page must stay quiet.</p></article>';
+        const texts = [];
+        const orig = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = (message, ...rest) => {
+          if (message?.type === "synthesize") texts.push(message.text);
+          return orig(message, ...rest);
+        };
+        const range = document.createRange();
+        range.selectNodeContents(document.getElementById("keep"));
+        const sel = getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        await globalThis.__send({ type: "start", scope: "selection", from: "start" });
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        return { text: texts.join("\\n"), errors: globalThis.__errors.slice(), status: globalThis.__readAloud.reader.snapshot().status };
+      })()
+    `);
+    assert.equal(spoken.errors.length, 0, spoken.errors.join(" | "));
+    assert.equal(spoken.status, "playing");
+    assert.match(spoken.text, /KEEPTOKEN/);
+    assert.doesNotMatch(spoken.text, /OTHERTTOKEN/);
+  });
+
+  test(SELECTION_REREAD_BUG, { skip, todo: SELECTION_REREAD_BUG }, async () => {
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openReader();
+      runs.push(
+        await page.evaluate(`
+          (async () => {
+            document.body.innerHTML = '<article><p id="keep">KEEPTOKEN the selected sentence about the sluice should be the only thing spoken.</p><p id="other">OTHERTTOKEN the rest of the page must stay quiet.</p></article>';
+            const texts = [];
+            const orig = chrome.runtime.sendMessage.bind(chrome.runtime);
+            chrome.runtime.sendMessage = (message, ...rest) => {
+              if (message?.type === "synthesize") texts.push(message.text);
+              return orig(message, ...rest);
+            };
+            const selectKeep = () => {
+              const range = document.createRange();
+              range.selectNodeContents(document.getElementById("keep"));
+              const sel = getSelection();
+              sel.removeAllRanges();
+              sel.addRange(range);
+            };
+            selectKeep();
+            await globalThis.__send({ type: "start", scope: "selection", from: "start" });
+            await new Promise((resolve) => setTimeout(resolve, 350));
+            const first = texts.join("\\n");
+            texts.length = 0;
+            await globalThis.__send({ type: "stop" });
+            const cleared = getSelection().toString();
+            await globalThis.__send({ type: "start", scope: "selection", from: "start" });
+            await new Promise((resolve) => setTimeout(resolve, 400));
+            const second = texts.join("\\n");
+            const snap = globalThis.__readAloud.reader.snapshot();
+            return { first, second, cleared, scope: snap.scope, status: snap.status, errors: globalThis.__errors.slice() };
+          })()
+        `),
+      );
+    }
+    for (const run of runs) {
+      assert.equal(run.errors.length, 0, run.errors.join(" | "));
+      assert.equal(run.cleared, "");
+      assert.match(run.first, /KEEPTOKEN/);
+      assert.doesNotMatch(run.first, /OTHERTTOKEN/);
+      assert.equal(run.status, "playing");
+      assert.equal(run.scope, "selection", JSON.stringify(run));
+      assert.match(run.second, /KEEPTOKEN/);
+      assert.doesNotMatch(run.second, /OTHERTTOKEN/, JSON.stringify(run.second.slice(0, 180)));
+    }
+  });
+
+  test("a notes page caption is readable on its own", { skip }, async () => {
+    const page = await openReader();
+    const spoken = await page.evaluate(`
+      (async () => {
+        const caption = "CAPTIONTOKEN The caption beside the field is the prose a whole-page read is allowed to speak. ".repeat(4);
+        document.body.innerHTML = '<article><p id="cap">' + caption + '</p><textarea id="box">FIELDTOKEN the note inside the field.</textarea></article>';
+        const texts = [];
+        const orig = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = (message, ...rest) => {
+          if (message?.type === "synthesize") texts.push(message.text);
+          return orig(message, ...rest);
+        };
+        await globalThis.__send({ type: "start", scope: "page", from: "start" });
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        return { text: texts.join("\\n"), errors: globalThis.__errors.slice() };
+      })()
+    `);
+    assert.equal(spoken.errors.length, 0, spoken.errors.join(" | "));
+    assert.match(spoken.text, /CAPTIONTOKEN/);
+  });
+
+  test(FIELD_SELECTION_BUG, { skip, todo: FIELD_SELECTION_BUG }, async () => {
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openReader();
+      runs.push(
+        await page.evaluate(`
+          (async () => {
+            const caption = "CAPTIONTOKEN The caption beside the field is the prose a whole-page read is allowed to speak. ".repeat(4);
+            document.body.innerHTML = '<article><p id="cap">' + caption + '</p><textarea id="box">FIELDTOKEN the note inside the field is what the listener highlighted and asked to hear.</textarea></article>';
+            const box = document.getElementById("box");
+            box.focus();
+            box.setSelectionRange(0, box.value.length);
+            const selected = getSelection().toString();
+            const extracted = globalThis.__readAloud.extract.extract("selection");
+            const texts = [];
+            const orig = chrome.runtime.sendMessage.bind(chrome.runtime);
+            chrome.runtime.sendMessage = (message, ...rest) => {
+              if (message?.type === "synthesize") texts.push(message.text);
+              return orig(message, ...rest);
+            };
+            await globalThis.__send({ type: "start", scope: "selection", from: "start" });
+            await new Promise((resolve) => setTimeout(resolve, 450));
+            const snap = globalThis.__readAloud.reader.snapshot();
+            return {
+              selected: selected.slice(0, 40),
+              extracted: extracted ? extracted.text.slice(0, 40) : null,
+              text: texts.join("\\n"),
+              scope: snap.scope,
+              status: snap.status,
+              errors: globalThis.__errors.slice(),
+            };
+          })()
+        `),
+      );
+    }
+    for (const run of runs) {
+      assert.equal(run.errors.length, 0, run.errors.join(" | "));
+      assert.match(run.selected, /FIELDTOKEN/);
+      assert.equal(run.status, "playing");
+      assert.equal(run.scope, "selection", JSON.stringify(run));
+      assert.match(run.text, /FIELDTOKEN/);
+      assert.doesNotMatch(run.text, /CAPTIONTOKEN/, JSON.stringify(run.text.slice(0, 180)));
+    }
+  });
+
+  test("setRate takes effect before a settings refresh returns", { skip }, async () => {
+    const page = await openReader();
+    const seen = await page.evaluate(`
+      (async () => {
+        globalThis.__audioSeconds = 4;
+        await globalThis.__send({ type: "start", scope: "page", from: "start" });
+        const deadline = Date.now() + 3000;
+        let snap = globalThis.__readAloud.reader.snapshot();
+        while (Date.now() < deadline && !(snap.status === "playing" && globalThis.__audios.at(-1)?.currentTime > 0.05)) {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          snap = globalThis.__readAloud.reader.snapshot();
+        }
+        const sped = await globalThis.__send({ type: "setRate", rate: 2 });
+        return { status: snap.status, rate: sped.rate, playback: globalThis.__readAloud.reader.playback(), errors: globalThis.__errors.slice() };
+      })()
+    `);
+    assert.equal(seen.errors.length, 0, seen.errors.join(" | "));
+    assert.equal(seen.status, "playing");
+    assert.equal(seen.rate, 2);
+    assert.equal(seen.playback.rate, 2);
+  });
+
+  test(STALE_SPEED_BUG, { skip, todo: STALE_SPEED_BUG }, async () => {
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openReader();
+      runs.push(
+        await page.evaluate(`
+          (async () => {
+            globalThis.__audioSeconds = 5;
+            await globalThis.__send({ type: "start", scope: "page", from: "start" });
+            const deadline = Date.now() + 3000;
+            let snap = globalThis.__readAloud.reader.snapshot();
+            while (Date.now() < deadline && !(snap.status === "playing" && globalThis.__audios.at(-1)?.currentTime > 0.05)) {
+              await new Promise((resolve) => setTimeout(resolve, 40));
+              snap = globalThis.__readAloud.reader.snapshot();
+            }
+            const orig = chrome.runtime.sendMessage.bind(chrome.runtime);
+            chrome.runtime.sendMessage = (message, ...rest) => {
+              const pending = orig(message, ...rest);
+              if (message?.type !== "getPublicSettings") return pending;
+              return Promise.resolve(pending).then((response) => new Promise((resolve) => {
+                const frozen = JSON.parse(JSON.stringify(response));
+                setTimeout(() => resolve(frozen), 350);
+              }));
+            };
+            const pending = globalThis.__send({ type: "settingsChanged" });
+            const sped = await globalThis.__send({ type: "setRate", rate: 2 });
+            const mid = globalThis.__readAloud.reader.snapshot();
+            await pending;
+            const after = globalThis.__readAloud.reader.snapshot();
+            return {
+              started: snap.status,
+              setRate: sped.rate,
+              mid: mid.rate,
+              after: after.rate,
+              playback: globalThis.__readAloud.reader.playback()?.rate ?? null,
+              errors: globalThis.__errors.slice(),
+            };
+          })()
+        `),
+      );
+    }
+    for (const run of runs) {
+      assert.equal(run.errors.length, 0, run.errors.join(" | "));
+      assert.equal(run.started, "playing");
+      assert.equal(run.mid, 2, JSON.stringify(run));
+      assert.equal(run.after, 2, JSON.stringify(run));
+      assert.equal(run.playback, 2, JSON.stringify(run));
+    }
   });
 });
