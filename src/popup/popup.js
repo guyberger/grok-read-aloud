@@ -67,6 +67,11 @@ const el = {
 };
 
 let scope = "page";
+// Set when the user picks Whole page or Selection. The reader answers after
+// the panel is open — on a busy page, after that click — and the answer
+// carries the scope of whatever is already playing, which is the page when
+// nothing is. That answer must not undo the choice Read is about to use.
+let scopeChosen = false;
 // Matches what the markup already shows, so the first render is a no-op
 // rather than a flash of different text.
 let current = { status: "pending" };
@@ -267,7 +272,9 @@ el.signIn.addEventListener("click", async () => {
   }
 });
 
-function setScope(next) {
+function setScope(next, { user = false } = {}) {
+  if (!user && scopeChosen) return;
+  if (user) scopeChosen = true;
   scope = next;
   for (const button of el.scopeButtons) {
     const active = button.dataset.scope === next;
@@ -334,7 +341,7 @@ el.next.addEventListener("click", () => control("skipSentence", { delta: 1 }));
 el.stop.addEventListener("click", () => control("stop"));
 
 for (const button of el.scopeButtons) {
-  button.addEventListener("click", () => setScope(button.dataset.scope));
+  button.addEventListener("click", () => setScope(button.dataset.scope, { user: true }));
 }
 
 el.rate.addEventListener("input", () => setRateUi(el.rate.value));

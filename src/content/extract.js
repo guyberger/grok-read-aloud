@@ -2112,11 +2112,171 @@
     return best;
   }
 
-  function activeSelectionRange() {
+  // The last selection a read was asked to speak. A selection read drops the
+  // browser's highlight so the spoken word can show through, and a field's
+  // own caret never lives on `window.getSelection`'s range. Both are kept
+  // here, so the next Read selection still has the words the listener picked.
+  let rememberedRange = null;
+  let rememberedField = null;
+
+  // Types whose `selectionStart` addresses the text. The others throw.
+  const TEXT_CONTROL_TYPES = new Set(["", "text", "search", "url", "tel", "password", "email"]);
+
+  function isTextControl(element) {
+    if (!isElementNode(element)) return false;
+    if (element.tagName === "TEXTAREA") return true;
+    if (element.tagName !== "INPUT") return false;
+    return TEXT_CONTROL_TYPES.has((element.getAttribute("type") || "").toLowerCase());
+  }
+
+  /** The text a control currently has selected, or null when the caret is only a caret. */
+  function controlSelection(element) {
+    if (!isTextControl(element)) return null;
+    let start = 0;
+    let end = 0;
+    try {
+      start = element.selectionStart;
+      end = element.selectionEnd;
+    } catch {
+      // `number` and a few other types have no text selection to read.
+      return null;
+    }
+    if (start == null || end == null || end <= start) return null;
+    const text = String(element.value ?? "").slice(start, end);
+    if (!text.trim()) return null;
+    return { element, start, end, text };
+  }
+
+  /**
+   * A document selection with real text.
+   *
+   * A focused field reports a collapsed range on the body and still puts the
+   * field's text on `Selection.toString`. That collapsed range is not the
+   * selection — the field's own offsets are, and they are read separately.
+   */
+  function domSelectionRange() {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
     const range = selection.getRangeAt(0);
-    return range.toString().trim() ? range : null;
+    try {
+      return range.toString().trim() ? range : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function rangeAlive(range) {
+    if (!range) return false;
+    try {
+      const start = range.startContainer;
+      const end = range.endContainer;
+      if (!start?.isConnected || !end?.isConnected) return false;
+      return Boolean(range.toString().trim());
+    } catch {
+      return false;
+    }
+  }
+
+  /** Saved field offsets, re-read from the value so an edit in between is heard. */
+  function rememberedFieldSelection() {
+    const kept = rememberedField;
+    if (!kept?.element?.isConnected) return null;
+    const live = controlSelection(kept.element);
+    if (live) return live;
+    try {
+      const value = String(kept.element.value ?? "");
+      if (kept.start < 0 || kept.end > value.length || kept.start >= kept.end) return null;
+      const text = value.slice(kept.start, kept.end);
+      if (!text.trim()) return null;
+      return { element: kept.element, start: kept.start, end: kept.end, text };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The one control on the page that still has a range selected.
+   *
+   * Opening the popup moves focus off the field, and the offsets stay. Two
+   * such controls is not a choice this can make, so it makes none.
+   */
+  function loneFieldSelection() {
+    const nodes = document.querySelectorAll("textarea, input");
+    let found = null;
+    const limit = Math.min(nodes.length, 200);
+    for (let i = 0; i < limit; i += 1) {
+      const field = controlSelection(nodes[i]);
+      if (!field) continue;
+      if (found) return null;
+      found = field;
+    }
+    return found;
+  }
+
+  function rememberRange(range) {
+    try {
+      rememberedRange = range.cloneRange();
+    } catch {
+      rememberedRange = null;
+    }
+    rememberedField = null;
+  }
+
+  function rememberField(field) {
+    rememberedField = { element: field.element, start: field.start, end: field.end };
+    rememberedRange = null;
+  }
+
+  /**
+   * What Read selection should speak.
+   *
+   * A selection the listener can still see wins, including the text selected
+   * inside a focused field. After that highlight is cleared, the range kept
+   * from the read that cleared it is the selection. A field the popup blurred
+   * is used only when nothing was kept, so a leftover range in some other
+   * control cannot steal a paragraph the listener just asked to hear again.
+   */
+  function selectionTarget() {
+    const live = domSelectionRange();
+    if (live) {
+      rememberRange(live);
+      return { kind: "range", range: live };
+    }
+    const focused = controlSelection(document.activeElement);
+    if (focused) {
+      rememberField(focused);
+      return { kind: "field", field: focused };
+    }
+    if (!rangeAlive(rememberedRange)) {
+      const lone = loneFieldSelection();
+      if (lone) {
+        rememberField(lone);
+        return { kind: "field", field: lone };
+      }
+    }
+    const keptField = rememberedFieldSelection();
+    if (keptField) return { kind: "field", field: keptField };
+    if (rangeAlive(rememberedRange)) return { kind: "range", range: rememberedRange };
+    return null;
+  }
+
+  /**
+   * A field's value is not a text node the walk can see — the control is
+   * skipped on a page read, and its selection is a pair of offsets. The
+   * slice is the selected text, and the control is where a highlight sits.
+   */
+  function documentFromField(field) {
+    const slice = {
+      node: null,
+      literal: field.text,
+      box: field.element,
+      start: 0,
+      end: field.text.length,
+      gap: false,
+    };
+    const built = buildText([slice], new Map());
+    if (!built.text.trim()) return null;
+    return { ...built, slices: [slice], root: field.element, scope: "selection", mapped: true };
   }
 
   function buildFrom(root, range, chromeTags, cache, options) {
@@ -2142,8 +2302,10 @@
     blockOf = new WeakMap();
     indentOf = new WeakMap();
     const options = { readCodeBlocks };
-    const range = scope === "selection" ? activeSelectionRange() : null;
-    if (scope === "selection" && !range) return null;
+    const picked = scope === "selection" ? selectionTarget() : null;
+    if (scope === "selection" && !picked) return null;
+    if (picked?.kind === "field") return documentFromField(picked.field);
+    const range = picked?.kind === "range" ? picked.range : null;
 
     if (given && !range) {
       const built = buildFrom(given, null, CONTENT_CHROME_TAGS, new Map(), options);

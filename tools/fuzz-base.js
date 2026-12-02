@@ -396,8 +396,7 @@ export function baseScenarios(ctx) {
       },
     },
     {
-      name: "popup-scope-overwritten",
-      bug: "Choosing Selection in the popup is overwritten before Read runs",
+      name: "popup-scope-sticks",
       async run() {
         await applySettings();
         await navigate("article.html?scope=1");
@@ -439,11 +438,15 @@ export function baseScenarios(ctx) {
           }
           const path = save("bug-popup-scope.json", { chosen, live, samples });
           await capture(popup.popup, "bug-popup-scope.png").catch(() => {});
-          const flipped = chosen.scope === "selection" && live.source === "live" && live.scope === "page";
+          const held =
+            chosen.scope === "selection" &&
+            live.source === "live" &&
+            live.scope === "selection" &&
+            /selection/i.test(live.label);
           return {
-            ok: flipped,
-            detail: flipped
-              ? `Selection stuck until the reader answered, then the control read ${live.scope} and the button said "${live.label}"`
+            ok: held,
+            detail: held
+              ? `Selection stayed selected after the reader answered ("${live.label}")`
               : `chosen ${chosen.scope}/${chosen.source}, live ${live.scope}/${live.source} "${live.label}"`,
             evidence: path,
           };
