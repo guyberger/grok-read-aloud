@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { basePages, baseScenarios } from "./fuzz-base.js";
 import { huntPages, huntScenarios } from "./fuzz-hunt.js";
 import { nightPages, nightScenarios } from "./fuzz-night.js";
+import { lifePages, lifeScenarios } from "./fuzz-life.js";
 import { playPages, playScenarios } from "./fuzz-play.js";
 import { seedPages, seedScenarios } from "./fuzz-seed.js";
 import { todayPages, todayScenarios } from "./fuzz-today.js";
@@ -173,6 +174,7 @@ for (const [name, body] of huntPages) pages.set(name, body);
 for (const [name, body] of nightPages) pages.set(name, body);
 for (const [name, body] of todayPages) pages.set(name, body);
 for (const [name, body] of playPages) pages.set(name, body);
+for (const [name, body] of lifePages) pages.set(name, body);
 for (const [name, body] of seedPages) pages.set(name, body);
 
 function mockRequest(path, { method = "GET", body } = {}) {
@@ -1246,6 +1248,21 @@ async function main() {
       attachConsole,
       extensionId: () => extensionId,
       mulberry32,
+      evaluate: (expression) => article.evaluate(expression, world),
+    }),
+    ...lifeScenarios({
+      SEED,
+      applySettings,
+      navigate,
+      control,
+      probe,
+      until,
+      sleep,
+      resetMock,
+      requests,
+      save,
+      screenshot,
+      ui,
       evaluate: (expression) => article.evaluate(expression, world),
     }),
   ];
