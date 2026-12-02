@@ -686,7 +686,8 @@
 
     // The browser paints its own selection above custom highlights, so the
     // spoken word would be invisible underneath it. The slices already hold
-    // direct node references, so dropping the selection costs nothing.
+    // direct node references. Extract keeps the range, so a later Read
+    // selection still speaks it after this highlight is gone.
     if (doc.scope === "selection") window.getSelection()?.removeAllRanges();
 
     chunks = align.chunkRanges(doc.text, settings.chunkChars, { firstChars: FIRST_CHUNK_CHARS });

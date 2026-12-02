@@ -71,7 +71,6 @@ export function lifeScenarios(ctx) {
     },
     {
       name: "selection-reread",
-      bug: "Stopping a selection read and reading the selection again speaks the whole page",
       async run(repeat) {
         await applySettings({ chunkChars: 2000 });
         await navigate("selection-two.html");
@@ -93,6 +92,11 @@ export function lifeScenarios(ctx) {
         await control("start", { scope: "selection", from: "start" });
         const secondPlay = await until((sample) => sample.status === "playing" || sample.status === "error", 10000);
         const second = await spoken();
+        // A replay of the same selection comes from the audio cache, so the
+        // mock sees no second request. The selection extract is what is playing.
+        const keptText = await evaluate(`globalThis.__readAloud.extract.extract("selection")?.text || ""`);
+        const scope = await evaluate(`globalThis.__readAloud.reader.snapshot().scope`);
+        const heard = `${second}\n${keptText}`;
         const path = save(`selection-reread-${repeat}.json`, {
           seed: SEED,
           cleared,
@@ -103,23 +107,25 @@ export function lifeScenarios(ctx) {
           secondScope: secondPlay.scope,
         });
         await screenshot(`selection-reread-${repeat}.png`).catch(() => {});
-        const bug =
+        const kept =
           first.includes("KEEPTOKEN") &&
           !first.includes("OTHERTTOKEN") &&
-          second.includes("OTHERTTOKEN") &&
+          heard.includes("KEEPTOKEN") &&
+          !heard.includes("OTHERTTOKEN") &&
+          scope === "selection" &&
+          secondPlay.status === "playing" &&
           cleared === "";
         return {
-          ok: bug,
-          detail: bug
-            ? "the second Read selection spoke the paragraph that was not selected"
-            : `cleared ${JSON.stringify(cleared)} first ${first.slice(0, 80)} second ${second.slice(0, 80)} ${secondPlay.status}`,
+          ok: kept,
+          detail: kept
+            ? "the second Read selection spoke only the paragraph that was selected"
+            : `cleared ${JSON.stringify(cleared)} scope ${scope} first ${first.slice(0, 80)} second ${heard.slice(0, 120)} ${secondPlay.status}`,
           evidence: path,
         };
       },
     },
     {
       name: "field-selection",
-      bug: "Text selected in a field is ignored and the rest of the page is read",
       async run(repeat) {
         await applySettings({ chunkChars: 2000 });
         await navigate("field-note.html");
@@ -145,11 +151,11 @@ export function lifeScenarios(ctx) {
           head: text.slice(0, 240),
         });
         await screenshot(`field-selection-${repeat}.png`).catch(() => {});
-        const bug = text.includes("CAPTIONTOKEN") && !text.includes("FIELDTOKEN") && scope === "page";
+        const kept = text.includes("FIELDTOKEN") && !text.includes("CAPTIONTOKEN") && scope === "selection";
         return {
-          ok: bug,
-          detail: bug
-            ? "the field selection was dropped and the caption was spoken"
+          ok: kept,
+          detail: kept
+            ? "the selected field text was spoken"
             : `status ${playing.status} scope ${scope} selected ${JSON.stringify(selected)} head ${text.slice(0, 80)}`,
           evidence: path,
         };
