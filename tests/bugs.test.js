@@ -2330,7 +2330,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const ZERO_SIZE_BUG = "Text set to no size is still read aloud";
-  test(ZERO_SIZE_BUG, { skip, todo: ZERO_SIZE_BUG }, async () => {
+  test(ZERO_SIZE_BUG, { skip }, async () => {
     const html = `<article><p id="gone" style="font-size:0">ZEROSIZE the sluice was shut before the pond filled.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -2352,7 +2352,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const SCALE_PROP_BUG = "Text flattened with the scale property is still read aloud";
-  test(SCALE_PROP_BUG, { skip, todo: SCALE_PROP_BUG }, async () => {
+  test(SCALE_PROP_BUG, { skip }, async () => {
     const html = `<article><p id="flat" style="scale:0 1;transform-origin:left center">SCALEX the sluice was shut before the pond filled.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -2374,7 +2374,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const FILTER_FADE_BUG = "A filter that fades the text out is still read aloud";
-  test(FILTER_FADE_BUG, { skip, todo: FILTER_FADE_BUG }, async () => {
+  test(FILTER_FADE_BUG, { skip }, async () => {
     const html = `<article><p id="self" style="filter:opacity(0)">FILTERHIDDEN the sluice was shut before the pond filled.</p><div id="wrap" style="filter:opacity(0)"><p>PARENTFILTER the parent filter hides this line about the wheel.</p></div><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -2393,7 +2393,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const ELLIPSE_CLIP_BUG = "An ellipse clip that leaves no ink is still read aloud";
-  test(ELLIPSE_CLIP_BUG, { skip, todo: ELLIPSE_CLIP_BUG }, async () => {
+  test(ELLIPSE_CLIP_BUG, { skip }, async () => {
     const html = `<article><p id="clip" style="clip-path:ellipse(0px 0px)">ELLIPSEZERO the sluice was shut before the pond filled.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -2405,7 +2405,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const MODERN_COLOR_BUG = "A transparent modern color is still read aloud";
-  test(MODERN_COLOR_BUG, { skip, todo: MODERN_COLOR_BUG }, async () => {
+  test(MODERN_COLOR_BUG, { skip }, async () => {
     const html = `<article><p id="ok" style="color:oklch(0 0 0 / 0)">OKLCHCLEAR the sluice was shut before the pond filled.</p><p id="mix" style="color:color-mix(in srgb, black 0%, transparent)">COLORMIX the brake was checked before the tide.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -2424,7 +2424,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const CLEAR_FILL_BUG = "Text with a transparent fill is still read aloud";
-  test(CLEAR_FILL_BUG, { skip, todo: CLEAR_FILL_BUG }, async () => {
+  test(CLEAR_FILL_BUG, { skip }, async () => {
     const html = `<article><p id="fill" style="color:#111;-webkit-text-fill-color:transparent">INVISIBLEFILL the sluice was shut before the pond filled.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -2442,7 +2442,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const MASKED_TEXT_BUG = "Text hidden by a mask is still read aloud";
-  test(MASKED_TEXT_BUG, { skip, todo: MASKED_TEXT_BUG }, async () => {
+  test(MASKED_TEXT_BUG, { skip }, async () => {
     const html = `<article><p id="mask" style="mask-image:linear-gradient(transparent,transparent);-webkit-mask-image:linear-gradient(transparent,transparent)">MASKED the sluice was shut before the pond filled.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
