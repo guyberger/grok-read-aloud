@@ -532,10 +532,27 @@
     // A box the layout has flattened to nothing on both axes — scaled away,
     // or a light child a shadow root never slotted — paints no ink. One axis
     // remaining is a line break or a rule, or text spilling out of a zero
-    // height, and that stays. A transform that crushes the glyphs to a line
-    // is the exception: the border box still has the other axis, and the
-    // glyphs do not. See `transformFlattens`.
+    // height, and that stays. A transform, or the `scale` property, that
+    // crushes the glyphs to a line is the exception: the border box still
+    // has the other axis, and the glyphs do not. See `transformFlattens`.
     return paints(element, style);
+  }
+
+  /**
+   * Whether the `scale` property crushes the painted area to nothing.
+   *
+   * `scale: 0 1` does not show up in `transform` — that stays `none` — and
+   * it leaves the block axis of the border box, which is also what a line
+   * break looks like. A zero factor on either axis of the plane leaves no
+   * glyphs. A flip (`scale: -1 1`) keeps its area.
+   */
+  function scaleFlattens(scale) {
+    if (!scale || scale === "none") return false;
+    const parts = scale.trim().split(/\s+/).map(Number);
+    if (!parts.length || parts.some((part) => !Number.isFinite(part))) return false;
+    const x = parts[0];
+    const y = parts.length > 1 ? parts[1] : parts[0];
+    return Math.abs(x) < 1e-3 || Math.abs(y) < 1e-3;
   }
 
   /**
@@ -569,12 +586,12 @@
    * ink. A border box that still has one axis — a line break, a rule, text
    * spilling out of a zero height — is ink. Both axes gone is nothing,
    * unless the glyphs themselves are drawn outside that empty box. A
-   * transform that flattens the glyphs is nothing even when one axis of the
-   * border box remains.
+   * transform or `scale` that flattens the glyphs is nothing even when one
+   * axis of the border box remains.
    */
   function paints(element, style) {
     if (style.display === "contents") return true;
-    if (transformFlattens(style.transform)) return false;
+    if (transformFlattens(style.transform) || scaleFlattens(style.scale)) return false;
     const rect = element.getBoundingClientRect();
     if (rect.width > COLLAPSED_PX || rect.height > COLLAPSED_PX) return true;
     const range = document.createRange();
@@ -637,21 +654,27 @@
    *
    * - a one-pixel box, absolutely positioned, with the overflow clipped,
    *   often with `clip: rect(0, 0, 0, 0)` as well
-   * - `clip-path: inset(50%)`, `circle(0)`, or a polygon with no area
+   * - `clip-path: inset(50%)`, `circle(0)`, `ellipse(0px 0px)`, or a polygon
+   *   with no area
    * - a box parked entirely off the scrollable page (`left: -9999px`, a
    *   relative offset, or a transform). A paragraph merely scrolled out of
    *   the window is still the page
-   * - `opacity: 0`
+   * - `opacity: 0`, or `filter: opacity(0)`. A blur or a fade that still
+   *   leaves ink is not this
+   * - a mask whose every stop is transparent
    *
    * Reading them speaks "skip to content" and the other labels a page hides
    * from everyone looking at it. A `clip` only counts on a positioned
    * element, because that is the only time the property does anything.
    * `content-visibility: auto` and a line clamp are the opposite — text that
    * is still the page, just not all painted at once — and neither matches
-   * anything here.
+   * anything here. A filter, a mask, or a clip on an ancestor hides the
+   * descendants with it, because this is asked on the way up.
    */
   function takenOutOfSight(element, style) {
     if (Number.parseFloat(style.opacity) === 0) return true;
+    if (filterHides(style.filter)) return true;
+    if (maskHides(style)) return true;
     if (clipPathHides(style.clipPath)) return true;
     // Where the border box actually landed, whatever moved it: absolute,
     // fixed, a relative offset, or a transform. A paragraph in normal flow
@@ -717,20 +740,96 @@
     return Number.isFinite(n) ? n : null;
   }
 
+  /** A number or a percentage, as an alpha from 0 to 1. */
+  function alphaOf(token) {
+    if (token == null) return null;
+    const raw = String(token).trim();
+    const n = Number.parseFloat(raw);
+    if (!Number.isFinite(n)) return null;
+    return raw.endsWith("%") ? n / 100 : n;
+  }
+
   /**
    * Alpha of a computed color, or null when the string is not a color this
    * can read. `rgb()` with no alpha is opaque. `transparent` is none.
+   *
+   * Modern colors write the alpha after a slash: `oklch(0 0 0 / 0)`,
+   * `color(srgb 0 0 0 / 0)`, `rgb(0 0 0 / 0)`. A legacy `rgba()` writes it
+   * as a fourth comma-separated component. A color this cannot parse is
+   * left as null, and the caller treats that as ink rather than guessing
+   * it away.
    */
   function colorAlpha(color) {
     if (!color) return null;
     const value = String(color).trim().toLowerCase();
     if (value === "transparent") return 0;
-    const match = /^rgba?\(\s*[\d.]+[\s,]+[\d.]+[\s,]+[\d.]+(?:[\s,/]+([\d.]+%?))?\s*\)$/.exec(value);
-    if (!match) return null;
-    if (match[1] === undefined) return 1;
-    const n = Number.parseFloat(match[1]);
-    if (!Number.isFinite(n)) return null;
-    return match[1].endsWith("%") ? n / 100 : n;
+    if (value === "currentcolor") return null;
+    const slash = /\/\s*([+-]?[\d.]+%?)\s*\)\s*$/.exec(value);
+    if (slash && /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/.test(value)) {
+      return alphaOf(slash[1]);
+    }
+    const legacy = /^rgba?\(\s*[\d.]+[\s,]+[\d.]+[\s,]+[\d.]+(?:[\s,/]+([\d.]+%?))?\s*\)$/.exec(value);
+    if (legacy) return legacy[1] === undefined ? 1 : alphaOf(legacy[1]);
+    if (/^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/.test(value)) return 1;
+    if (value.startsWith("#")) {
+      const hex = value.slice(1);
+      if (hex.length === 8) return Number.parseInt(hex.slice(6), 16) / 255;
+      if (hex.length === 4) return Number.parseInt(hex[3] + hex[3], 16) / 255;
+      if (hex.length === 3 || hex.length === 6) return 1;
+      return null;
+    }
+    if (/^[a-z]+$/.test(value)) return 1;
+    return null;
+  }
+
+  /**
+   * Whether a filter fades the element all the way out.
+   *
+   * `opacity(0)` composites the element and everything inside it to nothing.
+   * A blur, a recolor, or a partial fade still leaves ink, so only a zero
+   * opacity does this. The function does not inherit: a parent is asked
+   * when the walk reaches it.
+   */
+  function filterHides(filter) {
+    if (!filter || filter === "none") return false;
+    for (const match of filter.matchAll(/opacity\(\s*([+-]?[\d.]+)(%?)\s*\)/gi)) {
+      const n = Number.parseFloat(match[1]);
+      if (!Number.isFinite(n)) continue;
+      const alpha = match[2] ? n / 100 : n;
+      if (alpha <= 0.001) return true;
+    }
+    return false;
+  }
+
+  /** The mask image that applies, preferring the prefixed computed value. */
+  function maskImageOf(style) {
+    const prefixed = style.webkitMaskImage;
+    if (prefixed && prefixed !== "none") return prefixed;
+    const image = style.maskImage;
+    if (image && image !== "none") return image;
+    return "";
+  }
+
+  /**
+   * Whether a mask leaves no ink.
+   *
+   * A gradient whose every stop is transparent paints nothing. A stop that
+   * has any alpha, or a mask that is an image, may still show the text, and
+   * those stay. A mask does not inherit; a parent is asked on the way up.
+   */
+  function maskHides(style) {
+    const image = maskImageOf(style);
+    if (!image || image === "none") return false;
+    if (/url\(|element\(/i.test(image)) return false;
+    if (!/gradient\(/i.test(image)) return false;
+    const stops = image.match(
+      /rgba?\([^)]*\)|hsla?\([^)]*\)|oklch\([^)]*\)|oklab\([^)]*\)|lch\([^)]*\)|lab\([^)]*\)|hwb\([^)]*\)|color\([^)]*\)|transparent/gi,
+    );
+    if (!stops || !stops.length) return false;
+    return stops.every((stop) => {
+      const alpha = colorAlpha(stop);
+      return alpha !== null && alpha <= 0.001;
+    });
   }
 
   function overflowClips(style) {
@@ -775,6 +874,10 @@
     }
     const circle = /^circle\(\s*([-\d.]+)(px|%)\b/.exec(clipPath.trim());
     if (circle) return Number.parseFloat(circle[1]) <= 0;
+    // A zero radius on either axis of an ellipse is a line, which has no
+    // area. `ellipse(0px 0px)` is the point a page uses to clip a label away.
+    const ellipse = /^ellipse\(\s*([+-]?[\d.]+)(px|%)\s+([+-]?[\d.]+)(px|%)\b/i.exec(clipPath.trim());
+    if (ellipse) return Number.parseFloat(ellipse[1]) <= 0 || Number.parseFloat(ellipse[3]) <= 0;
     return polygonHides(clipPath);
   }
 
@@ -868,17 +971,23 @@
   /**
    * Whether `element`'s text draws no ink.
    *
-   * `opacity` is the element. `color: transparent` and `rgba(0,0,0,0)` leave
-   * the element in place and take the glyphs away. A child that sets its own
-   * color still draws, which is why this is asked of the element that owns
-   * the text node and not of every ancestor. A shadow or a stroke is ink
-   * even when the fill is clear.
+   * `opacity` is the element. `color: transparent`, `rgba(0,0,0,0)`, and the
+   * same alpha written as `oklch(… / 0)` or `color(srgb … / 0)` leave the
+   * element in place and take the glyphs away. So does `font-size: 0`: the
+   * border box can still be as wide as the line, and the glyphs are a point.
+   * The fill is what is actually drawn. `-webkit-text-fill-color` replaces
+   * `color` when it is set, so a transparent fill on opaque text is blank.
+   * A child that sets its own color or size still draws, which is why this
+   * is asked of the element that owns the text node and not of every
+   * ancestor. A shadow or a stroke is ink even when the fill is clear.
    */
   function textPaintsNothing(element) {
     const style = getComputedStyle(element);
-    if ((colorAlpha(style.color) ?? 1) > 0) return false;
+    const size = cssPx(style.fontSize);
+    if (size !== null && size <= 0) return true;
     const fill = style.webkitTextFillColor;
-    if (fill && (colorAlpha(fill) ?? 1) > 0) return false;
+    const paint = fill && fill.toLowerCase() !== "currentcolor" ? fill : style.color;
+    if ((colorAlpha(paint) ?? 1) > 0) return false;
     // Gradient text is a transparent fill with the background clipped to the
     // glyphs. The glyphs are what the page is showing.
     const clip = style.webkitBackgroundClip || style.backgroundClip;

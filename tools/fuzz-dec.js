@@ -194,13 +194,16 @@ export function decScenarios(ctx) {
   function hidden(name, bug, page, token, prove, also = []) {
     return {
       name,
-      bug,
+      ...(bug ? { bug } : {}),
       async run(repeat) {
         const { playing, text } = await play(page, "SEENTOKEN");
         const proof = await evaluate(prove);
-        const leaked = [token, ...also].every((item) => text.includes(item));
+        const wanted = [token, ...also];
+        const spoken = wanted.filter((item) => text.includes(item));
         const heard = text.includes("SEENTOKEN");
-        const reproduced = playing.status === "playing" && heard && leaked && proof.bad === true;
+        const configured = proof.bad === true;
+        const reproduced = playing.status === "playing" && heard && spoken.length === wanted.length && configured;
+        const held = playing.status === "playing" && heard && spoken.length === 0 && configured;
         const path = save(`${name}-${repeat}.json`, {
           seed: SEED,
           proof,
@@ -208,12 +211,14 @@ export function decScenarios(ctx) {
           error: playing.error,
           spoken: text.slice(0, 400),
         });
-        if (reproduced && repeat === 1) await screenshot(`${name}.png`);
+        if ((bug ? reproduced : held) && repeat === 1) await screenshot(`${name}.png`);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `${token} was spoken though ${proof.why}`
-            : `status ${playing.status} leaked ${leaked} proof ${JSON.stringify(proof)} spoken ${text.slice(0, 140)}`,
+          ok: bug ? reproduced : held,
+          detail: (bug ? reproduced : held)
+            ? bug
+              ? `${token} was spoken though ${proof.why}`
+              : `${token} was left unread (${proof.why})`
+            : `status ${playing.status} spoken tokens ${spoken.join(",") || "none"} proof ${JSON.stringify(proof)} text ${text.slice(0, 140)}`,
           evidence: path,
         };
       },
@@ -322,7 +327,7 @@ export function decScenarios(ctx) {
     },
     hidden(
       "zero-size-read",
-      "Text set to no size is still read aloud",
+      "",
       "zero-size.html",
       "ZEROSIZE",
       `(() => {
@@ -336,7 +341,7 @@ export function decScenarios(ctx) {
     ),
     hidden(
       "scale-prop-read",
-      "Text flattened with the scale property is still read aloud",
+      "",
       "scale-prop.html",
       "SCALEX",
       `(() => {
@@ -349,7 +354,7 @@ export function decScenarios(ctx) {
     ),
     hidden(
       "filter-fade-read",
-      "A filter that fades the text out is still read aloud",
+      "",
       "filter-fade.html",
       "FILTERHIDDEN",
       `(() => {
@@ -362,7 +367,7 @@ export function decScenarios(ctx) {
     ),
     hidden(
       "ellipse-clip-read",
-      "An ellipse clip that leaves no ink is still read aloud",
+      "",
       "ellipse-clip.html",
       "ELLIPSEZERO",
       `(() => {
@@ -372,7 +377,7 @@ export function decScenarios(ctx) {
     ),
     hidden(
       "modern-color-read",
-      "A transparent modern color is still read aloud",
+      "",
       "modern-color.html",
       "OKLCHCLEAR",
       `(() => {
@@ -385,7 +390,7 @@ export function decScenarios(ctx) {
     ),
     hidden(
       "clear-fill-read",
-      "Text with a transparent fill is still read aloud",
+      "",
       "clear-fill.html",
       "INVISIBLEFILL",
       `(() => {
@@ -396,7 +401,7 @@ export function decScenarios(ctx) {
     ),
     hidden(
       "masked-text-read",
-      "Text hidden by a mask is still read aloud",
+      "",
       "masked-text.html",
       "MASKED",
       `(() => {
