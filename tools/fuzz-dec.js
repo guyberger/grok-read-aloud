@@ -223,7 +223,6 @@ export function decScenarios(ctx) {
   return [
     {
       name: "float-source-order",
-      bug: "Floated columns are read in source order, not the order on the page",
       async run(repeat) {
         const { playing, text } = await play("float-columns.html", "LEFTTOKEN");
         const boxes = await evaluate(`
@@ -236,19 +235,19 @@ export function decScenarios(ctx) {
           })()
         `);
         const visual = boxes.left.left < boxes.right.left && Math.abs(boxes.left.top - boxes.right.top) < 8;
-        const rightFirst = text.indexOf("RIGHTTOKEN") >= 0 && text.indexOf("RIGHTTOKEN") < text.indexOf("LEFTTOKEN");
-        const reproduced = playing.status === "playing" && visual && rightFirst;
+        const leftFirst = text.indexOf("LEFTTOKEN") >= 0 && text.indexOf("LEFTTOKEN") < text.indexOf("RIGHTTOKEN");
+        const ordered = playing.status === "playing" && visual && leftFirst;
         const path = save(`float-source-order-${repeat}.json`, {
           seed: SEED,
           boxes,
           status: playing.status,
           spoken: text.slice(0, 300),
         });
-        if (reproduced) await screenshot(`float-source-order-${repeat}.png`);
+        if (ordered) await screenshot(`float-source-order-${repeat}.png`);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `left edge ${boxes.left.left} was spoken after the right edge ${boxes.right.left}`
+          ok: ordered,
+          detail: ordered
+            ? `left edge ${boxes.left.left} was spoken before the right edge ${boxes.right.left}`
             : `status ${playing.status} visual ${visual} boxes ${JSON.stringify(boxes)} spoken ${text.slice(0, 140)}`,
           evidence: path,
         };
@@ -256,7 +255,6 @@ export function decScenarios(ctx) {
     },
     {
       name: "shifted-source-order",
-      bug: "Blocks shifted on the page are read in source order",
       async run(repeat) {
         const { playing, text } = await play("shifted-blocks.html", "RELHIGH");
         const boxes = await evaluate(`
@@ -269,23 +267,23 @@ export function decScenarios(ctx) {
           })()
         `);
         const visual = boxes.relHigh.top < boxes.relLow.top && boxes.xfHigh.top < boxes.xfLow.top;
-        const source =
-          text.indexOf("RELLOW") >= 0 &&
-          text.indexOf("RELLOW") < text.indexOf("RELHIGH") &&
-          text.indexOf("XFLOW") < text.indexOf("XFHIGH");
-        const reproduced = playing.status === "playing" && visual && source;
+        const paintedFirst =
+          text.indexOf("RELHIGH") >= 0 &&
+          text.indexOf("RELHIGH") < text.indexOf("RELLOW") &&
+          text.indexOf("XFHIGH") < text.indexOf("XFLOW");
+        const ordered = playing.status === "playing" && visual && paintedFirst;
         const path = save(`shifted-source-order-${repeat}.json`, {
           seed: SEED,
           boxes,
           status: playing.status,
           spoken: text.slice(0, 360),
         });
-        if (reproduced && repeat === 1) await screenshot("shifted-source-order.png");
+        if (ordered && repeat === 1) await screenshot("shifted-source-order.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `higher lines at ${boxes.relHigh.top}px and ${boxes.xfHigh.top}px were spoken second`
-            : `status ${playing.status} visual ${visual} boxes ${JSON.stringify(boxes)}`,
+          ok: ordered,
+          detail: ordered
+            ? `higher lines at ${boxes.relHigh.top}px and ${boxes.xfHigh.top}px were spoken first`
+            : `status ${playing.status} visual ${visual} boxes ${JSON.stringify(boxes)} spoken ${text.slice(0, 180)}`,
           evidence: path,
         };
       },
