@@ -1693,6 +1693,15 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     }
   });
 
+  test("a float beside a sentence does not reorder the words of that sentence", { skip }, async () => {
+    const result = await laidOut(
+      `<article><p style="width:220px">See the <a href="#a">sluice</a> and the <a href="#b">wheel</a> before <span style="float:right">NOTETOKEN</span> the pond fills twice a day.</p></article>`,
+    );
+    assert.match(result.text, /sluice and the wheel/);
+    assert.ok(result.text.indexOf("sluice") < result.text.indexOf("pond"), result.text);
+    assert.ok(result.text.includes("NOTETOKEN"), result.text);
+  });
+
   test("an inline link stays in the sentence around it", { skip }, async () => {
     const result = await laidOut(`<article><p>See the <a href="https://example.com/sluice">sluice</a> before the pond fills.</p></article>`);
     assert.match(result.text, /See the sluice before the pond fills/);
@@ -2262,7 +2271,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const FLOAT_ORDER_BUG = "Floated columns are read in source order, not the order on the page";
-  test(FLOAT_ORDER_BUG, { skip, todo: FLOAT_ORDER_BUG }, async () => {
+  test(FLOAT_ORDER_BUG, { skip }, async () => {
     const html = `<article style="width:640px"><p id="right" style="float:right;width:280px;margin:0">RIGHTTOKEN the right column was written first in the source.</p><p id="left" style="float:left;width:280px;margin:0">LEFTTOKEN the left column was written second and sits on the left.</p><div style="clear:both"></div></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -2282,7 +2291,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const SHIFTED_ORDER_BUG = "Blocks shifted on the page are read in source order";
-  test(SHIFTED_ORDER_BUG, { skip, todo: SHIFTED_ORDER_BUG }, async () => {
+  test(SHIFTED_ORDER_BUG, { skip }, async () => {
     const html = `<article><div style="position:relative;height:150px"><p id="rel-low" style="position:relative;top:80px;margin:0">RELLOW written first drawn lower on the page.</p><p id="rel-high" style="position:relative;top:-72px;margin:0">RELHIGH written second drawn higher on the page.</p></div><div style="position:relative;height:150px;margin-top:24px"><p id="xf-low" style="transform:translateY(72px);margin:0">XFLOW written first drawn lower on the page.</p><p id="xf-high" style="transform:translateY(-72px);margin:0">XFHIGH written second drawn higher on the page.</p></div></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);

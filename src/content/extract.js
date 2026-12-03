@@ -197,9 +197,10 @@
    * paint nothing.
    *
    * Source order is the paint order for ordinary blocks and for inline text.
-   * Flex, grid, table sections, and out-of-flow boxes are not, so those
-   * siblings are reordered by where they are drawn. The slices stay in that
-   * order, which is what the highlight and a click follow.
+   * Flex, grid, table sections, floats, and boxes moved by position or a
+   * transform are not, so those siblings are reordered by where they are
+   * drawn. Inline words stay in their slots. The slices stay in that order,
+   * which is what the highlight and a click follow.
    */
   function composedKids(node) {
     if (!node) return [];
@@ -260,26 +261,69 @@
   }
 
   /**
-   * Whether any sibling is taken out of flow.
+   * Whether a length is far enough from the static position to move a box.
+   * `auto` and a zero offset leave the box where normal flow put it.
+   */
+  function edgeMoves(value) {
+    if (!value || value === "auto") return false;
+    const n = Number.parseFloat(value);
+    return Number.isFinite(n) && Math.abs(n) > 0.5;
+  }
+
+  /**
+   * Whether `style` paints the box somewhere other than its static position.
+   *
+   * A float is taken out of the line. Relative and sticky offsets, and a
+   * transform or a translate, paint the border box somewhere else while the
+   * element still occupies its old place in the flow. `getBoundingClientRect`
+   * is that painted place.
+   */
+  function boxMoved(style) {
+    const floated = style.getPropertyValue("float");
+    if (floated && floated !== "none") return true;
+    if (style.transform && style.transform !== "none") return true;
+    if (style.translate && style.translate !== "none") return true;
+    if (style.position !== "relative" && style.position !== "sticky") return false;
+    return edgeMoves(style.top) || edgeMoves(style.right) || edgeMoves(style.bottom) || edgeMoves(style.left);
+  }
+
+  /**
+   * Whether `style` is a block box rather than an inline one.
+   *
+   * A float or an absolute box is blockified, so its used display is `block`.
+   * `inline-block` stays in the line and is not reordered with the blocks.
+   */
+  function isBlockBox(style) {
+    const display = style.display;
+    if (!display || display === "none" || display === "contents" || display === "inline") return false;
+    return !display.startsWith("inline-");
+  }
+
+  /**
+   * Whether any sibling is painted out of source order, and how to reorder.
    *
    * Only a short list is asked. Absolute and fixed boxes are a few siblings
-   * in a positioned container, not every paragraph of a long article.
+   * in a positioned container, not every paragraph of a long article. Floats
+   * and blocks shifted with a relative offset or a transform are the same
+   * kind of list. `blocksOnly` keeps inline words in the slots they were
+   * written in: a float beside a sentence must not swap the links in it.
+   * An absolute or fixed sibling keeps the wider reorder it already had.
    */
-  function outOfFlowSiblings(kids) {
+  function shiftedFlow(kids) {
     let elements = 0;
-    const probe = [];
+    let absolute = false;
+    let moved = false;
     for (let i = 0; i < kids.length; i += 1) {
       if (!isElementNode(kids[i])) continue;
       elements += 1;
-      if (elements > MAX_FLOW_PROBE) return false;
-      probe.push(kids[i]);
+      if (elements > MAX_FLOW_PROBE) return null;
+      const style = getComputedStyle(kids[i]);
+      const position = style.position;
+      if (position === "absolute" || position === "fixed") absolute = true;
+      else if (boxMoved(style)) moved = true;
     }
-    if (elements < 2) return false;
-    for (const child of probe) {
-      const position = getComputedStyle(child).position;
-      if (position === "absolute" || position === "fixed") return true;
-    }
-    return false;
+    if (elements < 2 || (!absolute && !moved)) return null;
+    return { blocksOnly: moved && !absolute };
   }
 
   /** How far apart two boxes can sit and still be the same row or column. */
@@ -311,9 +355,11 @@
    * Reorder element siblings by where they are drawn.
    *
    * Text nodes stay in their slots, so inline words are not rearranged.
-   * A box with no area stays where it was written. Multi-column layout is
-   * left in source order: that order is the column flow, and sorting by
-   * the top of the viewport would read across the columns instead.
+   * A float or a shifted block is reordered only among the block boxes, for
+   * the same reason. A box with no area stays where it was written.
+   * Multi-column layout is left in source order: that order is the column
+   * flow, and sorting by the top of the viewport would read across the
+   * columns instead.
    */
   function orderByPaint(node, kids) {
     if (!kids || kids.length < 2) return kids;
@@ -321,11 +367,15 @@
     if (!layout) return kids;
     const { style } = layout;
     if (columnCount(style) > 1) return kids;
-    if (!REORDER_DISPLAYS.has(style.display) && !outOfFlowSiblings(kids)) return kids;
+    const flexLike = REORDER_DISPLAYS.has(style.display);
+    const shift = flexLike ? null : shiftedFlow(kids);
+    if (!flexLike && !shift) return kids;
 
     const slots = [];
     for (let i = 0; i < kids.length; i += 1) {
-      if (isElementNode(kids[i])) slots.push(i);
+      if (!isElementNode(kids[i])) continue;
+      if (shift?.blocksOnly && !isBlockBox(getComputedStyle(kids[i]))) continue;
+      slots.push(i);
     }
     if (slots.length < 2 || slots.length > MAX_REORDER) return kids;
 
