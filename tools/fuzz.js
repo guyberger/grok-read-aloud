@@ -29,6 +29,7 @@ import { lifePages, lifeScenarios } from "./fuzz-life.js";
 import { playPages, playScenarios } from "./fuzz-play.js";
 import { seedPages, seedScenarios } from "./fuzz-seed.js";
 import { todayPages, todayScenarios } from "./fuzz-today.js";
+import { decPages, decScenarios } from "./fuzz-dec.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Map();
@@ -176,6 +177,7 @@ for (const [name, body] of todayPages) pages.set(name, body);
 for (const [name, body] of playPages) pages.set(name, body);
 for (const [name, body] of lifePages) pages.set(name, body);
 for (const [name, body] of seedPages) pages.set(name, body);
+for (const [name, body] of decPages) pages.set(name, body);
 
 function mockRequest(path, { method = "GET", body } = {}) {
   return new Promise((resolve_, reject) => {
@@ -1263,6 +1265,18 @@ async function main() {
       save,
       screenshot,
       ui,
+      evaluate: (expression) => article.evaluate(expression, world),
+    }),
+    ...decScenarios({
+      SEED,
+      applySettings,
+      navigate,
+      control,
+      until,
+      sleep,
+      requests,
+      save,
+      screenshot,
       evaluate: (expression) => article.evaluate(expression, world),
     }),
   ];

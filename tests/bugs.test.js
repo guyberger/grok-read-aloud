@@ -2253,4 +2253,251 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.equal(run.playback, 2, JSON.stringify(run));
     }
   });
+
+  test("a plain sentence is still extracted from the article", { skip }, async () => {
+    const result = await laidOut(
+      `<article><p>SEENTOKEN the sluice is open and the wheel turns twice a day.</p></article>`,
+    );
+    assert.match(result.text, /SEENTOKEN the sluice/);
+  });
+
+  const FLOAT_ORDER_BUG = "Floated columns are read in source order, not the order on the page";
+  test(FLOAT_ORDER_BUG, { skip, todo: FLOAT_ORDER_BUG }, async () => {
+    const html = `<article style="width:640px"><p id="right" style="float:right;width:280px;margin:0">RIGHTTOKEN the right column was written first in the source.</p><p id="left" style="float:left;width:280px;margin:0">LEFTTOKEN the left column was written second and sits on the left.</p><div style="clear:both"></div></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const boxes = await pages.at(-1).evaluate(`
+        (() => {
+          const box = (id) => {
+            const rect = document.getElementById(id).getBoundingClientRect();
+            return { top: Math.round(rect.top), left: Math.round(rect.left) };
+          };
+          return { left: box("left"), right: box("right") };
+        })()
+      `);
+      assert.ok(boxes.left.left < boxes.right.left, JSON.stringify(boxes));
+      assert.ok(Math.abs(boxes.left.top - boxes.right.top) < 8, JSON.stringify(boxes));
+      assert.ok(result.text.indexOf("LEFTTOKEN") < result.text.indexOf("RIGHTTOKEN"), result.text);
+    }
+  });
+
+  const SHIFTED_ORDER_BUG = "Blocks shifted on the page are read in source order";
+  test(SHIFTED_ORDER_BUG, { skip, todo: SHIFTED_ORDER_BUG }, async () => {
+    const html = `<article><div style="position:relative;height:150px"><p id="rel-low" style="position:relative;top:80px;margin:0">RELLOW written first drawn lower on the page.</p><p id="rel-high" style="position:relative;top:-72px;margin:0">RELHIGH written second drawn higher on the page.</p></div><div style="position:relative;height:150px;margin-top:24px"><p id="xf-low" style="transform:translateY(72px);margin:0">XFLOW written first drawn lower on the page.</p><p id="xf-high" style="transform:translateY(-72px);margin:0">XFHIGH written second drawn higher on the page.</p></div></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const boxes = await pages.at(-1).evaluate(`
+        (() => {
+          const top = (id) => Math.round(document.getElementById(id).getBoundingClientRect().top);
+          return { relLow: top("rel-low"), relHigh: top("rel-high"), xfLow: top("xf-low"), xfHigh: top("xf-high") };
+        })()
+      `);
+      assert.ok(boxes.relHigh < boxes.relLow, JSON.stringify(boxes));
+      assert.ok(boxes.xfHigh < boxes.xfLow, JSON.stringify(boxes));
+      assert.ok(result.text.indexOf("RELHIGH") < result.text.indexOf("RELLOW"), result.text);
+      assert.ok(result.text.indexOf("XFHIGH") < result.text.indexOf("XFLOW"), result.text);
+    }
+  });
+
+  const BLOCK_LINES_BUG = "Two block lines are spoken as one word";
+  test(BLOCK_LINES_BUG, { skip, todo: BLOCK_LINES_BUG }, async () => {
+    const html = `<article><p><span id="alpha" style="display:block">ALPHA the sluice was shut before dawn and the brake held.</span><span id="beta" style="display:block">BETA the brake was checked at noon and the peg was tight.</span></p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const lines = await pages.at(-1).evaluate(`
+        (() => {
+          const top = (id) => Math.round(document.getElementById(id).getBoundingClientRect().top);
+          return { alpha: top("alpha"), beta: top("beta") };
+        })()
+      `);
+      assert.ok(lines.beta > lines.alpha + 8, JSON.stringify(lines));
+      assert.equal(result.text.includes("held.BETA"), false, result.text);
+      assert.ok(result.sentences.some((sentence) => sentence.startsWith("BETA")), result.sentences);
+    }
+  });
+
+  const ZERO_SIZE_BUG = "Text set to no size is still read aloud";
+  test(ZERO_SIZE_BUG, { skip, todo: ZERO_SIZE_BUG }, async () => {
+    const html = `<article><p id="gone" style="font-size:0">ZEROSIZE the sluice was shut before the pond filled.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const glyph = await pages.at(-1).evaluate(`
+        (() => {
+          const el = document.getElementById("gone");
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const box = range.getClientRects()[0];
+          return { fontSize: getComputedStyle(el).fontSize, width: box ? box.width : -1, height: box ? box.height : -1 };
+        })()
+      `);
+      assert.equal(glyph.fontSize, "0px");
+      assert.equal(glyph.width, 0);
+      assert.equal(glyph.height, 0);
+      assert.match(result.text, /SEENTOKEN/);
+      assert.equal(result.text.includes("ZEROSIZE"), false, result.text);
+    }
+  });
+
+  const SCALE_PROP_BUG = "Text flattened with the scale property is still read aloud";
+  test(SCALE_PROP_BUG, { skip, todo: SCALE_PROP_BUG }, async () => {
+    const html = `<article><p id="flat" style="scale:0 1;transform-origin:left center">SCALEX the sluice was shut before the pond filled.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const box = await pages.at(-1).evaluate(`
+        (() => {
+          const el = document.getElementById("flat");
+          const style = getComputedStyle(el);
+          const rect = el.getBoundingClientRect();
+          return { scale: style.scale, transform: style.transform, width: Math.round(rect.width), height: Math.round(rect.height) };
+        })()
+      `);
+      assert.equal(box.scale, "0 1");
+      assert.equal(box.transform, "none");
+      assert.equal(box.width, 0);
+      assert.ok(box.height > 8, JSON.stringify(box));
+      assert.match(result.text, /SEENTOKEN/);
+      assert.equal(result.text.includes("SCALEX"), false, result.text);
+    }
+  });
+
+  const FILTER_FADE_BUG = "A filter that fades the text out is still read aloud";
+  test(FILTER_FADE_BUG, { skip, todo: FILTER_FADE_BUG }, async () => {
+    const html = `<article><p id="self" style="filter:opacity(0)">FILTERHIDDEN the sluice was shut before the pond filled.</p><div id="wrap" style="filter:opacity(0)"><p>PARENTFILTER the parent filter hides this line about the wheel.</p></div><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const filters = await pages.at(-1).evaluate(`
+        (() => ({
+          self: getComputedStyle(document.getElementById("self")).filter,
+          parent: getComputedStyle(document.getElementById("wrap")).filter,
+        }))()
+      `);
+      assert.equal(filters.self, "opacity(0)");
+      assert.equal(filters.parent, "opacity(0)");
+      assert.match(result.text, /SEENTOKEN/);
+      assert.equal(result.text.includes("FILTERHIDDEN"), false, result.text);
+      assert.equal(result.text.includes("PARENTFILTER"), false, result.text);
+    }
+  });
+
+  const ELLIPSE_CLIP_BUG = "An ellipse clip that leaves no ink is still read aloud";
+  test(ELLIPSE_CLIP_BUG, { skip, todo: ELLIPSE_CLIP_BUG }, async () => {
+    const html = `<article><p id="clip" style="clip-path:ellipse(0px 0px)">ELLIPSEZERO the sluice was shut before the pond filled.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const clip = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("clip")).clipPath`);
+      assert.equal(clip, "ellipse(0px 0px)");
+      assert.match(result.text, /SEENTOKEN/);
+      assert.equal(result.text.includes("ELLIPSEZERO"), false, result.text);
+    }
+  });
+
+  const MODERN_COLOR_BUG = "A transparent modern color is still read aloud";
+  test(MODERN_COLOR_BUG, { skip, todo: MODERN_COLOR_BUG }, async () => {
+    const html = `<article><p id="ok" style="color:oklch(0 0 0 / 0)">OKLCHCLEAR the sluice was shut before the pond filled.</p><p id="mix" style="color:color-mix(in srgb, black 0%, transparent)">COLORMIX the brake was checked before the tide.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const colors = await pages.at(-1).evaluate(`
+        (() => ({
+          ok: getComputedStyle(document.getElementById("ok")).color,
+          mix: getComputedStyle(document.getElementById("mix")).color,
+        }))()
+      `);
+      assert.match(colors.ok, /\/ 0/);
+      assert.match(colors.mix, /\/ 0/);
+      assert.match(result.text, /SEENTOKEN/);
+      assert.equal(result.text.includes("OKLCHCLEAR"), false, result.text);
+      assert.equal(result.text.includes("COLORMIX"), false, result.text);
+    }
+  });
+
+  const CLEAR_FILL_BUG = "Text with a transparent fill is still read aloud";
+  test(CLEAR_FILL_BUG, { skip, todo: CLEAR_FILL_BUG }, async () => {
+    const html = `<article><p id="fill" style="color:#111;-webkit-text-fill-color:transparent">INVISIBLEFILL the sluice was shut before the pond filled.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const ink = await pages.at(-1).evaluate(`
+        (() => {
+          const style = getComputedStyle(document.getElementById("fill"));
+          return { color: style.color, fill: style.webkitTextFillColor };
+        })()
+      `);
+      assert.equal(ink.color, "rgb(17, 17, 17)");
+      assert.equal(ink.fill, "rgba(0, 0, 0, 0)");
+      assert.match(result.text, /SEENTOKEN/);
+      assert.equal(result.text.includes("INVISIBLEFILL"), false, result.text);
+    }
+  });
+
+  const MASKED_TEXT_BUG = "Text hidden by a mask is still read aloud";
+  test(MASKED_TEXT_BUG, { skip, todo: MASKED_TEXT_BUG }, async () => {
+    const html = `<article><p id="mask" style="mask-image:linear-gradient(transparent,transparent);-webkit-mask-image:linear-gradient(transparent,transparent)">MASKED the sluice was shut before the pond filled.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const mask = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("mask")).webkitMaskImage`);
+      assert.match(mask, /rgba\(0, 0, 0, 0\)/);
+      assert.doesNotMatch(mask, /rgba\(0, 0, 0, 1\)/);
+      assert.match(result.text, /SEENTOKEN/);
+      assert.equal(result.text.includes("MASKED"), false, result.text);
+    }
+  });
+
+  const SEARCH_ELEMENT_BUG = "A search box inside the story is read aloud";
+  test(SEARCH_ELEMENT_BUG, { skip, todo: SEARCH_ELEMENT_BUG }, async () => {
+    const html = `<article><search><p>SEARCHHINT look through the sluice records before the spring tide fills the pond.</p></search><div role="search"><p>ROLEHINT this landmark stays out of the read beside the story.</p></div><p>STORYTOKEN the mill pond fills through the sluice and the keeper writes the hour.</p><p>The wheel turns twice a day and every joint is pegged with elm.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      assert.match(result.text, /STORYTOKEN/);
+      assert.equal(result.text.includes("ROLEHINT"), false, result.text);
+      assert.equal(result.text.includes("SEARCHHINT"), false, result.text);
+    }
+  });
+
+  const LINKED_EXPONENT_BUG = "A linked exponent is dropped from the sentence";
+  test(LINKED_EXPONENT_BUG, { skip, todo: LINKED_EXPONENT_BUG }, async () => {
+    const html = `<article><p>The mass is mc<sup id="exp"><a href="https://example.com/mass">2</a></sup> and the keeper still writes the ledger before the tide turns the wheel.</p><p>The second paragraph keeps the wheel wet through the season.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const link = await pages.at(-1).evaluate(`document.querySelector("#exp a").textContent`);
+      assert.equal(link, "2");
+      assert.match(result.text, /mc2/);
+    }
+  });
+
+  const BUTTON_LABEL_BUG = "A button label in the sentence is never spoken";
+  test(BUTTON_LABEL_BUG, { skip, todo: BUTTON_LABEL_BUG }, async () => {
+    const html = `<article><p>Press <button type="button" id="go">BUTTONLABEL</button> when the pond fills through the sluice and the keeper is ready.</p><p>The second paragraph keeps the wheel wet through the season and the elm peg.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const box = await pages.at(-1).evaluate(`
+        (() => {
+          const rect = document.getElementById("go").getBoundingClientRect();
+          return { width: Math.round(rect.width), height: Math.round(rect.height) };
+        })()
+      `);
+      assert.ok(box.width > 40 && box.height > 10, JSON.stringify(box));
+      assert.match(result.text, /BUTTONLABEL/);
+    }
+  });
+
+  const FIELD_VALUE_BUG = "A field's visible value is left out of the sentence";
+  test(FIELD_VALUE_BUG, { skip, todo: FIELD_VALUE_BUG }, async () => {
+    const html = `<article><p>The keeper wrote <input id="note" value="INPUTVALUE elm"> in the ledger before the tide turned and the wheel started.</p><p>The second paragraph keeps the wheel wet through the season.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const value = await pages.at(-1).evaluate(`document.getElementById("note").value`);
+      assert.equal(value, "INPUTVALUE elm");
+      assert.match(result.text, /INPUTVALUE elm/);
+    }
+  });
+
+  const PRE_SPACES_BUG = "Repeated spaces in preformatted text are spoken as one";
+  test(PRE_SPACES_BUG, { skip, todo: PRE_SPACES_BUG }, async () => {
+    const html = `<article><p id="poem" style="white-space:pre-wrap">GAPSTART then  two spaces then GAPEND.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const whiteSpace = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("poem")).whiteSpace`);
+      assert.equal(whiteSpace, "pre-wrap");
+      assert.match(result.text, /then {2}two/);
+    }
+  });
 });
