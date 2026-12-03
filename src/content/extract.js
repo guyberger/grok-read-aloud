@@ -470,6 +470,24 @@
     "SECTION", "SUMMARY", "TABLE", "TD", "TH", "TR", "UL",
   ]);
 
+  // Used displays that start a new block even when the tag is an inline one.
+  // `inline-block` stays in the line. A float is blockified too, but it is
+  // decided separately: the words it sits beside are still one sentence.
+  const BLOCK_DISPLAYS = new Set([
+    "block",
+    "flow-root",
+    "flex",
+    "grid",
+    "list-item",
+    "table",
+    "table-caption",
+    "table-cell",
+    "table-row",
+    "table-row-group",
+    "table-header-group",
+    "table-footer-group",
+  ]);
+
   const MAIN_SELECTORS = [
     "article",
     "[role='main']",
@@ -875,6 +893,7 @@
   // cache: changing the indent changes the answer.
   let blockOf = new WeakMap();
   let indentOf = new WeakMap();
+  let blockBreakOf = new WeakMap();
 
   /**
    * Whether `display` is a block container, the box `text-indent` applies to.
@@ -1817,9 +1836,33 @@
     return document.body;
   }
 
+  /**
+   * Whether `element` ends the sentence in front of it.
+   *
+   * A block tag does, which is why two paragraphs do not run together. So
+   * does a used block display on a tag that is otherwise inline: two
+   * `display:block` spans are two lines, and the second one starts its own
+   * sentence. A float is blockified as well, but it is painted beside the
+   * line it was written into, and that line stays one sentence. An absolute
+   * or fixed box is the same kind of exception: taking it out of the line
+   * is not a paragraph break.
+   */
+  function establishesBlock(element) {
+    if (BLOCK_TAGS.has(element.tagName)) return true;
+    const known = blockBreakOf.get(element);
+    if (known !== undefined) return known;
+    const style = getComputedStyle(element);
+    const floated = style.getPropertyValue("float");
+    const positioned = style.position === "absolute" || style.position === "fixed";
+    const establishes =
+      (!floated || floated === "none") && !positioned && BLOCK_DISPLAYS.has(style.display);
+    blockBreakOf.set(element, establishes);
+    return establishes;
+  }
+
   function blockAncestor(node) {
     let current = flatParent(node);
-    while (current && !BLOCK_TAGS.has(current.tagName)) current = flatParent(current);
+    while (current && !establishesBlock(current)) current = flatParent(current);
     return current || document.body;
   }
 
@@ -2498,6 +2541,7 @@
     shadowCache = new WeakMap();
     blockOf = new WeakMap();
     indentOf = new WeakMap();
+    blockBreakOf = new WeakMap();
     paintOrderCache = new WeakMap();
     const options = { readCodeBlocks };
     const picked = scope === "selection" ? selectionTarget() : null;

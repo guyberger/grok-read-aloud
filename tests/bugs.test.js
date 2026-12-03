@@ -1700,6 +1700,10 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.match(result.text, /sluice and the wheel/);
     assert.ok(result.text.indexOf("sluice") < result.text.indexOf("pond"), result.text);
     assert.ok(result.text.includes("NOTETOKEN"), result.text);
+    assert.ok(
+      result.sentences.some((sentence) => sentence.includes("sluice") && sentence.includes("pond")),
+      result.sentences,
+    );
   });
 
   test("an inline link stays in the sentence around it", { skip }, async () => {
@@ -1707,7 +1711,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.match(result.text, /See the sluice before the pond fills/);
   });
 
-  test(BLOCK_LINKS_BUG, { skip, todo: BLOCK_LINKS_BUG }, async () => {
+  test(BLOCK_LINKS_BUG, { skip }, async () => {
     const html = `<article><div><a id="line" href="#a" style="display:block">LINETOKEN draw the gudgeon and set it true</a><a id="next" href="#b" style="display:block">BREAKTOKEN clear the sluice before the pond fills</a></div></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -2309,7 +2313,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const BLOCK_LINES_BUG = "Two block lines are spoken as one word";
-  test(BLOCK_LINES_BUG, { skip, todo: BLOCK_LINES_BUG }, async () => {
+  test(BLOCK_LINES_BUG, { skip }, async () => {
     const html = `<article><p><span id="alpha" style="display:block">ALPHA the sluice was shut before dawn and the brake held.</span><span id="beta" style="display:block">BETA the brake was checked at noon and the peg was tight.</span></p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);

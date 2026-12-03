@@ -507,7 +507,6 @@ export function seedScenarios(ctx) {
     },
     {
       name: "block-links-one-sentence",
-      bug: "Stacked block links are spoken as one sentence",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`block-links.html?seed=${SEED}&r=${repeat}`);
@@ -521,14 +520,17 @@ export function seedScenarios(ctx) {
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 12000);
         const text = await readUntil("LINETOKEN");
         const stacked = lines.display === "block" && lines.next > lines.line + 8;
-        const joined = text.includes("LINETOKEN") && text.includes("BREAKTOKEN") && !text.slice(text.indexOf("LINETOKEN"), text.indexOf("BREAKTOKEN")).includes("\n");
+        const broken =
+          text.includes("LINETOKEN") &&
+          text.includes("BREAKTOKEN") &&
+          text.slice(text.indexOf("LINETOKEN"), text.indexOf("BREAKTOKEN")).includes("\n");
         const path = save(`bug-block-links-${repeat}.json`, { seed: SEED, lines, status: playing.status, spoken: text.slice(0, 300) });
-        if (stacked && joined) await screenshot(`bug-block-links-${repeat}.png`);
+        if (stacked && broken) await screenshot(`bug-block-links-${repeat}.png`);
         return {
-          ok: playing.status === "playing" && stacked && joined,
+          ok: playing.status === "playing" && stacked && broken,
           detail:
-            stacked && joined
-              ? `the links sit at ${lines.line}px and ${lines.next}px and were spoken as one line`
+            stacked && broken
+              ? `the links sit at ${lines.line}px and ${lines.next}px and were spoken as separate sentences`
               : `status ${playing.status} lines ${JSON.stringify(lines)} spoken ${JSON.stringify(text.slice(0, 180))}`,
           evidence: path,
         };

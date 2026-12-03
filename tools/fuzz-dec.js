@@ -290,7 +290,6 @@ export function decScenarios(ctx) {
     },
     {
       name: "block-lines-fused",
-      bug: "Two block lines are spoken as one word",
       async run(repeat) {
         const { playing, text } = await play("block-lines.html", "ALPHA");
         const lines = await evaluate(`
@@ -300,20 +299,23 @@ export function decScenarios(ctx) {
           })()
         `);
         const split = lines.beta > lines.alpha + 8;
-        const fused = text.includes("held.BETA");
-        const reproduced = playing.status === "playing" && split && fused;
+        const separate =
+          text.includes("BETA") &&
+          !text.includes("held.BETA") &&
+          text.slice(text.indexOf("held."), text.indexOf("BETA")).includes("\n");
+        const ordered = playing.status === "playing" && split && separate;
         const path = save(`block-lines-fused-${repeat}.json`, {
           seed: SEED,
           lines,
           status: playing.status,
           spoken: text.slice(0, 300),
         });
-        if (reproduced) await screenshot(`block-lines-fused-${repeat}.png`);
+        if (ordered) await screenshot(`block-lines-fused-${repeat}.png`);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `lines at ${lines.alpha}px and ${lines.beta}px were spoken as held.BETA`
-            : `status ${playing.status} split ${split} fused ${fused} spoken ${text.slice(0, 160)}`,
+          ok: ordered,
+          detail: ordered
+            ? `lines at ${lines.alpha}px and ${lines.beta}px were spoken as separate sentences`
+            : `status ${playing.status} split ${split} separate ${separate} spoken ${text.slice(0, 160)}`,
           evidence: path,
         };
       },
