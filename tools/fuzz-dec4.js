@@ -222,7 +222,6 @@ export function dec4Scenarios(ctx) {
     },
     {
       name: "generated-label",
-      bug: "A label drawn before the sentence is never spoken",
       async run() {
         const { playing, text } = await readPage("generated-label.html");
         const label = await evaluate(`(() => {
@@ -232,11 +231,11 @@ export function dec4Scenarios(ctx) {
         })()`);
         const path = save("generated-label.json", { seed: SEED, label, status: playing.status, head: text.slice(0, 240) });
         await screenshot("generated-label.png").catch(() => {});
-        const skipped = label.content.includes("BEFORETOKEN") && label.width > 40 && !text.includes("BEFORETOKEN") && text.includes("sluice");
+        const read = label.content.includes("BEFORETOKEN") && label.width > 40 && text.includes("BEFORETOKEN") && text.includes("sluice");
         return {
-          ok: skipped,
-          detail: skipped
-            ? "BEFORETOKEN was painted at the start of the sentence and was not spoken"
+          ok: read,
+          detail: read
+            ? "BEFORETOKEN was painted at the start of the sentence and was spoken there"
             : `content ${label.content} spoken ${text.includes("BEFORETOKEN")} head ${text.slice(0, 100)}`,
           evidence: path,
         };
@@ -244,7 +243,6 @@ export function dec4Scenarios(ctx) {
     },
     {
       name: "list-number",
-      bug: "A numbered step is spoken without its number",
       async run() {
         const { playing, text } = await readPage("list-number.html");
         const marker = await evaluate(`(() => {
@@ -256,11 +254,11 @@ export function dec4Scenarios(ctx) {
         await screenshot("list-number.png").catch(() => {});
         const itemAt = text.indexOf("ITEMTOKEN");
         const numbered = itemAt >= 0 && /1/.test(text.slice(Math.max(0, itemAt - 8), itemAt));
-        const dropped = marker.list === "decimal" && text.includes("ITEMTOKEN") && text.includes("NEXTOKEN") && !numbered;
+        const read = marker.list === "decimal" && text.includes("ITEMTOKEN") && text.includes("NEXTOKEN") && numbered;
         return {
-          ok: dropped,
-          detail: dropped
-            ? "the decimal markers were on the page and neither number was spoken"
+          ok: read,
+          detail: read
+            ? "the decimal markers were spoken in front of the steps"
             : `marker ${JSON.stringify(marker)} numbered ${numbered} head ${text.slice(0, 120)}`,
           evidence: path,
         };
