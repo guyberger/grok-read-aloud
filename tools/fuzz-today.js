@@ -460,7 +460,6 @@ export function todayScenarios(ctx) {
     },
     {
       name: "preserved-break-collapsed",
-      bug: "A preserved line break is spoken as a space",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`pre-wrap.html?seed=${SEED}&r=${repeat}`);
@@ -486,24 +485,24 @@ export function todayScenarios(ctx) {
           await sleep(150);
         }
         const twoLines = lines.whiteSpace === "pre-wrap" && lines.text.includes("\n") && new Set(lines.tops).size >= 2;
-        const collapsed = /LINEONE the sluice was shut LINETWO the brake was checked/.test(text) && !/LINEONE the sluice was shut\nLINETWO/.test(text);
-        const reproduced = playing.status === "playing" && twoLines && collapsed;
+        const separated = /LINEONE the sluice was shut\nLINETWO the brake was checked/.test(text);
+        const read = playing.status === "playing" && twoLines && separated;
         const path = save(`bug-preserved-break-${repeat}.json`, {
           seed: SEED,
           lines,
           twoLines,
-          collapsed,
+          separated,
           spoken: text.slice(0, 300),
         });
-        if (reproduced) {
+        if (read) {
           await screenshot(`bug-preserved-break-${repeat}.png`);
           await screenshot("bug-preserved-break.png");
           save("bug-preserved-break.json", { seed: SEED, lines, spoken: text.slice(0, 300) });
         }
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `two painted lines at ${lines.tops.join(" and ")}px were spoken as one sentence`
+          ok: read,
+          detail: read
+            ? `two painted lines at ${lines.tops.join(" and ")}px were spoken as two sentences`
             : `status ${playing.status} lines ${JSON.stringify(lines)} spoken ${JSON.stringify(text.slice(0, 160))}`,
           evidence: path,
         };

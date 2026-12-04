@@ -1454,7 +1454,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     }
   });
 
-  test(PRESERVED_BREAK_BUG, { skip, todo: PRESERVED_BREAK_BUG }, async () => {
+  test(PRESERVED_BREAK_BUG, { skip }, async () => {
     const html = `<article><div id="poem" style="white-space:pre-wrap;width:520px">LINEONE the sluice was shut\nLINETWO the brake was checked</div></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -2504,7 +2504,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const PRE_SPACES_BUG = "Repeated spaces in preformatted text are spoken as one";
-  test(PRE_SPACES_BUG, { skip, todo: PRE_SPACES_BUG }, async () => {
+  test(PRE_SPACES_BUG, { skip }, async () => {
     const html = `<article><p id="poem" style="white-space:pre-wrap">GAPSTART then  two spaces then GAPEND.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -2512,6 +2512,15 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.equal(whiteSpace, "pre-wrap");
       assert.match(result.text, /then {2}two/);
     }
+  });
+
+  test("pre-line keeps the break and still collapses repeated spaces", { skip }, async () => {
+    const html = `<article><p id="poem" style="white-space:pre-line">GAPSTART then  two spaces then\nLINETWO the brake was checked.</p></article>`;
+    const result = await laidOut(html);
+    const whiteSpace = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("poem")).whiteSpace`);
+    assert.equal(whiteSpace, "pre-line");
+    assert.match(result.text, /then two spaces then\nLINETWO/);
+    assert.equal(result.text.includes("then  two"), false, result.text);
   });
 
   test("a sentence in ordinary ink is still read from a plain article", { skip }, async () => {
