@@ -522,7 +522,9 @@
     if (collapsedHides(element)) return false;
     const style = getComputedStyle(element);
     if (style.display === "none") return false;
-    if (style.visibility === "hidden" || style.visibility === "collapse") return false;
+    // `visibility` is inherited, and a child that sets `visible` is painted
+    // inside a hidden parent. The computed value on the element itself is
+    // the whole answer, so ancestors are not asked. See `visibilityHides`.
     // `content-visibility: auto` only skips painting what is offscreen; that
     // text is still part of the page. Only `hidden` takes it out.
     if (style.contentVisibility === "hidden") return false;
@@ -979,22 +981,105 @@
    * `color` when it is set, so a transparent fill on opaque text is blank.
    * A child that sets its own color or size still draws, which is why this
    * is asked of the element that owns the text node and not of every
-   * ancestor. A shadow or a stroke is ink even when the fill is clear.
+   * ancestor. A shadow, a stroke, or a gradient clipped to the glyphs is
+   * ink even when the fill matches the page. So is text on a photo or a
+   * gradient. Text whose fill is the same color as a solid background
+   * behind it is not: white letters on a white page are not on the page.
    */
-  function textPaintsNothing(element) {
-    const style = getComputedStyle(element);
+  /** Channels of a computed `rgb()` or `rgba()`, or null when it is not one. */
+  function rgbParts(color) {
+    if (!color) return null;
+    const value = String(color).trim().toLowerCase();
+    if (value === "transparent") return { r: 0, g: 0, b: 0, a: 0 };
+    const match = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)$/.exec(value);
+    if (!match) return null;
+    const alpha = match[4] === undefined ? 1 : alphaOf(match[4]);
+    if (alpha === null) return null;
+    return { r: Number(match[1]), g: Number(match[2]), b: Number(match[3]), a: alpha };
+  }
+
+  function compositeOver(fg, bg) {
+    const alpha = fg.a;
+    return {
+      r: fg.r * alpha + bg.r * (1 - alpha),
+      g: fg.g * alpha + bg.g * (1 - alpha),
+      b: fg.b * alpha + bg.b * (1 - alpha),
+    };
+  }
+
+  function channelLuminance(channel) {
+    const s = channel / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  }
+
+  function contrastRatio(a, b) {
+    const lum = (rgb) =>
+      0.2126 * channelLuminance(rgb.r) + 0.7152 * channelLuminance(rgb.g) + 0.0722 * channelLuminance(rgb.b);
+    const hi = Math.max(lum(a), lum(b));
+    const lo = Math.min(lum(a), lum(b));
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  /**
+   * The opaque background actually behind `element`, or null when there
+   * isn't one this can be sure of.
+   *
+   * A gradient or an image can be any color under the glyphs, so the text
+   * stays. A translucent layer is a blend with whatever is behind it, and
+   * guessing that blend would drop text that is still readable. The walk
+   * stops at the first solid layer. No solid layer at all — a transparent
+   * page, whose canvas color is not in the computed style — keeps the text.
+   */
+  function opaqueBackground(element) {
+    for (let current = element; isElementNode(current); current = flatParent(current)) {
+      const style = getComputedStyle(current);
+      if (style.backgroundImage && style.backgroundImage !== "none") return null;
+      const bg = rgbParts(style.backgroundColor);
+      if (!bg) return null;
+      if (bg.a >= 0.92) return bg;
+      if (bg.a > 0.02) return null;
+    }
+    return null;
+  }
+
+  /**
+   * Whether `paint` drawn over `element`'s background leaves no contrast.
+   *
+   * Only a near-match against a solid opaque background counts. Anything
+   * else — an unparsed color, a missing background, a photo behind the
+   * line — is ink.
+   */
+  function paintMatchesGround(element, paint) {
+    const fg = rgbParts(paint);
+    if (!fg || fg.a <= 0) return false;
+    const bg = opaqueBackground(element);
+    if (!bg) return false;
+    // Below this the two colors are the same color for any practical purpose.
+    return contrastRatio(compositeOver(fg, bg), bg) < 1.15;
+  }
+
+  /**
+   * Whether `style` draws no glyphs. `element` is where a background behind
+   * those glyphs would be painted, which for a pseudo-element is its host.
+   */
+  function stylePaintsNothing(style, element) {
     const size = cssPx(style.fontSize);
     if (size !== null && size <= 0) return true;
     const fill = style.webkitTextFillColor;
     const paint = fill && fill.toLowerCase() !== "currentcolor" ? fill : style.color;
-    if ((colorAlpha(paint) ?? 1) > 0) return false;
-    // Gradient text is a transparent fill with the background clipped to the
-    // glyphs. The glyphs are what the page is showing.
     const clip = style.webkitBackgroundClip || style.backgroundClip;
-    if (clip === "text" && style.backgroundImage && style.backgroundImage !== "none") return false;
-    if (style.textShadow && style.textShadow !== "none") return false;
-    const stroke = Number.parseFloat(style.webkitTextStrokeWidth || "0");
-    return !(stroke > 0);
+    const gradientText = clip === "text" && style.backgroundImage && style.backgroundImage !== "none";
+    const shadow = Boolean(style.textShadow && style.textShadow !== "none");
+    const stroke = Number.parseFloat(style.webkitTextStrokeWidth || "0") > 0;
+    // A transparent fill is blank unless the page drew the glyphs another
+    // way: a gradient clipped to them, a shadow, or a stroke.
+    if ((colorAlpha(paint) ?? 1) <= 0) return !(gradientText || shadow || stroke);
+    if (gradientText || shadow || stroke) return false;
+    return paintMatchesGround(element, paint);
+  }
+
+  function textPaintsNothing(element) {
+    return stylePaintsNothing(getComputedStyle(element), element);
   }
 
   // Which element lays out a text node's line, and whether that element's
@@ -1374,7 +1459,22 @@
    * visible copy of a formula is marked so a screen reader will not read
    * the equation twice. `visible` still honours it, for everything else.
    */
+  /**
+   * Whether `element`'s own computed visibility takes it off the page.
+   *
+   * Asked only of the element under consideration. A hidden ancestor does
+   * not hide a descendant whose computed visibility is `visible`: the
+   * property inherits, and the descendant's value is already the used one.
+   * `display: none` is the property that hides the subtree, and that one is
+   * still asked of every ancestor.
+   */
+  function visibilityHides(element) {
+    const visibility = getComputedStyle(element).visibility;
+    return visibility === "hidden" || visibility === "collapse";
+  }
+
   function painted(element, cache) {
+    if (visibilityHides(element)) return false;
     const pending = [];
     let current = element;
     let result = true;
@@ -1404,7 +1504,6 @@
     if (collapsedHides(element)) return false;
     const style = getComputedStyle(element);
     if (style.display === "none") return false;
-    if (style.visibility === "hidden" || style.visibility === "collapse") return false;
     if (style.contentVisibility === "hidden") return false;
     return !takenOutOfSight(element, style);
   }
@@ -1571,6 +1670,7 @@
 
   /** Whether the element renders, ancestors included. Memoised per walk. */
   function visible(element, cache) {
+    if (visibilityHides(element)) return false;
     const pending = [];
     let current = element;
     let result = true;

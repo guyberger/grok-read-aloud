@@ -163,7 +163,6 @@ export function dec4Scenarios(ctx) {
   return [
     {
       name: "visibility-shown",
-      bug: "A visible line inside a hidden box is never read",
       async run() {
         const { playing, text } = await readPage("visibility-shown.html");
         const facts = await evaluate(`(() => {
@@ -181,11 +180,11 @@ export function dec4Scenarios(ctx) {
         })()`);
         const path = save("visibility-shown.json", { seed: SEED, facts, status: playing.status, head: text.slice(0, 280) });
         await screenshot("visibility-shown.png").catch(() => {});
-        const skipped = facts.hit && facts.child === "visible" && facts.parent === "hidden" && !text.includes("SHOWTOKEN") && text.includes("SEENTOKEN");
+        const read = facts.hit && facts.child === "visible" && facts.parent === "hidden" && text.includes("SHOWTOKEN") && text.includes("SEENTOKEN");
         return {
-          ok: skipped,
-          detail: skipped
-            ? "the painted line was on screen and was not spoken"
+          ok: read,
+          detail: read
+            ? "the painted line inside the hidden box was spoken"
             : `status ${playing.status} hit ${facts.hit} visibility ${facts.child}/${facts.parent} box ${facts.width}x${facts.height} head ${text.slice(0, 120)}`,
           evidence: path,
         };
@@ -193,7 +192,6 @@ export function dec4Scenarios(ctx) {
     },
     {
       name: "white-on-white",
-      bug: "White text on a white page is read aloud",
       async run() {
         const { playing, text } = await readPage("white-on-white.html");
         const colors = await evaluate(`(() => {
@@ -212,11 +210,11 @@ export function dec4Scenarios(ctx) {
         const path = save("white-on-white.json", { seed: SEED, colors, status: playing.status, hasWhite: text.includes("WHITETOKEN"), hasDark: text.includes("DARKTOKEN"), head: text.slice(0, 320) });
         await screenshot("white-on-white.png").catch(() => {});
         const sameInk = colors.blank === colors.blankBg && colors.width > 40;
-        const read = sameInk && text.includes("WHITETOKEN") && text.includes("DARKTOKEN");
+        const read = sameInk && !text.includes("WHITETOKEN") && text.includes("DARKTOKEN") && text.includes("SEENTOKEN");
         return {
           ok: read,
           detail: read
-            ? "white letters on the white page were spoken, and the dark panel was too"
+            ? "white letters on the white page were left unread and the dark panel was spoken"
             : `white ${text.includes("WHITETOKEN")} dark ${text.includes("DARKTOKEN")} colors ${JSON.stringify(colors)}`,
           evidence: path,
         };

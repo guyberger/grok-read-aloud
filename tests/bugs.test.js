@@ -2529,8 +2529,8 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const VISIBLE_INSIDE_HIDDEN_BUG = "A visible line inside a hidden box is never read";
-  test(VISIBLE_INSIDE_HIDDEN_BUG, { skip, todo: VISIBLE_INSIDE_HIDDEN_BUG }, async () => {
-    const html = `<article><div id="box" style="visibility:hidden"><p id="shown" style="visibility:visible">SHOWTOKEN this line is painted on the page inside a hidden box and must be read.</p></div><p>SEENTOKEN the keeper writes the visible ledger line about the elm peg and the wheel.</p></article>`;
+  test(VISIBLE_INSIDE_HIDDEN_BUG, { skip }, async () => {
+    const html = `<article><div id="box" style="visibility:hidden"><p id="shown" style="visibility:visible">SHOWTOKEN this line is painted on the page inside a hidden box and must be read.</p><p id="held">HELDTOKEN this line inherits hidden and must stay silent while the shown line is read.</p></div><p>SEENTOKEN the keeper writes the visible ledger line about the elm peg and the wheel.</p></article>`;
     const runs = [];
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -2555,11 +2555,12 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.ok(run.facts.width > 40);
       assert.match(run.text, /SHOWTOKEN/);
       assert.match(run.text, /SEENTOKEN/);
+      assert.equal(run.text.includes("HELDTOKEN"), false, run.text);
     }
   });
 
   const WHITE_ON_WHITE_BUG = "White text on a white page is read aloud";
-  test(WHITE_ON_WHITE_BUG, { skip, todo: WHITE_ON_WHITE_BUG }, async () => {
+  test(WHITE_ON_WHITE_BUG, { skip }, async () => {
     const html = `<article><p id="blank" style="color:#ffffff;background:#ffffff">WHITETOKEN this sentence is white on white and is not on the page.</p><p id="ink" style="color:#ffffff;background:#14202b">DARKTOKEN white letters on a dark panel are on the page and must be read.</p><p>SEENTOKEN the keeper writes the visible ledger line about the elm peg and the wheel.</p></article>`;
     const runs = [];
     for (let run = 0; run < 2; run += 1) {
@@ -2578,6 +2579,22 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.match(run.text, /SEENTOKEN/);
       assert.equal(run.text.includes("WHITETOKEN"), false, run.text);
     }
+  });
+
+  test("outlined, shadowed, and gradient text still counts as ink", { skip }, async () => {
+    const html = `<article>
+      <p id="stroke" style="color:#ffffff;background:#ffffff;-webkit-text-stroke:2px #111">STROKETOKEN white letters outlined in ink are on the page.</p>
+      <p id="shadow" style="color:#ffffff;background:#ffffff;text-shadow:0 0 2px #111">SHADOWINK white letters with a shadow are on the page.</p>
+      <p id="gradient" style="background-image:linear-gradient(#111,#333);-webkit-background-clip:text;background-clip:text;color:transparent">GRADIENTINK gradient letters are on the page.</p>
+      <p id="photo" style="color:#ffffff;background-color:#ffffff;background-image:linear-gradient(#14202b,#111)">PHOTOTOKEN white letters on a gradient stay on the page.</p>
+      <p>SEENTOKEN the keeper writes the visible ledger line.</p>
+    </article>`;
+    const result = await laidOut(html);
+    assert.match(result.text, /STROKETOKEN/);
+    assert.match(result.text, /SHADOWINK/);
+    assert.match(result.text, /GRADIENTINK/);
+    assert.match(result.text, /PHOTOTOKEN/);
+    assert.match(result.text, /SEENTOKEN/);
   });
 
   const GENERATED_LABEL_BUG = "A label drawn before the sentence is never spoken";
