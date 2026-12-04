@@ -18,9 +18,10 @@
     "INPUT",
   ]);
 
-  // A `<button>` is not in that set. Its label is part of the sentence it
-  // sits in. A button in a nav, a form, or a toolbar never reaches the
-  // sentence: those containers are furniture. A field's value stays skipped.
+  // A `<button>` is not in that set. Its label is spoken when it sits in a
+  // sentence that has other words. A button that is the whole paragraph is a
+  // control, and a button in a nav, a form, or a toolbar is furniture. A
+  // field's value stays skipped.
 
   // Code is not skipped by tag name, because the same two tags cover two very
   // different things: see `isCodeBlock`.
@@ -2279,6 +2280,45 @@
     return end > start ? [start, end] : null;
   }
 
+  /**
+   * The `<button>` that owns `node`, if that button is still in the same
+   * sentence. A button that has established its own block is a control.
+   */
+  function enclosingButton(node) {
+    for (let current = flatParent(node); current; current = flatParent(current)) {
+      if (!isElementNode(current)) continue;
+      if (tagOf(current) === "BUTTON") return current;
+      if (establishesBlock(current)) return null;
+    }
+    return null;
+  }
+
+  /**
+   * Whether `button` shares its sentence with words that are not its label.
+   *
+   * A label between two words is part of the sentence. A button that is the
+   * only thing in its paragraph is a control, and so is a button that sits
+   * between paragraphs: the paragraphs are their own sentences.
+   */
+  function sharesSentence(button) {
+    const block = blockAncestor(button);
+    if (!block) return false;
+    let found = false;
+    const visit = (node) => {
+      if (found || node === button) return;
+      if (isElementNode(node) && node !== block && establishesBlock(node)) return;
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (/[^\s]/.test(node.data || "")) found = true;
+        return;
+      }
+      const kids = composedKids(node);
+      for (let i = 0; i < kids.length; i += 1) visit(kids[i]);
+    };
+    const kids = composedKids(block);
+    for (let i = 0; i < kids.length; i += 1) visit(kids[i]);
+    return found;
+  }
+
   function collectTextNodes(
     root,
     range,
@@ -2373,6 +2413,8 @@
       // is as tall as the shadow — and no glyphs of its own.
       if (unpaintedLightText(node)) return false;
       if (skippedAncestor(parent)) return false;
+      const button = enclosingButton(node);
+      if (button && !sharesSentence(button)) return false;
       return true;
     };
 

@@ -2478,7 +2478,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
 
   const BUTTON_LABEL_BUG = "A button label in the sentence is never spoken";
   test(BUTTON_LABEL_BUG, { skip }, async () => {
-    const html = `<article><nav><button type="button">NAVBUTTON</button></nav><div role="toolbar"><button type="button">TOOLBUTTON</button></div><p>Press <button type="button" id="go">BUTTONLABEL</button> when the pond fills through the sluice and the keeper is ready.</p><p>The keeper wrote <input id="note" value="INPUTVALUE elm"> in the margin.</p><p>The second paragraph keeps the wheel wet through the season and the elm peg.</p></article>`;
+    const html = `<article><nav><button type="button">NAVBUTTON</button></nav><div role="toolbar"><button type="button">TOOLBUTTON</button></div><p><button type="button">ONLYBUTTON do not speak this control</button></p><p>Press <button type="button" id="go">BUTTONLABEL</button> when the pond fills through the sluice and the keeper is ready.</p><p>The keeper wrote <input id="note" value="INPUTVALUE elm"> in the margin.</p><p>The second paragraph keeps the wheel wet through the season and the elm peg.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
       const box = await pages.at(-1).evaluate(`
@@ -2491,6 +2491,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.match(result.text, /Press BUTTONLABEL when/);
       assert.equal(result.text.includes("NAVBUTTON"), false, result.text);
       assert.equal(result.text.includes("TOOLBUTTON"), false, result.text);
+      assert.equal(result.text.includes("ONLYBUTTON"), false, result.text);
       assert.equal(result.text.includes("INPUTVALUE"), false, result.text);
     }
   });
