@@ -412,12 +412,11 @@ export function decScenarios(ctx) {
     ),
     {
       name: "search-element-read",
-      bug: "A search box inside the story is read aloud",
       async run(repeat) {
         const { playing, text } = await play("search-box.html", "STORYTOKEN");
-        const reproduced =
+        const read =
           playing.status === "playing" &&
-          text.includes("SEARCHHINT") &&
+          !text.includes("SEARCHHINT") &&
           text.includes("STORYTOKEN") &&
           !text.includes("ROLEHINT");
         const path = save(`search-element-read-${repeat}.json`, {
@@ -425,11 +424,11 @@ export function decScenarios(ctx) {
           status: playing.status,
           spoken: text.slice(0, 400),
         });
-        if (reproduced && repeat === 1) await screenshot("search-element-read.png");
+        if (read && repeat === 1) await screenshot("search-element-read.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "the search element was spoken and the search role beside it was not"
+          ok: read,
+          detail: read
+            ? "the search element and the search role were both left unread"
             : `status ${playing.status} spoken ${text.slice(0, 180)}`,
           evidence: path,
         };
@@ -460,7 +459,6 @@ export function decScenarios(ctx) {
     },
     {
       name: "button-label-dropped",
-      bug: "A button label in the sentence is never spoken",
       async run(repeat) {
         const { playing, text } = await play("button-label.html", "Press");
         const box = await evaluate(`
@@ -469,24 +467,24 @@ export function decScenarios(ctx) {
             return { width: Math.round(rect.width), height: Math.round(rect.height), text: document.getElementById("go").textContent };
           })()
         `);
-        const reproduced =
+        const read =
           playing.status === "playing" &&
           box.text === "BUTTONLABEL" &&
           box.width > 40 &&
           box.height > 10 &&
-          text.includes("Press when") &&
-          !text.includes("BUTTONLABEL");
+          text.includes("BUTTONLABEL") &&
+          text.includes("Press");
         const path = save(`button-label-dropped-${repeat}.json`, {
           seed: SEED,
           box,
           status: playing.status,
           spoken: text.slice(0, 300),
         });
-        if (reproduced && repeat === 1) await screenshot("button-label-dropped.png");
+        if (read && repeat === 1) await screenshot("button-label-dropped.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `the ${box.width} by ${box.height} button was skipped in "${text.slice(0, 48)}"`
+          ok: read,
+          detail: read
+            ? `the ${box.width} by ${box.height} button was spoken in the sentence`
             : `status ${playing.status} box ${JSON.stringify(box)} spoken ${text.slice(0, 140)}`,
           evidence: path,
         };

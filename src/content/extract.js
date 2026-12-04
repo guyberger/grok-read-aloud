@@ -16,8 +16,11 @@
     "SELECT",
     "TEXTAREA",
     "INPUT",
-    "BUTTON",
   ]);
+
+  // A `<button>` is not in that set. Its label is part of the sentence it
+  // sits in. A button in a nav, a form, or a toolbar never reaches the
+  // sentence: those containers are furniture. A field's value stays skipped.
 
   // Code is not skipped by tag name, because the same two tags cover two very
   // different things: see `isCodeBlock`.
@@ -26,17 +29,17 @@
   // Page furniture, dropped when reading a whole page without a trustworthy
   // content container. An explicit selection inside a sidebar is still
   // something the user asked to hear, so selections drop nothing.
-  const PAGE_CHROME_TAGS = new Set(["NAV", "HEADER", "FOOTER", "ASIDE", "FORM", "DIALOG"]);
+  const PAGE_CHROME_TAGS = new Set(["NAV", "HEADER", "FOOTER", "ASIDE", "FORM", "DIALOG", "SEARCH"]);
 
   // Inside a container we already believe is the article, a <header> is the
   // article's own masthead and holds its title, so it is worth reading. A
   // sidebar or a footer in there is still a sidebar or a footer.
-  const CONTENT_CHROME_TAGS = new Set(["NAV", "FOOTER", "ASIDE", "FORM", "DIALOG"]);
+  const CONTENT_CHROME_TAGS = new Set(["NAV", "FOOTER", "ASIDE", "FORM", "DIALOG", "SEARCH"]);
 
-  // The same furniture written as a landmark on a div, which is how a page
-  // that never used the element still marks it. `search` has no element of
-  // its own; it is the landmark a search form gets. `alertdialog` is a dialog.
-  // The first token of `role` is the one the page gave it.
+  // The same furniture written as a landmark on a div. `<search>` is the
+  // element for that landmark; `role=search` is the same thing on a div.
+  // `toolbar` is not a landmark, but its buttons are furniture the way a
+  // nav's are. The first token of `role` is the one the page gave it.
   const CHROME_ROLES = new Set([
     "banner",
     "navigation",
@@ -46,6 +49,7 @@
     "form",
     "dialog",
     "alertdialog",
+    "toolbar",
   ]);
 
   // The reading written above a word, and the parentheses a page shows when

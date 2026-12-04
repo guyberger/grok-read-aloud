@@ -2455,7 +2455,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const SEARCH_ELEMENT_BUG = "A search box inside the story is read aloud";
-  test(SEARCH_ELEMENT_BUG, { skip, todo: SEARCH_ELEMENT_BUG }, async () => {
+  test(SEARCH_ELEMENT_BUG, { skip }, async () => {
     const html = `<article><search><p>SEARCHHINT look through the sluice records before the spring tide fills the pond.</p></search><div role="search"><p>ROLEHINT this landmark stays out of the read beside the story.</p></div><p>STORYTOKEN the mill pond fills through the sluice and the keeper writes the hour.</p><p>The wheel turns twice a day and every joint is pegged with elm.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -2477,8 +2477,8 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const BUTTON_LABEL_BUG = "A button label in the sentence is never spoken";
-  test(BUTTON_LABEL_BUG, { skip, todo: BUTTON_LABEL_BUG }, async () => {
-    const html = `<article><p>Press <button type="button" id="go">BUTTONLABEL</button> when the pond fills through the sluice and the keeper is ready.</p><p>The second paragraph keeps the wheel wet through the season and the elm peg.</p></article>`;
+  test(BUTTON_LABEL_BUG, { skip }, async () => {
+    const html = `<article><nav><button type="button">NAVBUTTON</button></nav><div role="toolbar"><button type="button">TOOLBUTTON</button></div><p>Press <button type="button" id="go">BUTTONLABEL</button> when the pond fills through the sluice and the keeper is ready.</p><p>The keeper wrote <input id="note" value="INPUTVALUE elm"> in the margin.</p><p>The second paragraph keeps the wheel wet through the season and the elm peg.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
       const box = await pages.at(-1).evaluate(`
@@ -2488,7 +2488,10 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
         })()
       `);
       assert.ok(box.width > 40 && box.height > 10, JSON.stringify(box));
-      assert.match(result.text, /BUTTONLABEL/);
+      assert.match(result.text, /Press BUTTONLABEL when/);
+      assert.equal(result.text.includes("NAVBUTTON"), false, result.text);
+      assert.equal(result.text.includes("TOOLBUTTON"), false, result.text);
+      assert.equal(result.text.includes("INPUTVALUE"), false, result.text);
     }
   });
 
