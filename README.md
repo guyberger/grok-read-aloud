@@ -76,6 +76,12 @@ Only one tab reads at a time, and a page you left part-read continues where you
 stopped. Voice, language, default speed and highlighting are on the options
 page.
 
+## Mac app
+
+`mac/` is a menu-bar app for the same voices. It reads the frontmost window,
+including a Notion page, or the clipboard. Build steps, the Accessibility
+permission, and the API key are in [mac/README.md](mac/README.md).
+
 ## Development
 
 ```bash
