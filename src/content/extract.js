@@ -2044,7 +2044,8 @@
     const acceptText = (node) => {
       // A text node of nothing but a space is still a space. The one between
       // `<em>only</em> <em>while</em>` is its own node, and dropping it
-      // speaks "onlywhile". A newline in the source is that same space.
+      // speaks "onlywhile". A newline in ordinary HTML is that same space;
+      // `white-space` decides later whether this one is kept.
       if (!node.data) return false;
       // A text node parented by the shadow root has no element parent.
       // The host is the element that renders it.
@@ -2267,10 +2268,87 @@
     return "";
   }
 
+  // How `white-space` treats the characters of one element. Reset with the
+  // other per-extract caches: a page can restyle between reads.
+  let whiteSpaceOf = new WeakMap();
+  const COLLAPSED_SPACE = { breaks: false, spaces: false };
+
   /**
-   * Flatten the page into one whitespace-normalised string plus a per-character
-   * map back to (text node, offset), so any character range can become a DOM
-   * Range later without re-walking the tree.
+   * Whether `element` keeps source newlines as line breaks, and whether it
+   * keeps each space.
+   *
+   * Ordinary HTML collapses both: a newline is a space, and a run of spaces
+   * is one space. `pre`, `pre-wrap` and `break-spaces` keep every space and
+   * every newline. `pre-line` keeps the newlines and still collapses spaces.
+   * The used value is `white-space-collapse` where the engine has it, and
+   * the `white-space` keyword otherwise.
+   */
+  function whiteSpaceMode(element) {
+    const known = whiteSpaceOf.get(element);
+    if (known) return known;
+    const style = getComputedStyle(element);
+    let collapse = style.whiteSpaceCollapse;
+    if (!collapse) {
+      const keyword = style.whiteSpace || "normal";
+      if (keyword === "break-spaces") collapse = "break-spaces";
+      else if (keyword === "pre" || keyword === "pre-wrap") collapse = "preserve";
+      else if (keyword === "pre-line") collapse = "preserve-breaks";
+      else collapse = "collapse";
+    }
+    const mode = {
+      breaks: collapse === "preserve" || collapse === "preserve-breaks" || collapse === "break-spaces",
+      spaces: collapse === "preserve" || collapse === "break-spaces",
+    };
+    whiteSpaceOf.set(element, mode);
+    return mode;
+  }
+
+  /** The element whose `white-space` applies to `slice`, if it has one. */
+  function sliceElement(slice) {
+    const node = slice.node;
+    if (!node) return null;
+    if (node.nodeType === Node.ELEMENT_NODE) return node;
+    return node.parentElement || flatParent(node);
+  }
+
+  /** `white-space` for `slice`. A slice with no element collapses, as HTML does. */
+  function sliceSpaceMode(slice) {
+    const element = sliceElement(slice);
+    return element && isElementNode(element) ? whiteSpaceMode(element) : COLLAPSED_SPACE;
+  }
+
+  /** A newline the source wrote. U+2028 and U+2029 are asked separately. */
+  function isSegmentBreak(char) {
+    return char === "\n" || char === "\r";
+  }
+
+  /**
+   * Breaks and preserved spaces in a slice that holds nothing else.
+   * A collapsible space is neither: the caller turns the run into one space.
+   */
+  function sliceSpaceFacts(slice, mode) {
+    const { data, start, end } = sliceText(slice);
+    let breaks = false;
+    let spaces = 0;
+    for (let offset = start; offset < end; offset += 1) {
+      const char = data[offset];
+      if (ns.util.isSilent(char)) continue;
+      if (ns.util.isLineBreak(char) || (mode.breaks && isSegmentBreak(char))) {
+        breaks = true;
+        continue;
+      }
+      if (mode.spaces && ns.util.isWhitespace(char) && !isSegmentBreak(char)) spaces += 1;
+    }
+    return { breaks, spaces };
+  }
+
+  /**
+   * Flatten the page into one string plus a per-character map back to
+   * (text node, offset), so any character range can become a DOM Range
+   * later without re-walking the tree.
+   *
+   * Spaces collapse the way the element's `white-space` says. A preserved
+   * newline is a sentence break. A preserved run of spaces stays a run.
    */
   function buildText(slices, cache) {
     const chars = [];
@@ -2322,8 +2400,17 @@
       // measure the next break from. The following word still sees a `<br>`
       // that sat in front of the space.
       if (kind !== "text") {
-        if (kind === "break") pendingBreak = true;
-        else if (kind === "space" && previousBlock && block === previousBlock && chars.length) pendingSpace = true;
+        const mode = sliceSpaceMode(slice);
+        const facts = sliceSpaceFacts(slice, mode);
+        if (kind === "break" || facts.breaks) pendingBreak = true;
+        else if (facts.spaces && chars.length) {
+          for (let n = 0; n < facts.spaces; n += 1) {
+            chars.push(" ");
+            charNodes.push(sliceIndex);
+            charOffsets.push(source.start);
+          }
+          pendingSpace = false;
+        } else if (kind === "space" && previousBlock && block === previousBlock && chars.length) pendingSpace = true;
         continue;
       }
 
@@ -2336,14 +2423,24 @@
       previousNode = source.at;
 
       const data = source.data;
+      const mode = sliceSpaceMode(slice);
       for (let offset = source.start; offset < source.end; offset += 1) {
         const char = data[offset];
         if (ns.util.isSilent(char)) continue;
-        if (ns.util.isLineBreak(char)) {
+        // A preserved newline is the line the page painted. Anywhere else a
+        // newline is a space, which is what HTML does with one.
+        if (ns.util.isLineBreak(char) || (mode.breaks && isSegmentBreak(char))) {
           emitBreak();
           continue;
         }
         if (ns.util.isWhitespace(char)) {
+          if (mode.spaces && !isSegmentBreak(char) && chars.length) {
+            chars.push(" ");
+            charNodes.push(sliceIndex);
+            charOffsets.push(offset);
+            pendingSpace = false;
+            continue;
+          }
           pendingSpace = chars.length > 0;
           continue;
         }
@@ -2652,6 +2749,7 @@
     indentOf = new WeakMap();
     blockBreakOf = new WeakMap();
     paintOrderCache = new WeakMap();
+    whiteSpaceOf = new WeakMap();
     const options = { readCodeBlocks };
     const picked = scope === "selection" ? selectionTarget() : null;
     if (scope === "selection" && !picked) return null;

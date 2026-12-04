@@ -521,17 +521,15 @@ export function decScenarios(ctx) {
     },
     {
       name: "pre-spaces-collapsed",
-      bug: "Repeated spaces in preformatted text are spoken as one",
       async run(repeat) {
         const { playing, text } = await play("pre-spaces.html", "GAPSTART");
         const whiteSpace = await evaluate(`getComputedStyle(document.getElementById("poem")).whiteSpace`);
         const source = await evaluate(`document.getElementById("poem").textContent`);
-        const reproduced =
+        const kept =
           playing.status === "playing" &&
           whiteSpace === "pre-wrap" &&
           source.includes("then  two") &&
-          text.includes("then two") &&
-          !text.includes("then  two");
+          text.includes("then  two");
         const path = save(`pre-spaces-collapsed-${repeat}.json`, {
           seed: SEED,
           whiteSpace,
@@ -540,9 +538,9 @@ export function decScenarios(ctx) {
           spoken: text.slice(0, 200),
         });
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `pre-wrap source kept two spaces and the read collapsed them`
+          ok: kept,
+          detail: kept
+            ? `pre-wrap kept both spaces`
             : `status ${playing.status} space ${whiteSpace} spoken ${text.slice(0, 80)}`,
           evidence: path,
         };
