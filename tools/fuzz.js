@@ -30,6 +30,7 @@ import { playPages, playScenarios } from "./fuzz-play.js";
 import { seedPages, seedScenarios } from "./fuzz-seed.js";
 import { todayPages, todayScenarios } from "./fuzz-today.js";
 import { decPages, decScenarios } from "./fuzz-dec.js";
+import { dec4Pages, dec4Scenarios } from "./fuzz-dec4.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Map();
@@ -178,6 +179,7 @@ for (const [name, body] of playPages) pages.set(name, body);
 for (const [name, body] of lifePages) pages.set(name, body);
 for (const [name, body] of seedPages) pages.set(name, body);
 for (const [name, body] of decPages) pages.set(name, body);
+for (const [name, body] of dec4Pages) pages.set(name, body);
 
 function mockRequest(path, { method = "GET", body } = {}) {
   return new Promise((resolve_, reject) => {
@@ -1277,6 +1279,29 @@ async function main() {
       requests,
       save,
       screenshot,
+      evaluate: (expression) => article.evaluate(expression, world),
+    }),
+    ...dec4Scenarios({
+      SEED,
+      applySettings,
+      navigate,
+      control,
+      probe,
+      until,
+      sleep,
+      setTiming,
+      setFault,
+      resetMock,
+      requests,
+      article,
+      save,
+      screenshot,
+      ui,
+      browser,
+      findTarget,
+      Session,
+      attachConsole,
+      extensionId: () => extensionId,
       evaluate: (expression) => article.evaluate(expression, world),
     }),
   ];
