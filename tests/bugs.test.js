@@ -2513,4 +2513,132 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.match(result.text, /then {2}two/);
     }
   });
+
+  test("a sentence in ordinary ink is still read from a plain article", { skip }, async () => {
+    const result = await laidOut(`<article><p>SEENTOKEN the keeper writes the visible ledger line about the elm peg and the wheel.</p></article>`);
+    assert.match(result.text, /SEENTOKEN/);
+  });
+
+  const VISIBLE_INSIDE_HIDDEN_BUG = "A visible line inside a hidden box is never read";
+  test(VISIBLE_INSIDE_HIDDEN_BUG, { skip, todo: VISIBLE_INSIDE_HIDDEN_BUG }, async () => {
+    const html = `<article><div id="box" style="visibility:hidden"><p id="shown" style="visibility:visible">SHOWTOKEN this line is painted on the page inside a hidden box and must be read.</p></div><p>SEENTOKEN the keeper writes the visible ledger line about the elm peg and the wheel.</p></article>`;
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const facts = await pages.at(-1).evaluate(`(() => {
+        const shown = document.getElementById("shown");
+        const box = document.getElementById("box");
+        const rect = shown.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + 12, rect.top + rect.height / 2);
+        return {
+          child: getComputedStyle(shown).visibility,
+          parent: getComputedStyle(box).visibility,
+          width: Math.round(rect.width),
+          hit: hit === shown || shown.contains(hit),
+        };
+      })()`);
+      runs.push({ facts, text: result.text });
+    }
+    for (const run of runs) {
+      assert.equal(run.facts.child, "visible");
+      assert.equal(run.facts.parent, "hidden");
+      assert.equal(run.facts.hit, true);
+      assert.ok(run.facts.width > 40);
+      assert.match(run.text, /SHOWTOKEN/);
+      assert.match(run.text, /SEENTOKEN/);
+    }
+  });
+
+  const WHITE_ON_WHITE_BUG = "White text on a white page is read aloud";
+  test(WHITE_ON_WHITE_BUG, { skip, todo: WHITE_ON_WHITE_BUG }, async () => {
+    const html = `<article><p id="blank" style="color:#ffffff;background:#ffffff">WHITETOKEN this sentence is white on white and is not on the page.</p><p id="ink" style="color:#ffffff;background:#14202b">DARKTOKEN white letters on a dark panel are on the page and must be read.</p><p>SEENTOKEN the keeper writes the visible ledger line about the elm peg and the wheel.</p></article>`;
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const colors = await pages.at(-1).evaluate(`(() => {
+        const blank = getComputedStyle(document.getElementById("blank"));
+        const rect = document.getElementById("blank").getBoundingClientRect();
+        return { color: blank.color, background: blank.backgroundColor, width: Math.round(rect.width), height: Math.round(rect.height) };
+      })()`);
+      runs.push({ colors, text: result.text });
+    }
+    for (const run of runs) {
+      assert.equal(run.colors.color, run.colors.background);
+      assert.ok(run.colors.width > 40 && run.colors.height > 8, JSON.stringify(run.colors));
+      assert.match(run.text, /DARKTOKEN/);
+      assert.match(run.text, /SEENTOKEN/);
+      assert.equal(run.text.includes("WHITETOKEN"), false, run.text);
+    }
+  });
+
+  const GENERATED_LABEL_BUG = "A label drawn before the sentence is never spoken";
+  test(GENERATED_LABEL_BUG, { skip, todo: GENERATED_LABEL_BUG }, async () => {
+    const html = `<style>.note::before { content: "BEFORETOKEN "; font-weight: 700; }</style><article><p id="note" class="note">the sluice was shut before the pond filled and the keeper wrote the hour.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const label = await pages.at(-1).evaluate(`(() => {
+        const note = document.getElementById("note");
+        return { content: getComputedStyle(note, "::before").content, width: Math.round(note.getBoundingClientRect().width) };
+      })()`);
+      runs.push({ label, text: result.text });
+    }
+    for (const run of runs) {
+      assert.match(run.label.content, /BEFORETOKEN/);
+      assert.ok(run.label.width > 40);
+      assert.match(run.text, /BEFORETOKEN/);
+      assert.match(run.text, /sluice/);
+    }
+  });
+
+  const LIST_NUMBER_BUG = "A numbered step is spoken without its number";
+  test(LIST_NUMBER_BUG, { skip, todo: LIST_NUMBER_BUG }, async () => {
+    const html = `<article><ol><li id="one">ITEMTOKEN the sluice was shut before the pond filled.</li><li id="two">NEXTOKEN the brake was checked and the elm peg driven home.</li></ol><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(html);
+      const marker = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("one").parentElement).listStyleType`);
+      runs.push({ marker, text: result.text });
+    }
+    for (const run of runs) {
+      assert.equal(run.marker, "decimal");
+      assert.match(run.text, /ITEMTOKEN/);
+      assert.match(run.text, /(?:^|\s)1[\s.][^\n]*ITEMTOKEN/);
+    }
+  });
+
+  test("finite timestamps still walk from the first word to the last", () => {
+    const text = "One two three four five";
+    const chars = [...text];
+    const timeline = buildChunkTimeline({
+      text,
+      graphChars: chars,
+      graphTimes: chars.map((_, index) => [index * 0.05, (index + 1) * 0.05]),
+      duration: chars.length * 0.05,
+    });
+    assert.equal(timeline.words.length, 5);
+    assert.ok(timeline.words[4].t0 > timeline.words[0].t0);
+  });
+
+  const NAN_TIMESTAMPS_BUG = "Timestamps that are NaN stick the highlight on the last word of the chunk";
+  test(NAN_TIMESTAMPS_BUG, { todo: NAN_TIMESTAMPS_BUG }, () => {
+    const text = "One two three four five";
+    const chars = [...text];
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      runs.push(buildChunkTimeline({
+        text,
+        graphChars: chars,
+        graphTimes: chars.map(() => [Number.NaN, Number.NaN]),
+        duration: 5,
+      }));
+    }
+    for (const timeline of runs) {
+      assert.equal(timeline.words.length, 5);
+      assert.ok(
+        timeline.words[4].t0 > timeline.words[0].t0 + 0.5,
+        timeline.words.map((word) => word.t0).join(","),
+      );
+    }
+  });
 });
