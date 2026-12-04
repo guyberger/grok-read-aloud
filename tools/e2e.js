@@ -1653,12 +1653,22 @@ async function main() {
   await control("stop");
   await ui.evaluate(`chrome.storage.local.set({ readCodeBlocks: true }).then(() => true)`);
   await sleep(600);
+  const beforeSnippets = (await synthesised()).length;
   await control("start", { scope: "page", from: "start" });
   const withSnippets = await awaitStatus("playing", { timeoutMs: 20000 });
+  // Preserved newlines in a snippet are sentence breaks, so the same code can
+  // pack into the chunks the prose already occupied. The part count is not
+  // the signal. A request that contains the snippet is.
+  let snippetRequest = false;
+  for (let i = 0; i < 40 && !snippetRequest; i += 1) {
+    const asked = await synthesised();
+    snippetRequest = asked.slice(beforeSnippets).some((entry) => String(entry.text || "").includes("scheduleCron"));
+    if (!snippetRequest) await sleep(300);
+  }
   check(
     "the setting puts the snippets back into the read",
-    withSnippets.chunkCount > codeChunkCount,
-    `${codeChunkCount} → ${withSnippets.chunkCount} parts`,
+    withSnippets.status === "playing" && snippetRequest,
+    snippetRequest ? "scheduleCron was requested" : `${codeChunkCount} parts, snippet not requested`,
   );
   await control("stop");
   await ui.evaluate(`chrome.storage.local.set({ readCodeBlocks: false }).then(() => true)`);
