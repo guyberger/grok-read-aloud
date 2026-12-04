@@ -1451,6 +1451,184 @@
 
   const WORD_CHAR = /\p{L}|\p{N}/u;
 
+  // Markers that are an ordinal the page painted in front of a step.
+  // Bullets, disclosure triangles and `none` are not words.
+  const ORDINAL_MARKERS = new Set([
+    "decimal",
+    "decimal-leading-zero",
+    "lower-roman",
+    "upper-roman",
+    "lower-alpha",
+    "upper-alpha",
+    "lower-latin",
+    "upper-latin",
+  ]);
+
+  /** Quoted strings in a computed `content` value, unescaped. Other tokens are dropped. */
+  function cssStringValue(content) {
+    if (!content || content === "none" || content === "normal") return "";
+    let out = "";
+    for (let i = 0; i < content.length; i += 1) {
+      const quote = content[i];
+      if (quote !== '"' && quote !== "'") continue;
+      i += 1;
+      let body = "";
+      while (i < content.length && content[i] !== quote) {
+        if (content[i] === "\\" && i + 1 < content.length) {
+          const hex = /^[0-9a-fA-F]{1,6}/.exec(content.slice(i + 1));
+          if (hex) {
+            const code = Number.parseInt(hex[0], 16);
+            if (code) body += String.fromCodePoint(code);
+            i += hex[0].length;
+            if (content[i + 1] === " ") i += 1;
+          } else {
+            i += 1;
+            body += content[i];
+          }
+        } else {
+          body += content[i];
+        }
+        i += 1;
+      }
+      out += body;
+    }
+    return out;
+  }
+
+  /**
+   * Whether generated text is a word rather than a citation mark or an icon.
+   * `[1]`, a dagger, a bullet and a star are painted and not spoken. A label
+   * made of letters or digits is.
+   */
+  function speaksGenerated(text) {
+    const compact = text.replace(/\s+/gu, "");
+    if (!compact || isCitationMark(compact)) return false;
+    return WORD_CHAR.test(compact);
+  }
+
+  /**
+   * The text of `pseudo` (`::before` or `::after`) when it is a label on
+   * screen, or "" when it is absent, hidden, or only a mark.
+   */
+  function readPseudo(element, pseudo) {
+    const style = getComputedStyle(element, pseudo);
+    const raw = style?.content;
+    if (!raw || raw === "none" || raw === "normal") return { text: "", citation: false };
+    const value = cssStringValue(raw);
+    const compact = value.replace(/\s+/gu, "");
+    const citation = Boolean(compact) && isCitationMark(compact);
+    if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") {
+      return { text: "", citation };
+    }
+    const size = cssPx(style.fontSize);
+    if (size !== null && size <= 0) return { text: "", citation };
+    const fill = style.webkitTextFillColor;
+    const paint = fill && fill.toLowerCase() !== "currentcolor" ? fill : style.color;
+    const clip = style.webkitBackgroundClip || style.backgroundClip;
+    const gradientText = clip === "text" && style.backgroundImage && style.backgroundImage !== "none";
+    const shadow = Boolean(style.textShadow && style.textShadow !== "none");
+    const stroke = Number.parseFloat(style.webkitTextStrokeWidth || "0") > 0;
+    if ((colorAlpha(paint) ?? 1) <= 0 && !(gradientText || shadow || stroke)) return { text: "", citation };
+    if (!speaksGenerated(value)) return { text: "", citation };
+    return { text: value, citation };
+  }
+
+  function romanNumeral(value) {
+    if (!Number.isFinite(value) || value <= 0 || value >= 4000) return "";
+    const pairs = [
+      [1000, "m"],
+      [900, "cm"],
+      [500, "d"],
+      [400, "cd"],
+      [100, "c"],
+      [90, "xc"],
+      [50, "l"],
+      [40, "xl"],
+      [10, "x"],
+      [9, "ix"],
+      [5, "v"],
+      [4, "iv"],
+      [1, "i"],
+    ];
+    let rest = value;
+    let out = "";
+    for (const [amount, glyph] of pairs) {
+      while (rest >= amount) {
+        out += glyph;
+        rest -= amount;
+      }
+    }
+    return out;
+  }
+
+  function alphaNumeral(value) {
+    if (!Number.isFinite(value) || value <= 0) return "";
+    let rest = value;
+    let out = "";
+    while (rest > 0) {
+      rest -= 1;
+      out = String.fromCharCode(97 + (rest % 26)) + out;
+      rest = Math.floor(rest / 26);
+    }
+    return out;
+  }
+
+  /** The ordinal a list item is showing, honoring `start`, `reversed` and `value`. */
+  function ordinalValue(item) {
+    const parent = item.parentElement;
+    if (!parent) return null;
+    const siblings = [];
+    for (const child of parent.children) {
+      if (child.tagName === "LI") siblings.push(child);
+    }
+    const reversed = parent.tagName === "OL" && parent.hasAttribute("reversed");
+    let next = 1;
+    if (parent.tagName === "OL" && parent.hasAttribute("start")) {
+      const parsed = Number.parseInt(parent.getAttribute("start"), 10);
+      if (Number.isFinite(parsed)) next = parsed;
+    } else if (reversed) {
+      next = siblings.length;
+    }
+    for (const sibling of siblings) {
+      let value = next;
+      if (sibling.hasAttribute("value")) {
+        const parsed = Number.parseInt(sibling.getAttribute("value"), 10);
+        if (Number.isFinite(parsed)) value = parsed;
+      }
+      if (sibling === item) return value;
+      next = value + (reversed ? -1 : 1);
+    }
+    return null;
+  }
+
+  /**
+   * The ordinal marker painted for `element`, including its trailing space,
+   * or "" for a bullet, `list-style: none`, or an item that is not a list item.
+   */
+  function markerLabel(element) {
+    if (!isElementNode(element) || tagOf(element) !== "LI") return "";
+    const style = getComputedStyle(element);
+    if (style.display !== "list-item") return "";
+    const type = style.listStyleType;
+    if (!ORDINAL_MARKERS.has(type)) return "";
+    const ordinal = ordinalValue(element);
+    if (ordinal === null) return "";
+    const negative = ordinal < 0;
+    const magnitude = Math.abs(ordinal);
+    let body = "";
+    if (type === "decimal") body = String(magnitude);
+    else if (type === "decimal-leading-zero") body = String(magnitude).padStart(2, "0");
+    else if (type === "lower-roman" || type === "upper-roman") {
+      body = romanNumeral(magnitude);
+      if (type === "upper-roman") body = body.toUpperCase();
+    } else {
+      body = alphaNumeral(magnitude);
+      if (type === "upper-alpha" || type === "upper-latin") body = body.toUpperCase();
+    }
+    if (!body) return "";
+    return `${negative ? "-" : ""}${body}. `;
+  }
+
   /**
    * Whether the element is painted, ancestors included. Memoised per walk.
    *
@@ -2212,12 +2390,22 @@
     };
 
     const slices = [];
+    // Labels painted by ::before, and list markers, waiting for the next
+    // real word. They have no text node, so the highlight attaches to that
+    // word rather than to a box the click map cannot resolve.
+    const pendingBefore = [];
     const pushText = (node) => {
       const clipped = clipToSelection(node, range);
       if (!clipped) return;
       const parent = node.parentElement ?? flatParent(node);
       const widget = formulas.owningWidget(parent);
       const source = widget ? formulas.sourceFor(widget) : null;
+      const gap = (skipCitations && inCitation(parent, root, citations)) || heldBack(parent);
+      // A citation or an inert run is not a word the label can attach to.
+      // The next spoken word is.
+      const textual = !gap && sliceKind({ node, start: clipped[0], end: clipped[1] }) === "text";
+      const prelude = textual ? pendingBefore.join("") : "";
+      if (textual) pendingBefore.length = 0;
       slices.push({
         node,
         start: clipped[0],
@@ -2225,11 +2413,36 @@
         // Kept as a slice so the words on either side stay apart, and so a
         // mark sitting against a comma does not grow a space of its own.
         // Nothing in it is spoken.
-        gap: (skipCitations && inCitation(parent, root, citations)) || heldBack(parent),
+        gap,
         // A formula whose letters are not on the page — an SVG of paths —
         // is highlighted as the drawing, which is.
         box: source?.kind === "math" ? source.box : null,
+        prelude,
       });
+    };
+
+    const noteBefore = (element) => {
+      if (!visible(element, cache) || skippedAncestor(element)) return;
+      const before = readPseudo(element, "::before");
+      if (before.citation) slices.push({ node: null, gap: true, start: 0, end: 0 });
+      const label = `${markerLabel(element)}${before.text}`;
+      if (label) pendingBefore.push(label);
+    };
+
+    const noteAfter = (element) => {
+      if (!visible(element, cache) || skippedAncestor(element)) return;
+      const after = readPseudo(element, "::after");
+      if (after.citation) slices.push({ node: null, gap: true, start: 0, end: 0 });
+      if (!after.text) return;
+      for (let i = slices.length - 1; i >= 0; i -= 1) {
+        const slice = slices[i];
+        if (slice.gap || slice.literal != null || !slice.node) continue;
+        if (slice.node !== element && !flatContains(element, slice.node)) break;
+        if (sliceKind(slice) !== "text") continue;
+        slice.postlude = `${slice.postlude || ""}${after.text}`;
+        return;
+      }
+      pendingBefore.push(after.text);
     };
 
     // The root itself is not a descendant. An image asked for by name — a
@@ -2239,16 +2452,31 @@
       if (alt) slices.push(alt);
     }
 
-    walkComposed(root, (node) => {
+    // Parents before children, then the element again on the way out, so a
+    // ::before lands in front of the element's words and a ::after behind them.
+    const stack = [];
+    const seed = composedKids(root);
+    for (let i = seed.length - 1; i >= 0; i -= 1) stack.push({ node: seed[i], phase: "enter" });
+    while (stack.length) {
+      const frame = stack.pop();
+      const node = frame.node;
+      if (frame.phase === "leave") {
+        if (isElementNode(node)) noteAfter(node);
+        continue;
+      }
       if (node.nodeType === Node.TEXT_NODE) {
         if (acceptText(node)) pushText(node);
-        return;
+        continue;
       }
       if (isElementNode(node) && tagOf(node) === "IMG") {
         const alt = altSliceFor(node);
         if (alt) slices.push(alt);
       }
-    });
+      if (isElementNode(node)) noteBefore(node);
+      stack.push({ node, phase: "leave" });
+      const nested = composedKids(node);
+      for (let i = nested.length - 1; i >= 0; i -= 1) stack.push({ node: nested[i], phase: "enter" });
+    }
     return slices;
   }
 
@@ -2482,7 +2710,6 @@
 
     for (let sliceIndex = 0; sliceIndex < slices.length; sliceIndex += 1) {
       const slice = slices[sliceIndex];
-      const source = sliceText(slice);
       if (slice.gap) {
         // A citation mark, or text the page has marked inert, is not spoken.
         // Between two words it still has to leave them apart — `pond[1]lasts`
@@ -2494,6 +2721,7 @@
         if (previous && next && WORD_CHAR.test(previous) && WORD_CHAR.test(next)) pendingSpace = true;
         continue;
       }
+      const source = sliceText(slice);
       const block = blockAncestor(source.at);
       const kind = sliceKind(slice);
       // A blank slice is not a block of its own, and it is not a position to
@@ -2522,8 +2750,35 @@
       previousBlock = block;
       previousNode = source.at;
 
+      // Generated text has no node. Every one of its characters points at
+      // the adjacent real character, which is what a highlight can select.
+      const emitAttached = (text, offset) => {
+        for (let i = 0; i < text.length; i += 1) {
+          const char = text[i];
+          if (ns.util.isSilent(char)) continue;
+          if (ns.util.isLineBreak(char) || char === "\n" || char === "\r") {
+            emitBreak();
+            continue;
+          }
+          if (ns.util.isWhitespace(char)) {
+            pendingSpace = chars.length > 0;
+            continue;
+          }
+          if (pendingSpace) {
+            chars.push(" ");
+            charNodes.push(sliceIndex);
+            charOffsets.push(offset);
+            pendingSpace = false;
+          }
+          chars.push(char);
+          charNodes.push(sliceIndex);
+          charOffsets.push(offset);
+        }
+      };
+
       const data = source.data;
       const mode = sliceSpaceMode(slice);
+      if (slice.prelude) emitAttached(slice.prelude, source.start);
       for (let offset = source.start; offset < source.end; offset += 1) {
         const char = data[offset];
         if (ns.util.isSilent(char)) continue;
@@ -2554,6 +2809,7 @@
         charNodes.push(sliceIndex);
         charOffsets.push(offset);
       }
+      if (slice.postlude) emitAttached(slice.postlude, Math.max(source.start, source.end - 1));
     }
 
     while (chars.length && ns.util.isWhitespace(chars[chars.length - 1])) {

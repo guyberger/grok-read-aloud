@@ -2598,7 +2598,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const GENERATED_LABEL_BUG = "A label drawn before the sentence is never spoken";
-  test(GENERATED_LABEL_BUG, { skip, todo: GENERATED_LABEL_BUG }, async () => {
+  test(GENERATED_LABEL_BUG, { skip }, async () => {
     const html = `<style>.note::before { content: "BEFORETOKEN "; font-weight: 700; }</style><article><p id="note" class="note">the sluice was shut before the pond filled and the keeper wrote the hour.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
     const runs = [];
     for (let run = 0; run < 2; run += 1) {
@@ -2613,12 +2613,60 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.match(run.label.content, /BEFORETOKEN/);
       assert.ok(run.label.width > 40);
       assert.match(run.text, /BEFORETOKEN/);
+      assert.match(run.text, /BEFORETOKEN the sluice/);
       assert.match(run.text, /sluice/);
     }
   });
 
+  test("a generated label highlights on the adjacent word", { skip }, async () => {
+    const html = `<style>.note::before { content: "BEFORETOKEN "; font-weight: 700; }</style><article><p id="note" class="note">the sluice was shut before the pond filled and the keeper wrote the hour.</p></article>`;
+    await laidOut(html);
+    const mapped = await pages.at(-1).evaluate(`
+      (() => {
+        const { extract } = globalThis.__readAloud;
+        const doc = extract.extract("page");
+        const at = doc.text.indexOf("BEFORETOKEN");
+        const range = at < 0 ? null : extract.rangeFor(doc, at, at + "BEFORETOKEN".length);
+        return {
+          at,
+          nodeType: range ? range.startContainer.nodeType : 0,
+          text: range ? range.toString() : "",
+        };
+      })()
+    `);
+    assert.ok(mapped.at >= 0, "BEFORETOKEN was not spoken");
+    assert.equal(mapped.nodeType, 3);
+    assert.equal(mapped.text, "t");
+  });
+
+  test("generated citation marks and decorative glyphs stay unspoken", { skip }, async () => {
+    const html = `<style>
+      .cite::before { content: "[1]"; }
+      .star::before { content: "★ "; }
+      .tail::after { content: " AFTERTOKEN"; }
+    </style><article>
+      <p>The pond<span class="cite"></span>lasts through the season and the keeper writes the hour in the ledger.</p>
+      <p class="star">STARITEM the wheel turns and the elm peg holds through the winter.</p>
+      <p class="tail">TAILITEM the brake was checked before the tide turned.</p>
+      <ul><li>BULLETITEM the gate held and the wheel kept turning.</li></ul>
+      <ol style="list-style:none"><li>NONUMBER the sluice was shut and the elm peg driven home.</li></ol>
+      <p>SEENTOKEN the keeper writes the visible ledger line.</p>
+    </article>`;
+    const result = await laidOut(html);
+    assert.match(result.text, /pond lasts/);
+    assert.equal(result.text.includes("[1]"), false, result.text);
+    assert.equal(result.text.includes("★"), false, result.text);
+    assert.match(result.text, /STARITEM/);
+    assert.match(result.text, /TAILITEM/);
+    assert.match(result.text, /AFTERTOKEN/);
+    assert.match(result.text, /BULLETITEM/);
+    assert.equal(/\b1[.\s][^\n]*BULLETITEM/.test(result.text), false, result.text);
+    assert.match(result.text, /NONUMBER/);
+    assert.equal(/\b1[.\s][^\n]*NONUMBER/.test(result.text), false, result.text);
+  });
+
   const LIST_NUMBER_BUG = "A numbered step is spoken without its number";
-  test(LIST_NUMBER_BUG, { skip, todo: LIST_NUMBER_BUG }, async () => {
+  test(LIST_NUMBER_BUG, { skip }, async () => {
     const html = `<article><ol><li id="one">ITEMTOKEN the sluice was shut before the pond filled.</li><li id="two">NEXTOKEN the brake was checked and the elm peg driven home.</li></ol><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
     const runs = [];
     for (let run = 0; run < 2; run += 1) {
@@ -2630,6 +2678,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.equal(run.marker, "decimal");
       assert.match(run.text, /ITEMTOKEN/);
       assert.match(run.text, /(?:^|\s)1[\s.][^\n]*ITEMTOKEN/);
+      assert.match(run.text, /(?:^|\s)2[\s.][^\n]*NEXTOKEN/);
     }
   });
 
