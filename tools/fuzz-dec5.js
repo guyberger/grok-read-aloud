@@ -559,7 +559,9 @@ export function dec5Scenarios(ctx) {
         const second = await openPopup();
         let again = await popupView(second.popup);
         const againDeadline = Date.now() + 3000;
-        while (Date.now() < againDeadline && again.state === "pending") {
+        // The markup has no data-state until the script paints, so the first
+        // sample is an empty string rather than "pending". Wait for either.
+        while (Date.now() < againDeadline && (!again.state || again.state === "pending")) {
           await sleep(60);
           again = await popupView(second.popup);
         }
