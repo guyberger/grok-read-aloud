@@ -162,6 +162,10 @@
         state.chunkCount > 0
           ? util.clamp((state.chunkIndex + chunkProgress) / state.chunkCount, 0, 1)
           : 0,
+      // How long the part in the engine is, so an open popup can move its bar
+      // with the voice. The reader does not announce on a timer. Zero while
+      // the next part is still being fetched: nothing of it has started.
+      spanSeconds: state.status === "playing" && timeline?.duration ? timeline.duration : 0,
       remainingSeconds: remainingSeconds(),
       // Whether the view is still the read's, or the listener has scrolled
       // away and is being left where they put it.
@@ -176,7 +180,11 @@
   }
 
   function progressWithinChunk() {
-    if (!player || !timeline?.duration) return 0;
+    // Loading is the start of the part being fetched. The clock still sits at
+    // the end of the clip that just finished, and counting that clock as
+    // progress inside the new part paints the bar at the end of a part that
+    // has not started.
+    if (state.status === "loading" || !player || !timeline?.duration) return 0;
     return util.clamp(player.getTime() / timeline.duration, 0, 1);
   }
 

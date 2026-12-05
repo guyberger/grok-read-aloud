@@ -1852,7 +1852,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     );
   });
 
-  test(PROGRESS_JUMP_BUG, { skip, todo: PROGRESS_JUMP_BUG }, async () => {
+  test(PROGRESS_JUMP_BUG, { skip }, async () => {
     const sentence = "The keeper walks the dam and checks every brake before the pond fills again. ";
     const html = `<article id="story"><h1>Ledger</h1><p>${sentence.repeat(40)}</p></article>`;
     const runs = [];
@@ -2970,6 +2970,68 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.equal(run.listening, true, JSON.stringify(run));
       assert.equal(run.state, "playing");
       assert.match(run.rate, /^2/, run.rate);
+    }
+  });
+
+  const POPUP_PROGRESS_BUG = "The popup progress bar stays frozen until the next pause, jump, or chunk";
+  test(POPUP_PROGRESS_BUG, { skip }, async () => {
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openPopup();
+      runs.push(
+        await page.evaluate(`
+          (async () => {
+            const deadline = Date.now() + 3000;
+            while (!globalThis.__popupListener && Date.now() < deadline) {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            globalThis.__popupListener?.({
+              type: "tabStateChanged",
+              tabId: 2,
+              state: {
+                status: "playing",
+                title: "Many sentences",
+                progress: 0.04,
+                chunkIndex: 0,
+                chunkCount: 1,
+                spanSeconds: 8,
+                rate: 1,
+                revision: 4,
+              },
+            });
+            const before = document.getElementById("progress-bar")?.style.width || "";
+            await new Promise((resolve) => setTimeout(resolve, 700));
+            const during = document.getElementById("progress-bar")?.style.width || "";
+            globalThis.__popupListener?.({
+              type: "tabStateChanged",
+              tabId: 2,
+              state: {
+                status: "loading",
+                title: "Many sentences",
+                progress: 0.5,
+                chunkIndex: 1,
+                chunkCount: 2,
+                spanSeconds: 0,
+                rate: 1,
+                revision: 5,
+              },
+            });
+            const loading = document.getElementById("progress-bar")?.style.width || "";
+            await new Promise((resolve) => setTimeout(resolve, 400));
+            const still = document.getElementById("progress-bar")?.style.width || "";
+            return { before, during, loading, still };
+          })()
+        `),
+      );
+    }
+    for (const run of runs) {
+      const before = Number(String(run.before).replace("%", ""));
+      const during = Number(String(run.during).replace("%", ""));
+      const loading = Number(String(run.loading).replace("%", ""));
+      const still = Number(String(run.still).replace("%", ""));
+      assert.ok(during > before + 3, JSON.stringify(run));
+      assert.equal(loading, 50, JSON.stringify(run));
+      assert.equal(still, loading, JSON.stringify(run));
     }
   });
 });
