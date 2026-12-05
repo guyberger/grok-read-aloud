@@ -163,7 +163,6 @@ export function lifeScenarios(ctx) {
     },
     {
       name: "stale-speed",
-      bug: "A settings read still in flight puts the speed back after it was changed",
       async run(repeat) {
         await applySettings({ rate: 1, chunkChars: 2000 });
         await navigate(`article.html?stale=${SEED}-${repeat}`);
@@ -216,11 +215,16 @@ export function lifeScenarios(ctx) {
           after: { rate: after.rate, stretched: after.playback?.stretchedRate ?? null, status: after.status },
           stored,
         });
-        const bug = mid.rate === 2 && after.rate === 1 && stored === 2;
+        const held =
+          mid.rate === 2 &&
+          after.rate === 2 &&
+          stored === 2 &&
+          after.playback?.stretchedRate === 2 &&
+          after.playback?.pitchPreserving !== false;
         return {
-          ok: bug,
-          detail: bug
-            ? `speed was 2×, storage stayed 2, then the in-flight settings read put playback back to ${after.rate}×`
+          ok: held,
+          detail: held
+            ? `speed stayed 2× after the in-flight settings read, storage ${stored}, pitch held`
             : `armed ${!armed} mid ${mid.rate} after ${after.rate} stored ${stored} stretched ${after.playback?.stretchedRate}`,
           evidence: path,
         };
