@@ -190,7 +190,6 @@ export function baseScenarios(ctx) {
   return [
     {
       name: "progress-jumps-at-join",
-      bug: "The progress bar jumps to the end of the next part when a chunk ends",
       async run() {
         await applySettings({ chunkChars: 240, rate: 1, autoScroll: false, voiceId: "eve" });
         await navigate(`far-jump.html?progress=1`);
@@ -234,22 +233,26 @@ export function baseScenarios(ctx) {
             clearInterval(globalThis.__progressTimer);
             return globalThis.__progressSamples || [];
           })()`);
-          const jumped = samples.find((sample) => {
-            if (sample.status !== "loading" || !(sample.chunkIndex > 0) || !(sample.chunkCount > 1)) return false;
+          const loading = samples.filter(
+            (sample) => sample.status === "loading" && sample.chunkIndex > 0 && sample.chunkCount > 1,
+          );
+          const jumped = loading.find((sample) => {
             const start = sample.chunkIndex / sample.chunkCount;
             const end = (sample.chunkIndex + 1) / sample.chunkCount;
             return sample.progress > (start + end) / 2;
           });
-          const panel = panels.find(
-            (view) => view && jumped && Number.isFinite(view.percent) && view.percent > jumped.progress * 100 - 8,
-          );
-          const path = save("bug-progress-jump.json", { armed, jumped, panel, panels, samples });
-          if (jumped) await capture(popup.popup, "bug-progress-jump-popup.png").catch(() => {});
+          const held = loading.find((sample) => {
+            const start = sample.chunkIndex / sample.chunkCount;
+            const width = 1 / sample.chunkCount;
+            return sample.progress < start + width * 0.35;
+          });
+          const path = save("bug-progress-jump.json", { armed, jumped, held, panels, samples });
           return {
-            ok: Boolean(jumped),
-            detail: jumped
-              ? `part ${jumped.chunkIndex + 1} of ${jumped.chunkCount} showed ${Math.round(jumped.progress * 100)}% while loading${panel ? `, popup bar ${panel.percent}%` : ""}`
-              : `no overshoot in ${samples.map((sample) => `${sample.status}:${sample.chunkIndex}:${Number(sample.progress).toFixed(2)}`).slice(-12).join(" ")}`,
+            ok: Boolean(held) && !jumped,
+            detail:
+              held && !jumped
+                ? `part ${held.chunkIndex + 1} of ${held.chunkCount} stayed at ${Math.round(held.progress * 100)}% while loading`
+                : `loading ${loading.length} held ${Boolean(held)} jumped ${Boolean(jumped)} ${samples.map((sample) => `${sample.status}:${sample.chunkIndex}:${Number(sample.progress).toFixed(2)}`).slice(-8).join(" ")}`,
             evidence: path,
           };
         } finally {

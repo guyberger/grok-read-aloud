@@ -550,7 +550,6 @@ export function playScenarios(ctx) {
     },
     {
       name: "popup-progress-frozen",
-      bug: "The popup progress bar stays frozen until the next pause, jump, or chunk",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: false });
         await navigate(`short-read.html?seed=${SEED}&bar=${repeat}`);
@@ -576,14 +575,13 @@ export function playScenarios(ctx) {
           await sleep(350);
           const paused = await popupView(panel.popup);
           const readerDelta = (readerDuring.time || 0) - (readerBefore.time || 0);
-          const frozen = before.state === "playing"
+          const advanced = before.state === "playing"
             && during.state === "playing"
-            && during.percent === before.percent
+            && during.percent > before.percent
             && readerDelta > 1.2
             && readerBefore.word
             && readerDuring.word
             && readerBefore.word !== readerDuring.word;
-          const snapped = paused.state === "paused" && paused.percent !== before.percent;
           const path = save(`bug-popup-progress-${repeat}.json`, {
             seed: SEED,
             before,
@@ -591,8 +589,7 @@ export function playScenarios(ctx) {
             paused,
             readerBefore: { time: readerBefore.time, word: readerBefore.word, status: readerBefore.status },
             readerDuring: { time: readerDuring.time, word: readerDuring.word, status: readerDuring.status },
-            frozen,
-            snapped,
+            advanced,
           });
           save("bug-popup-progress.json", {
             seed: SEED,
@@ -600,14 +597,12 @@ export function playScenarios(ctx) {
             during,
             paused,
             readerDelta,
-            frozen,
-            snapped,
+            advanced,
           });
-          const reproduced = frozen && snapped;
           return {
-            ok: reproduced,
-            detail: reproduced
-              ? `bar held at ${before.bar} from "${readerBefore.word}" ${readerBefore.time.toFixed(2)}s to "${readerDuring.word}" ${readerDuring.time.toFixed(2)}s, then jumped to ${paused.bar} on pause`
+            ok: advanced,
+            detail: advanced
+              ? `bar moved from ${before.bar} to ${during.bar} with the voice ("${readerBefore.word}" → "${readerDuring.word}")`
               : `before ${before.bar}/${before.state} during ${during.bar}/${during.state} pause ${paused.bar}/${paused.state} words ${readerBefore.word}→${readerDuring.word} Δt ${readerDelta.toFixed(2)}`,
             evidence: path || shot,
           };

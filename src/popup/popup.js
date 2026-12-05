@@ -173,6 +173,52 @@ function renderTimeLeft() {
  * from the number the reader gave it, and the next announcement puts it right.
  */
 let ticking = 0;
+let progressClock = 0;
+let progressAnchor = null;
+
+function stopProgressClock() {
+  if (progressClock) cancelAnimationFrame(progressClock);
+  progressClock = 0;
+}
+
+/**
+ * Where the bar was when the reader last spoke, and how fast it moves.
+ *
+ * Announcements arrive at a pause, a jump, or a part boundary, not while the
+ * voice is simply going, so the bar has to walk the rest of the way itself.
+ * It stops at the end of the part in hand: the next announcement is what
+ * steps into the part after it.
+ */
+function anchorProgress(state) {
+  const chunkCount = state.chunkCount || 0;
+  const perSecond =
+    state.status === "playing" && state.spanSeconds > 0 && chunkCount > 0
+      ? (Number(state.rate) || 1) / (state.spanSeconds * chunkCount)
+      : 0;
+  const ceiling = chunkCount > 0 ? Math.min(1, ((state.chunkIndex ?? 0) + 1) / chunkCount) : 1;
+  progressAnchor = {
+    progress: state.progress ?? 0,
+    at: performance.now(),
+    perSecond,
+    ceiling,
+  };
+}
+
+function paintProgress() {
+  progressClock = 0;
+  if (!progressAnchor) return;
+  const elapsed = (performance.now() - progressAnchor.at) / 1000;
+  const progress = Math.min(
+    progressAnchor.ceiling,
+    Math.max(0, progressAnchor.progress + progressAnchor.perSecond * elapsed),
+  );
+  const width = `${Math.round(progress * 100)}%`;
+  if (el.progressBar.style.width !== width) el.progressBar.style.width = width;
+  el.progressBar.parentElement?.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
+  if (progressAnchor.perSecond > 0 && progress + 1e-4 < progressAnchor.ceiling) {
+    progressClock = requestAnimationFrame(paintProgress);
+  }
+}
 
 function countDown() {
   clearInterval(ticking);
@@ -213,7 +259,9 @@ function render(state, { rateFromReader = false } = {}) {
   // because error is not a read to step through. Stop still ends it.
   el.stop.disabled = !active && current.status !== "error";
   el.pageTitle.textContent = current.title ?? "";
-  el.progressBar.style.width = `${Math.round((current.progress ?? 0) * 100)}%`;
+  anchorProgress(current);
+  stopProgressClock();
+  paintProgress();
   // The reader is the one that knows the speed in force. A settings read can
   // still be in flight with the speed from before a change, so a number that
   // arrived with the reader wins, and that read is ignored when it lands.
