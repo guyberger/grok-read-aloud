@@ -800,6 +800,40 @@ async function handle(request, response) {
         });
         return;
       }
+      if (mode === "reversed-timestamps") {
+        // One span per character, inside the audio, but the clock runs
+        // backwards: the last character is given the first moment.
+        console.log("tts: injected timestamps that run backwards");
+        const duration = Number((text.length * SECONDS_PER_CHAR).toFixed(3));
+        const stamps = timestampsFor(text);
+        send(response, 200, {
+          audio: renderWav(text, duration).toString("base64"),
+          content_type: "audio/wav",
+          duration,
+          audio_timestamps: {
+            graph_chars: stamps.graph_chars,
+            graph_times: stamps.graph_times.map(([start, end]) => [
+              Number((duration - end).toFixed(4)),
+              Number((duration - start).toFixed(4)),
+            ]),
+          },
+        });
+        return;
+      }
+      if (mode === "short-audio") {
+        // The file ends long before the timestamps and the declared duration.
+        // A truncated body from a proxy looks like this.
+        console.log("tts: injected audio shorter than its timestamps");
+        const duration = Number((text.length * SECONDS_PER_CHAR).toFixed(3));
+        const stamps = timestampsFor(text);
+        send(response, 200, {
+          audio: renderWav(text, Math.min(0.35, duration)).toString("base64"),
+          content_type: "audio/wav",
+          duration,
+          audio_timestamps: stamps,
+        });
+        return;
+      }
     }
     const duration = Number((text.length * SECONDS_PER_CHAR).toFixed(3));
     const format = body.output_format ?? {};

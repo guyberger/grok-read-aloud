@@ -31,6 +31,7 @@ import { seedPages, seedScenarios } from "./fuzz-seed.js";
 import { todayPages, todayScenarios } from "./fuzz-today.js";
 import { decPages, decScenarios } from "./fuzz-dec.js";
 import { dec4Pages, dec4Scenarios } from "./fuzz-dec4.js";
+import { dec5Pages, dec5Scenarios } from "./fuzz-dec5.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Map();
@@ -180,6 +181,7 @@ for (const [name, body] of lifePages) pages.set(name, body);
 for (const [name, body] of seedPages) pages.set(name, body);
 for (const [name, body] of decPages) pages.set(name, body);
 for (const [name, body] of dec4Pages) pages.set(name, body);
+for (const [name, body] of dec5Pages) pages.set(name, body);
 
 function mockRequest(path, { method = "GET", body } = {}) {
   return new Promise((resolve_, reject) => {
@@ -1303,6 +1305,43 @@ async function main() {
       attachConsole,
       extensionId: () => extensionId,
       evaluate: (expression) => article.evaluate(expression, world),
+    }),
+    ...dec5Scenarios({
+      SEED,
+      PAGE_PORT,
+      applySettings,
+      navigate,
+      control,
+      probe,
+      until,
+      sleep,
+      setTiming,
+      setFault,
+      resetMock,
+      requests,
+      article,
+      save,
+      screenshot,
+      ui,
+      activate,
+      browser,
+      findTarget,
+      Session,
+      attachConsole,
+      extensionId: () => extensionId,
+      mulberry32,
+      evaluate: (expression) => article.evaluate(expression, world),
+      refreshWorld: async () => {
+        await waitFor("reload", () => article.evaluate(`document.readyState === "complete"`));
+        await activate();
+        const state = await command({ type: "getTabState" });
+        if (!state?.ok) throw new Error(`reload did not reinject: ${JSON.stringify(state)}`);
+        article.contexts.length = 0;
+        await article.send("Runtime.disable").catch(() => {});
+        await article.send("Runtime.enable");
+        world = await isolatedWorld();
+        await article.evaluate(AUDIO_PATCH, world);
+      },
     }),
   ];
 
