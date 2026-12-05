@@ -183,7 +183,6 @@ export function dec5Scenarios(ctx) {
   return [
     {
       name: "popup-cross-talk",
-      bug: "The popup follows another tab and offers Resume while this one is playing",
       async run() {
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: false, clickToJump: true });
         await navigate(`article.html?cross=${SEED}`);
@@ -267,12 +266,14 @@ export function dec5Scenarios(ctx) {
               samples,
             });
             await screenshot("popup-cross-talk.png").catch(() => {});
-            const reproduced = otherNow?.state?.status === "playing" && mismatch.length >= 2;
+            const playingHere = otherNow?.state?.status === "playing";
+            const followedOther = playingHere && mismatch.length >= 2;
+            const last = samples.at(-1)?.panel;
             return {
-              ok: reproduced,
-              detail: reproduced
-                ? `popup showed "${mismatch.at(-1)?.panel.state}" for "${mismatch.at(-1)?.panel.title}" while this tab played; Resume then left it ${afterClick?.state?.status ?? "unchecked"}`
-                : `second ${otherNow?.state?.status} first ${originalNow.status} mismatches ${mismatch.length} popup ${samples.at(-1)?.panel.state}`,
+              ok: playingHere && !followedOther,
+              detail: followedOther
+                ? `popup showed "${mismatch.at(-1)?.panel.state}" for "${mismatch.at(-1)?.panel.title}" while this tab played`
+                : `popup stayed ${last?.state || "unset"} on "${last?.title || ""}" while this tab played (${mismatch.length} mismatches)`,
               evidence: path,
             };
           } finally {
@@ -558,7 +559,9 @@ export function dec5Scenarios(ctx) {
         const second = await openPopup();
         let again = await popupView(second.popup);
         const againDeadline = Date.now() + 3000;
-        while (Date.now() < againDeadline && again.state === "pending") {
+        // The markup has no data-state until the script paints, so the first
+        // sample is an empty string rather than "pending". Wait for either.
+        while (Date.now() < againDeadline && (!again.state || again.state === "pending")) {
           await sleep(60);
           again = await popupView(second.popup);
         }
@@ -653,7 +656,6 @@ export function dec5Scenarios(ctx) {
     },
     {
       name: "options-speed-popup",
-      bug: "The open popup keeps the old speed after Settings changes it",
       async run() {
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: false });
         await navigate(`article.html?optspeed=${SEED}`);
@@ -685,16 +687,16 @@ export function dec5Scenarios(ctx) {
             reader: { status: reader.status, rate: reader.rate, stretched: reader.playback?.stretchedRate, pitch: reader.playback?.pitchPreserving },
             sped: sped.rate,
           });
-          const popupStale =
+          const followed =
             reader.status === "playing" &&
             reader.rate === 2 &&
             reader.playback?.stretchedRate === 2 &&
             reader.playback?.pitchPreserving !== false &&
-            !String(after.rate).startsWith("2");
+            String(after.rate).startsWith("2");
           return {
-            ok: popupStale,
-            detail: popupStale
-              ? `Settings put the read on 2× with the pitch held, and the open popup still showed ${after.rate}`
+            ok: followed,
+            detail: followed
+              ? `open popup followed Settings to ${after.rate} with the pitch held`
               : `popup ${after.rate} reader ${reader.rate}× stretched ${reader.playback?.stretchedRate} pitch ${reader.playback?.pitchPreserving}`,
             evidence: path,
           };

@@ -84,10 +84,46 @@ let current = { status: "pending" };
 let stateSource = "markup";
 let authSource = "markup";
 
+/**
+ * The tab this panel was opened on. Reader announcements are broadcast to
+ * every extension page, so a popup sitting on the tab that is speaking also
+ * hears the tab that was paused to let it speak. Only this tab's state is
+ * painted; Resume on the paused tab still belongs to a popup opened there.
+ */
+let boundTabId = 0;
+let queuedState = null;
+/**
+ * The newest reader revision painted for this tab. A message that was already
+ * in flight when a newer one was announced cannot paint over it — the same
+ * ordering the session cache uses.
+ */
+let shownRevision = -1;
+/**
+ * Bumped when the speed on screen comes from the reader or from the slider.
+ * A settings read that left before that change answers with the old speed,
+ * and must not put it back.
+ */
+let rateGeneration = 0;
+
+const tabReady = ext.tabs
+  .query({ active: true, currentWindow: true })
+  .then(([tab]) => {
+    if (tab?.id) boundTabId = tab.id;
+    const queued = queuedState;
+    queuedState = null;
+    if (queued && queued.tabId === boundTabId) show(queued.state, "live");
+    return tab ?? null;
+  })
+  .catch(() => null);
+
 function show(state, source) {
   if (source === "cache" && stateSource === "live") return;
+  if (state && Number.isFinite(state.revision)) {
+    if (state.revision < shownRevision) return;
+    shownRevision = state.revision;
+  }
   stateSource = source;
-  render(state);
+  render(state, { rateFromReader: source === "live" });
 }
 
 const LABELS = {
@@ -147,7 +183,7 @@ function countDown() {
   }, 1000);
 }
 
-function render(state) {
+function render(state, { rateFromReader = false } = {}) {
   current = state ?? { status: "idle" };
   const label = LABELS[current.status] ?? LABELS.idle;
 
@@ -178,6 +214,13 @@ function render(state) {
   el.stop.disabled = !active && current.status !== "error";
   el.pageTitle.textContent = current.title ?? "";
   el.progressBar.style.width = `${Math.round((current.progress ?? 0) * 100)}%`;
+  // The reader is the one that knows the speed in force. A settings read can
+  // still be in flight with the speed from before a change, so a number that
+  // arrived with the reader wins, and that read is ignored when it lands.
+  if (rateFromReader && Number.isFinite(Number(current.rate)) && document.activeElement !== el.rate) {
+    rateGeneration += 1;
+    setRateUi(current.rate);
+  }
 
   if (current.chunkCount) {
     const scopeWord = current.scope === "selection" ? "selection" : "page";
@@ -344,9 +387,13 @@ for (const button of el.scopeButtons) {
   button.addEventListener("click", () => setScope(button.dataset.scope, { user: true }));
 }
 
-el.rate.addEventListener("input", () => setRateUi(el.rate.value));
+el.rate.addEventListener("input", () => {
+  rateGeneration += 1;
+  setRateUi(el.rate.value);
+});
 el.rate.addEventListener("change", async () => {
   const rate = Number(el.rate.value);
+  rateGeneration += 1;
   await saveSettings({ rate });
   await control("setRate", { rate });
 });
@@ -354,6 +401,7 @@ el.rate.addEventListener("change", async () => {
 for (const chip of el.presets) {
   chip.addEventListener("click", async () => {
     const rate = Number(chip.dataset.rate);
+    rateGeneration += 1;
     setRateUi(rate);
     await saveSettings({ rate });
     await control("setRate", { rate });
@@ -372,7 +420,17 @@ el.openOptions.addEventListener("click", () => {
 });
 
 ext.runtime.onMessage.addListener((message) => {
-  if (message?.type === "tabStateChanged") show(message.state, "live");
+  if (message?.type === "tabStateChanged") {
+    // Asked before the browser has said which tab this panel belongs to.
+    // Held, not painted: the other tab's pause is what used to replace the
+    // read that is actually on screen.
+    if (!boundTabId) {
+      queuedState = message;
+      return;
+    }
+    if (message.tabId !== boundTabId) return;
+    show(message.state, "live");
+  }
   if (message?.type === "xaiAuthChanged") loadAuth();
 });
 
@@ -388,10 +446,7 @@ ext.runtime.onMessage.addListener((message) => {
  */
 async function loadRemembered() {
   try {
-    const [{ readAuth, readTabState }, [tab]] = await Promise.all([
-      cacheApi(),
-      ext.tabs.query({ active: true, currentWindow: true }),
-    ]);
+    const [{ readAuth, readTabState }, tab] = await Promise.all([cacheApi(), tabReady]);
     const [state, auth] = await Promise.all([readTabState(tab?.id), readAuth()]);
     if (state) {
       show(state, "cache");
@@ -435,6 +490,9 @@ function load() {
     .sendMessage({ type: "getTabState" })
     .then((response) => {
       if (!response?.ok) throw new Error(response?.error || "Something went wrong.");
+      // The worker answers for whichever tab was active when it handled the
+      // ask. A panel already bound to another tab does not paint that.
+      if (response.tabId && boundTabId && response.tabId !== boundTabId) return null;
       show(response.state, "live");
       if (response.state?.scope) setScope(response.state.scope);
       return response.state;
@@ -453,10 +511,13 @@ function load() {
   requestAnimationFrame(() =>
     setTimeout(async () => {
       let stored = null;
+      const seenRate = rateGeneration;
       try {
         const { getSettings } = await settingsApi();
         stored = await getSettings();
-        setRateUi(stored.rate);
+        // The reader, or the slider, may have named a newer speed while this
+        // read was out. That one stays.
+        if (seenRate === rateGeneration) setRateUi(stored.rate);
         await loadVoices(stored.voiceId);
       } catch {
         // Leave the controls on their defaults.

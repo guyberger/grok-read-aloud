@@ -200,13 +200,29 @@
     });
   }
 
-  async function refreshSettings() {
+  /**
+   * How many times the settings in force have moved on.
+   *
+   * A read of storage that was already in flight when the speed changed
+   * answers with the speed it saw, which is the one no longer wanted. The
+   * response is dropped, speed included: applying it used to put playback
+   * back while storage already held the new speed. A newer read supersedes
+   * an older one the same way.
+   */
+  let settingsEpoch = 0;
+
+  async function refreshSettings({ announce = true } = {}) {
+    const epoch = ++settingsEpoch;
+    let incoming = null;
     try {
       const response = await ext.runtime.sendMessage({ type: "getPublicSettings" });
-      if (response?.ok) settings = { ...settings, ...response.settings };
+      if (response?.ok) incoming = response.settings;
     } catch {
       // Keep the previous snapshot.
     }
+    if (epoch !== settingsEpoch) return false;
+    const previousRate = settings.rate;
+    if (incoming) settings = { ...settings, ...incoming };
     highlight.configure(settings);
     // A settings change, including the voice, does not retarget a request
     // already in flight. The transport records that; the request object the
@@ -219,6 +235,10 @@
     // And turning off following takes it out of the page's scroll path, where
     // it has nothing left to decide.
     syncScrollWatch();
+    // The open popup hears about a speed change the same way it hears about
+    // a pause. Playback was already at the new speed; the panel was not.
+    if (announce && settings.rate !== previousRate) emit();
+    return true;
   }
 
   function ensurePlayer() {
@@ -1163,6 +1183,8 @@
   }
 
   async function setRate(rate) {
+    // Retires a settings read that is still carrying the previous speed.
+    settingsEpoch += 1;
     settings.rate = util.clamp(Number(rate) || 1, 0.5, 3);
     apply({ type: "rate" });
     player?.setRate(settings.rate);
@@ -1175,7 +1197,11 @@
     // Refreshed first so an opening popup never reports a key that has since
     // been saved, or a voice that has since changed.
     getState: async () => {
-      const [, stored] = await Promise.all([refreshSettings(), positions.load()]);
+      // The reply itself is what the opening popup paints, after the resume
+      // point below is filled in. Announcing from inside the refresh would
+      // send a snapshot that does not have it yet, and a late copy of that
+      // snapshot would wipe the point off the panel.
+      const [, stored] = await Promise.all([refreshSettings({ announce: false }), positions.load()]);
       resumePoint = stored && positions.offered(stored) ? stored : null;
       return snapshot();
     },

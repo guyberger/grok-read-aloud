@@ -2245,7 +2245,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.equal(seen.playback.rate, 2);
   });
 
-  test(STALE_SPEED_BUG, { skip, todo: STALE_SPEED_BUG }, async () => {
+  test(STALE_SPEED_BUG, { skip }, async () => {
     const runs = [];
     for (let run = 0; run < 2; run += 1) {
       const page = await openReader();
@@ -2896,7 +2896,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.match(seen, /Checking|Ready|Playing|Paused|Loading|Error/);
   });
 
-  test(POPUP_OTHER_TAB_BUG, { skip, todo: POPUP_OTHER_TAB_BUG }, async () => {
+  test(POPUP_OTHER_TAB_BUG, { skip }, async () => {
     const runs = [];
     for (let run = 0; run < 2; run += 1) {
       const page = await openPopup();
@@ -2941,7 +2941,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.match(label, /1/);
   });
 
-  test(POPUP_SPEED_BUG, { skip, todo: POPUP_SPEED_BUG }, async () => {
+  test(POPUP_SPEED_BUG, { skip }, async () => {
     const runs = [];
     for (let run = 0; run < 2; run += 1) {
       const page = await openPopup();
