@@ -508,7 +508,13 @@ export function playScenarios(ctx) {
           await sleep(120);
         }
         evidence.boundary = { count: seen.length, lead, tail: seen.slice(-8) };
-        const repeated = seen.filter((entry, index) => index > 2 && seen.slice(0, index - 1).some((earlier) => earlier.word === entry.word && earlier.chunk < entry.chunk));
+        // A short word such as "the" occurs in every part. A replay is the end
+        // of the previous part showing up again after the join.
+        const repeated = seen.filter((entry, index) => {
+          if (!(index > 2) || !(entry.chunk > 0)) return false;
+          const earlier = seen.slice(0, index).filter((item) => item.chunk < entry.chunk);
+          return earlier.slice(-5).some((item) => item.word === entry.word);
+        });
         if (boundary.status === "playing" && seen.length < 4) problems.push(`highlight barely moved: ${seen.map((entry) => entry.word).join(" ")}`);
         if (repeated.length) problems.push(`words from the previous chunk came back: ${repeated.map((entry) => entry.word).slice(0, 4).join(", ")}`);
         if (lead && lead.time < 0.05 && lead.lead > 0.4) problems.push(`chunk 2 replayed its ${lead.lead.toFixed(2)}s lead under "${lead.word}"`);
