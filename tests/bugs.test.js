@@ -651,7 +651,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(timeline.words[4].t0 > timeline.words[0].t0);
   });
 
-  test(EMPTY_TIMESTAMPS_BUG, { todo: EMPTY_TIMESTAMPS_BUG }, () => {
+  test(EMPTY_TIMESTAMPS_BUG, () => {
     const text = "One two three four five";
     const runs = [0, 1].map(() => buildChunkTimeline({ text, graphChars: [], graphTimes: [], duration: 5 }));
     for (const timeline of runs) {
@@ -1417,7 +1417,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.equal(word, "One");
   });
 
-  test(OFFSET_TIMESTAMPS_BUG, { todo: OFFSET_TIMESTAMPS_BUG }, () => {
+  test(OFFSET_TIMESTAMPS_BUG, () => {
     const text = "One two three four five";
     const timing = fakeTimestamps(text, 0.2);
     const shift = 5;
@@ -2728,7 +2728,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const NAN_TIMESTAMPS_BUG = "Timestamps that are NaN stick the highlight on the last word of the chunk";
-  test(NAN_TIMESTAMPS_BUG, { todo: NAN_TIMESTAMPS_BUG }, () => {
+  test(NAN_TIMESTAMPS_BUG, () => {
     const text = "One two three four five";
     const chars = [...text];
     const runs = [];
@@ -2750,7 +2750,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const REVERSED_TIMESTAMPS_BUG = "Timestamps that run backwards leave the spoken words unhighlighted";
-  test(REVERSED_TIMESTAMPS_BUG, { todo: REVERSED_TIMESTAMPS_BUG }, () => {
+  test(REVERSED_TIMESTAMPS_BUG, () => {
     const text = "One two three four five";
     const chars = [...text];
     const duration = chars.length * 0.05;
@@ -2856,7 +2856,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const SHORT_AUDIO_BUG = "Audio shorter than its timestamps skips the unread words of that part";
-  test(SHORT_AUDIO_BUG, { skip, todo: SHORT_AUDIO_BUG }, async () => {
+  test(SHORT_AUDIO_BUG, { skip }, async () => {
     const runs = [];
     for (let run = 0; run < 2; run += 1) {
       const page = await openReader();

@@ -329,7 +329,6 @@ export function huntScenarios(ctx) {
   return [
     {
       name: "empty-timestamps-highlight",
-      bug: "Empty timestamp arrays stick the highlight on the last word of the chunk",
       async run(repeat) {
         await setFault("empty-timestamps", 6);
         await applySettings({ chunkChars: 2000, rate: 1 });
@@ -359,12 +358,12 @@ export function huntScenarios(ctx) {
         }
         const moved = samples.some((sample) => sample.time > (playing.time || 0) + 0.25);
         const stuckOnLast = words.length === 1 && words[0] === expected.last && expected.count > 4 && moved;
-        const path = save(`bug-empty-timestamps-${repeat}.json`, { expected, words, samples, moved });
-        if (stuckOnLast) await screenshot(`bug-empty-timestamps-${repeat}.png`);
+        const walked = playing.status === "playing" && moved && words.length > 1 && words[0] !== expected.last;
+        const path = save(`bug-empty-timestamps-${repeat}.json`, { expected, words, samples, moved, walked });
         return {
-          ok: stuckOnLast,
-          detail: stuckOnLast
-            ? `highlight stayed on "${words[0]}" while audio moved, first word was "${expected.first}"`
+          ok: walked && !stuckOnLast,
+          detail: walked
+            ? `highlight walked ${words.join(" | ")}`
             : `words ${words.join(" | ") || "none"}; expected last "${expected.last}" first "${expected.first}"; moved ${moved}; status ${playing.status}`,
           evidence: path,
         };

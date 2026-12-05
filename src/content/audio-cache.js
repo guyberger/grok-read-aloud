@@ -91,6 +91,17 @@
         return value;
       },
 
+      /**
+       * Drop one chunk so the next ask fetches it again.
+       *
+       * A clip that ends before its words are spoken must not be replayed
+       * from memory as if it were the part: the retry has to reach the API.
+       * If that answer is the same short clip, the caller stops asking.
+       */
+      forget(request) {
+        if (request) drop(keyFor(request));
+      },
+
       /** Let go of everything — the page is going away. */
       clear() {
         entries.clear();

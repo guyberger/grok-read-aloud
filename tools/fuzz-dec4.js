@@ -424,7 +424,6 @@ export function dec4Scenarios(ctx) {
     },
     {
       name: "nan-timestamps",
-      bug: "Timestamps that are NaN stick the highlight on the last word of the chunk",
       async run() {
         await setFault("nan-timestamps", 4);
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: false });
@@ -440,11 +439,11 @@ export function dec4Scenarios(ctx) {
         const last = await probe();
         const path = save("nan-timestamps.json", { seed: SEED, status: playing.status, error: playing.error, words, time: last.time });
         await screenshot("nan-timestamps.png").catch(() => {});
-        const stuck = playing.status === "playing" && words.length === 1 && last.time > 0.8 && /wood/.test(words[0] || "");
+        const walked = playing.status === "playing" && words.length > 1 && last.time > 0.6 && !/wood\.$/.test(words[0] || "");
         return {
-          ok: stuck,
-          detail: stuck
-            ? `highlight stayed on "${words[0]}" while the clock reached ${last.time.toFixed(2)}s`
+          ok: walked,
+          detail: walked
+            ? `highlight walked ${words.join(" | ")} by ${last.time.toFixed(2)}s`
             : `status ${playing.status} ${playing.error || ""} words ${words.join(" | ") || "none"} time ${last.time}`,
           evidence: path,
         };
