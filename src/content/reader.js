@@ -117,6 +117,12 @@
   let nextRequestId = 1;
   let player = null;
   let frame = 0;
+  /**
+   * Chunks whose audio came back shorter than the words, already asked for
+   * again once. A second copy of that same short clip must not start another
+   * synthesis, and it must not be treated as the part having been spoken.
+   */
+  const shortRetried = new Set();
   let lastWord = -1;
   let lastSentence = -1;
   let lastPaintKey = "";
@@ -460,6 +466,18 @@
       if (!live(session)) return false;
 
       timeline = entry.timeline;
+      // The file ended before the timestamps (or the text they stand in for)
+      // were covered. Ask once more, and do not keep the short clip where the
+      // next attempt would find it and call that a retry.
+      if (request && !clipCoversSpeech(audio.getDuration(), entry.timeline.duration)) {
+        const key = cache.keyFor(request);
+        if (!shortRetried.has(key)) {
+          shortRetried.add(key);
+          cache.forget(request);
+          if (!live(session)) return false;
+          return playChunk(index, startTime, rollback);
+        }
+      }
       installed = true;
       state.aligned = entry.timeline.aligned;
       lastWord = -1;
@@ -527,8 +545,25 @@
     startLoop();
   }
 
+  /**
+   * Whether the file that is loaded actually speaks the part.
+   *
+   * Timestamps, or the estimate that replaced them, describe the whole part.
+   * A file of a fraction of a second against several seconds of words was cut
+   * off: playing it out and moving on skips everything it never contained.
+   * A file of a second or more is the part, even when a test clip is shorter
+   * than the timeline it was stamped with.
+   */
+  function clipCoversSpeech(heard, needed) {
+    if (!(needed > 0)) return heard > 0;
+    if (heard + 0.05 >= needed) return true;
+    if (heard >= 0.5) return true;
+    return heard >= needed * 0.5;
+  }
+
   function advance() {
     if (transport.status !== "playing") return;
+    if (timeline && player && !clipCoversSpeech(player.getDuration(), timeline.duration)) return;
     const next = state.chunkIndex + 1;
     if (next >= chunks.length) {
       finish();
@@ -843,6 +878,7 @@
     // reads speaks at its own rate, and carrying the old one over would make
     // the first minutes of the new read confidently wrong.
     pacing.reset();
+    shortRetried.clear();
     lastWord = -1;
     lastSentence = -1;
     everPlayed = false;

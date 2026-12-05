@@ -417,7 +417,6 @@ export function dec5Scenarios(ctx) {
     },
     {
       name: "reversed-timestamps",
-      bug: "Timestamps that run backwards leave the spoken words unhighlighted",
       async run() {
         await setFault("reversed-timestamps", 4);
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: false });
@@ -434,11 +433,11 @@ export function dec5Scenarios(ctx) {
         const path = save("reversed-timestamps.json", { seed: SEED, status: playing.status, error: playing.error, words, time: last.time });
         await screenshot("reversed-timestamps.png").catch(() => {});
         const distinct = words.filter(Boolean);
-        const stuck = playing.status === "playing" && last.time > 0.6 && new Set(distinct).size <= 1;
+        const walked = playing.status === "playing" && last.time > 0.6 && new Set(distinct).size > 1;
         return {
-          ok: stuck,
-          detail: stuck
-            ? `highlight stayed on "${distinct[0] || "nothing"}" while the clock reached ${last.time.toFixed(2)}s`
+          ok: walked,
+          detail: walked
+            ? `highlight walked ${distinct.join(" | ")} by ${last.time.toFixed(2)}s`
             : `status ${playing.status} ${playing.error || ""} words ${distinct.join(" | ") || "none"}`,
           evidence: path,
         };
@@ -446,7 +445,6 @@ export function dec5Scenarios(ctx) {
     },
     {
       name: "short-audio-skips",
-      bug: "Audio shorter than its timestamps skips the unread words of that part",
       async run() {
         await setFault("short-audio", 2);
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: false });
@@ -469,13 +467,13 @@ export function dec5Scenarios(ctx) {
           after: { status: after.status, chunkIndex: after.chunkIndex, word: after.word },
         });
         await screenshot("short-audio-skips.png").catch(() => {});
-        const reachedLater = seen.some((word) => /MARK[2-9]TOKEN/.test(word));
-        const missedEarly = !seen.some((word) => /MARK0TOKEN|MARK1TOKEN|sluice|brake/.test(word));
-        const skipped = playing.status === "playing" && reachedLater && missedEarly;
+        const heardOpening = seen.some((word) => /MARK0TOKEN|sluice|brake|morning/.test(word));
+        const jumped = seen.some((word) => /MARK[2-9]TOKEN/.test(word));
+        const kept = playing.status === "playing" && heardOpening && !jumped;
         return {
-          ok: skipped,
-          detail: skipped
-            ? `the short file advanced the read through ${seen.join(" | ")} without the opening sentences`
+          ok: kept,
+          detail: kept
+            ? `the short file was not counted as the whole part (${seen.join(" | ")})`
             : `status ${playing.status} words ${seen.join(" | ") || "none"} chunk ${after.chunkIndex}`,
           evidence: path,
         };

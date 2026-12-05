@@ -655,7 +655,6 @@ export function playScenarios(ctx) {
     },
     {
       name: "offset-timestamps-unhighlighted",
-      bug: "Timestamps that start after the audio leave the spoken words unhighlighted",
       async run(repeat) {
         await setFault("offset-timestamps", 4);
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: false });
@@ -670,17 +669,13 @@ export function playScenarios(ctx) {
         }
         await setFault("", 0);
         const speaking = samples.filter((sample) => sample.status === "playing" && sample.time > 0.35);
-        const blank = playing.status === "playing" && speaking.length >= 5 && speaking.every((sample) => !sample.word);
-        const path = save(`bug-offset-highlight-${repeat}.json`, { seed: SEED, status: playing.status, error: playing.error, samples, blank });
+        const lit = playing.status === "playing" && speaking.length >= 3 && speaking.filter((sample) => sample.word).length >= 3;
+        const path = save(`bug-offset-highlight-${repeat}.json`, { seed: SEED, status: playing.status, error: playing.error, samples, lit });
         save("bug-offset-highlight.json", { seed: SEED, status: playing.status, samples });
-        if (blank) {
-          await screenshot(`bug-offset-highlight-${repeat}.png`);
-          await screenshot("bug-offset-highlight.png");
-        }
         return {
-          ok: blank,
-          detail: blank
-            ? `played ${speaking[0].time}s → ${speaking.at(-1).time}s with no highlight`
+          ok: lit,
+          detail: lit
+            ? `highlight followed the audio (${speaking.map((sample) => sample.word).filter(Boolean).join(" | ")})`
             : `status ${playing.status} ${playing.error || ""} words ${samples.map((sample) => sample.word || "·").join(" ")}`,
           evidence: path,
         };

@@ -724,12 +724,41 @@
   }
 
   /**
+   * Whether word starts can drive a highlight across this clip.
+   *
+   * An empty array, NaN, or a clock of all zeroes collapses every word onto
+   * one instant, and the highlight then sticks on the last word. A clock that
+   * runs backwards does the same once starts are kept in order. A clock that
+   * sits entirely past the clip never lights a word while the audio plays.
+   * Any of those is unusable, and the caller estimates the words across the
+   * real duration instead.
+   */
+  function wordTimesUsable(wordSpans, duration) {
+    if (!wordSpans?.length) return false;
+    const first = wordSpans[0].t0;
+    const last = wordSpans[wordSpans.length - 1].t0;
+    if (!Number.isFinite(first) || !Number.isFinite(last)) return false;
+    if (wordSpans.length === 1) return !(duration > 0) || first < duration;
+    const span = last - first;
+    const collapsed = span < 0.05 && (!(duration > 0) || span < duration * 0.15);
+    if (collapsed) return false;
+    if (!(duration > 0)) return true;
+    if (first >= duration - 1e-3) return false;
+    if (first > 0.45 && first > duration * 0.45) return false;
+    return true;
+  }
+
+  /**
    * Turn one synthesised chunk into word and sentence spans carrying absolute
    * (document-wide) character indices and media-time boundaries.
    */
   function buildChunkTimeline({ text, graphChars, graphTimes, globalStart = 0, duration = 0 }) {
     const times = characterTimes(text, graphChars, graphTimes);
     const total = duration || (times ? times.ends[times.ends.length - 1] || 0 : 0);
+    // Unusable timings are the same case as no timings: spread the words
+    // across the audio that will actually play.
+    const timing =
+      times && wordTimesUsable(timeSpans(words(text), times, text, total), total) ? times : null;
     const shift = (span) => ({
       start: span.start + globalStart,
       end: span.end + globalStart,
@@ -737,10 +766,10 @@
       t1: span.t1,
     });
     return {
-      words: timeSpans(words(text), times, text, total).map(shift),
-      sentences: timeSpans(sentences(text), times, text, total).map(shift),
+      words: timeSpans(words(text), timing, text, total).map(shift),
+      sentences: timeSpans(sentences(text), timing, text, total).map(shift),
       duration: total,
-      aligned: Boolean(times),
+      aligned: Boolean(timing),
     };
   }
 
