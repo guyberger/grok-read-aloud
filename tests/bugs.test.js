@@ -12,7 +12,11 @@
  * the packaged extension and the mock API, by `npm run fuzz`.
  */
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { extname, resolve } from "node:path";
 import test, { before, after, describe } from "node:test";
+import { fileURLToPath } from "node:url";
 import { panelState } from "../src/common/panel-cache.js";
 import { synthesize } from "../src/common/tts-client.js";
 import { Browser, contentBundle, findChrome, fixtureUrl } from "./headless.js";
@@ -254,16 +258,40 @@ const HARNESS = `
 `;
 
 let browser = null;
+let popupOrigin = "";
+let popupServer = null;
 const pages = [];
+const SRC_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "../src");
 
 before(async () => {
   if (skip) return;
+  popupServer = createServer((request, response) => {
+    const name = decodeURIComponent(new URL(request.url, "http://127.0.0.1").pathname).replace(/^\/+/, "");
+    const path = resolve(SRC_ROOT, name);
+    if (path !== SRC_ROOT && !path.startsWith(`${SRC_ROOT}/`)) {
+      response.writeHead(403);
+      response.end();
+      return;
+    }
+    try {
+      const body = readFileSync(path);
+      const type = extname(path) === ".js" ? "text/javascript" : extname(path) === ".css" ? "text/css" : "text/html";
+      response.writeHead(200, { "content-type": `${type}; charset=utf-8` });
+      response.end(body);
+    } catch {
+      response.writeHead(404);
+      response.end();
+    }
+  });
+  await new Promise((resolve_) => popupServer.listen(0, "127.0.0.1", resolve_));
+  popupOrigin = `http://127.0.0.1:${popupServer.address().port}`;
   browser = await Browser.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
 });
 
 after(async () => {
   for (const page of pages) await page.close().catch(() => {});
   browser?.close();
+  popupServer?.close();
 });
 
 async function openReader() {
@@ -2720,4 +2748,253 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       );
     }
   });
+
+  const REVERSED_TIMESTAMPS_BUG = "Timestamps that run backwards leave the spoken words unhighlighted";
+  test(REVERSED_TIMESTAMPS_BUG, { todo: REVERSED_TIMESTAMPS_BUG }, () => {
+    const text = "One two three four five";
+    const chars = [...text];
+    const duration = chars.length * 0.05;
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      runs.push(buildChunkTimeline({
+        text,
+        graphChars: chars,
+        graphTimes: chars.map((_, index) => [
+          Number((duration - (index + 1) * 0.05).toFixed(4)),
+          Number((duration - index * 0.05).toFixed(4)),
+        ]),
+        duration,
+      }));
+    }
+    for (const timeline of runs) {
+      assert.equal(timeline.words.length, 5);
+      assert.ok(timeline.words[0].t0 < 0.2, timeline.words.map((word) => word.t0).join(","));
+      assert.ok(
+        timeline.words[0].t0 < timeline.words[4].t0,
+        timeline.words.map((word) => word.t0).join(","),
+      );
+    }
+  });
+
+  test("stopping a read that never started stays idle", { skip }, async () => {
+    const page = await openReader();
+    const seen = await page.evaluate(`
+      (async () => {
+        const state = await globalThis.__send({ type: "stop" });
+        return { status: state.status, errors: globalThis.__errors.slice() };
+      })()
+    `);
+    assert.equal(seen.errors.length, 0, seen.errors.join(" | "));
+    assert.equal(seen.status, "idle");
+  });
+
+  const TOAST_BUG = "Stop leaves the error message on the page";
+  test(TOAST_BUG, { skip, todo: TOAST_BUG }, async () => {
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openReader();
+      runs.push(
+        await page.evaluate(`
+          (async () => {
+            globalThis.__failAfter = 0;
+            await globalThis.__send({ type: "start", scope: "page", from: "start" });
+            const deadline = Date.now() + 3000;
+            let failed = globalThis.__readAloud.reader.snapshot();
+            while (Date.now() < deadline && failed.status !== "error") {
+              await new Promise((resolve) => setTimeout(resolve, 40));
+              failed = globalThis.__readAloud.reader.snapshot();
+            }
+            const before = document.querySelector(".read-aloud-toast")?.textContent || "";
+            const stopped = await globalThis.__send({ type: "stop" });
+            return {
+              failed: failed.status,
+              before,
+              status: stopped.status,
+              toast: document.querySelector(".read-aloud-toast")?.textContent || "",
+              errors: globalThis.__errors.slice(),
+            };
+          })()
+        `),
+      );
+    }
+    for (const run of runs) {
+      assert.equal(run.errors.length, 0, run.errors.join(" | "));
+      assert.equal(run.failed, "error", JSON.stringify(run));
+      assert.match(run.before, /failed/);
+      assert.equal(run.status, "idle");
+      assert.equal(run.toast, "", run.toast);
+    }
+  });
+
+  const LATER_SENTENCE =
+    "<p>The wheel turns and the brake holds while the tide comes in through the gate beside the dam.</p>";
+  const LONG_READ = `<article>
+    <p id="early">EARLYTOKEN the sluice was shut before the pond filled and the keeper wrote the hour in the ledger.</p>
+    ${LATER_SENTENCE.repeat(12)}
+    <p id="late">LATETOKEN the evening note names the elm bucket and the spring tide.</p>
+  </article>`;
+
+  test("a normal clip is still on the opening sentence a moment after it starts", { skip }, async () => {
+    const page = await openReader();
+    const seen = await page.evaluate(`
+      (async () => {
+        document.body.innerHTML = ${JSON.stringify(LONG_READ)};
+        globalThis.__audioSeconds = 4;
+        await globalThis.__send({ type: "start", scope: "page", from: "start" });
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        const highlight = CSS.highlights?.get?.("read-aloud-word");
+        let word = "";
+        if (highlight) for (const range of highlight) { word = range.toString(); break; }
+        const snap = globalThis.__readAloud.reader.snapshot();
+        return { status: snap.status, word, chunkIndex: snap.chunkIndex, errors: globalThis.__errors.slice() };
+      })()
+    `);
+    assert.equal(seen.errors.length, 0, seen.errors.join(" | "));
+    assert.equal(seen.status, "playing");
+    assert.equal(seen.chunkIndex, 0, JSON.stringify(seen));
+    assert.doesNotMatch(seen.word, /LATETOKEN/);
+  });
+
+  const SHORT_AUDIO_BUG = "Audio shorter than its timestamps skips the unread words of that part";
+  test(SHORT_AUDIO_BUG, { skip, todo: SHORT_AUDIO_BUG }, async () => {
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openReader();
+      runs.push(
+        await page.evaluate(`
+          (async () => {
+            document.body.innerHTML = ${JSON.stringify(LONG_READ)};
+            globalThis.__audioSeconds = 0.12;
+            await globalThis.__send({ type: "start", scope: "page", from: "start" });
+            const seen = [];
+            const deadline = Date.now() + 1600;
+            while (Date.now() < deadline) {
+              const highlight = CSS.highlights?.get?.("read-aloud-word");
+              let word = "";
+              if (highlight) for (const range of highlight) { word = range.toString(); break; }
+              if (word && seen.at(-1) !== word) seen.push(word);
+              await new Promise((resolve) => setTimeout(resolve, 40));
+            }
+            const snap = globalThis.__readAloud.reader.snapshot();
+            return { status: snap.status, chunkIndex: snap.chunkIndex, seen, errors: globalThis.__errors.slice() };
+          })()
+        `),
+      );
+    }
+    for (const run of runs) {
+      assert.equal(run.errors.length, 0, run.errors.join(" | "));
+      assert.equal(run.status, "playing", JSON.stringify(run));
+      assert.equal(run.chunkIndex, 0, JSON.stringify(run));
+      assert.equal(run.seen.some((word) => /LATETOKEN|evening|elm/.test(word)), false, run.seen.join(" | "));
+    }
+  });
+
+  const POPUP_OTHER_TAB_BUG = "The popup follows another tab and offers Resume while this one is playing";
+  test("the popup shows Checking before any reader message", { skip }, async () => {
+    const page = await openPopup();
+    const seen = await page.evaluate(`document.getElementById("status")?.textContent || ""`);
+    assert.match(seen, /Checking|Ready|Playing|Paused|Loading|Error/);
+  });
+
+  test(POPUP_OTHER_TAB_BUG, { skip, todo: POPUP_OTHER_TAB_BUG }, async () => {
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openPopup();
+      runs.push(
+        await page.evaluate(`
+          (async () => {
+            const deadline = Date.now() + 3000;
+            while (!globalThis.__popupListener && Date.now() < deadline) {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            const before = document.getElementById("page-title")?.textContent || "";
+            globalThis.__popupListener?.({
+              type: "tabStateChanged",
+              tabId: 1,
+              state: { status: "paused", title: "How tide mills worked", progress: 0.04, chunkIndex: 0, chunkCount: 3 },
+            });
+            return {
+              listening: typeof globalThis.__popupListener === "function",
+              before,
+              active: globalThis.__popupTabId,
+              state: document.getElementById("status")?.dataset.state || "",
+              title: document.getElementById("page-title")?.textContent || "",
+              label: document.getElementById("toggle-label")?.textContent || "",
+            };
+          })()
+        `),
+      );
+    }
+    for (const run of runs) {
+      assert.equal(run.listening, true, JSON.stringify(run));
+      assert.equal(run.active, 2, JSON.stringify(run));
+      assert.equal(run.title, run.before, JSON.stringify(run));
+      assert.notEqual(run.state, "paused", JSON.stringify(run));
+      assert.doesNotMatch(run.label, /Resume/);
+    }
+  });
+
+  const POPUP_SPEED_BUG = "The open popup keeps the old speed after Settings changes it";
+  test("the popup speed label starts at the markup default", { skip }, async () => {
+    const page = await openPopup();
+    const label = await page.evaluate(`document.getElementById("rate-value")?.textContent || ""`);
+    assert.match(label, /1/);
+  });
+
+  test(POPUP_SPEED_BUG, { skip, todo: POPUP_SPEED_BUG }, async () => {
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openPopup();
+      runs.push(
+        await page.evaluate(`
+          (async () => {
+            const deadline = Date.now() + 3000;
+            while (!globalThis.__popupListener && Date.now() < deadline) {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            globalThis.__popupListener?.({
+              type: "tabStateChanged",
+              tabId: 2,
+              state: { status: "playing", title: "How tide mills worked", rate: 2, progress: 0.2, chunkIndex: 0, chunkCount: 2 },
+            });
+            return {
+              listening: typeof globalThis.__popupListener === "function",
+              state: document.getElementById("status")?.dataset.state || "",
+              rate: document.getElementById("rate-value")?.textContent || "",
+            };
+          })()
+        `),
+      );
+    }
+    for (const run of runs) {
+      assert.equal(run.listening, true, JSON.stringify(run));
+      assert.equal(run.state, "playing");
+      assert.match(run.rate, /^2/, run.rate);
+    }
+  });
 });
+
+const POPUP_STUB = `
+  globalThis.__popupTabId = 2;
+  globalThis.chrome = {
+    runtime: {
+      onMessage: { addListener(fn) { globalThis.__popupListener = fn; } },
+      sendMessage() { return new Promise(() => {}); },
+      openOptionsPage() {},
+    },
+    storage: {
+      local: { get() { return Promise.resolve({}); }, set() { return Promise.resolve(); } },
+      session: { get() { return Promise.resolve({}); } },
+    },
+    tabs: {
+      query() { return Promise.resolve([{ id: globalThis.__popupTabId, url: "http://127.0.0.1/many", title: "Many sentences" }]); },
+    },
+  };
+  globalThis.browser = globalThis.chrome;
+`;
+
+async function openPopup() {
+  const page = await browser.open(`${popupOrigin}/popup/popup.html`, POPUP_STUB);
+  pages.push(page);
+  return page;
+}
