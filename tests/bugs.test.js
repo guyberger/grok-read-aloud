@@ -1454,7 +1454,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.height > 0, JSON.stringify(result));
   });
 
-  test(IFRAME_ARTICLE_BUG, { skip, todo: IFRAME_ARTICLE_BUG }, async () => {
+  test(IFRAME_ARTICLE_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
       pages.push(page);
@@ -1468,10 +1468,15 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
           }
           const rect = frame.getBoundingClientRect();
           const doc = globalThis.__readAloud.extract.extract("page");
+          const text = doc?.text || "";
+          const at = text.indexOf("INNERTOKEN");
+          const range = at < 0 ? null : globalThis.__readAloud.extract.rangeFor(doc, at, at + "INNERTOKEN".length);
           return {
             inner: frame.contentDocument?.body?.innerText || "",
             height: rect.height,
-            text: doc?.text || "",
+            text,
+            inFrame: range?.startContainer?.ownerDocument === frame.contentDocument,
+            word: range?.toString() || "",
           };
         })()
       `);
@@ -1479,6 +1484,8 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.ok(result.height > 20, JSON.stringify(result));
       assert.match(result.text, /CAPTIONTOKEN/);
       assert.match(result.text, /INNERTOKEN/);
+      assert.equal(result.inFrame, true, result.word);
+      assert.match(result.word, /INNERTOKEN/);
     }
   });
 
@@ -1665,7 +1672,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.text.includes("SEENTOKEN"), result.text);
   });
 
-  test(SVG_TEXT_BUG, { skip, todo: SVG_TEXT_BUG }, async () => {
+  test(SVG_TEXT_BUG, { skip }, async () => {
     const html = `<article><svg width="440" height="64"><text id="label" x="8" y="40" font-size="22">SVGTOKEN the label drawn on the diagram</text></svg><p>SEENTOKEN the caption under the diagram is ordinary prose about the sluice.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -1678,6 +1685,15 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.ok(box.width > 40 && box.height > 8, JSON.stringify(box));
       assert.ok(result.text.includes("SEENTOKEN"), result.text);
       assert.ok(result.text.includes("SVGTOKEN"), result.text);
+      const mapped = await pages.at(-1).evaluate(`(() => {
+        const { extract } = globalThis.__readAloud;
+        const doc = extract.extract("page");
+        const at = (doc?.text || "").indexOf("SVGTOKEN");
+        const range = at < 0 ? null : extract.rangeFor(doc, at, at + "SVGTOKEN".length);
+        return { tag: range?.startContainer?.parentElement?.tagName || "", word: range?.toString() || "" };
+      })()`);
+      assert.equal(mapped.tag.toLowerCase(), "text");
+      assert.match(mapped.word, /SVGTOKEN/);
     }
   });
 
@@ -3146,7 +3162,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const OBJECT_BUG = "Fallback text inside a failed object is on screen and never read";
-  test(OBJECT_BUG, { skip, todo: OBJECT_BUG }, async () => {
+  test(OBJECT_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       await laidOut(OBJECT_HTML);
       const result = await pages.at(-1).evaluate(`(async () => {
@@ -3169,6 +3185,25 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     }
   });
 
+  test("a loaded object keeps its fallback unspoken", { skip }, async () => {
+    const html = `<article><object id="obj" data="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" type="image/gif" width="80" height="40">HIDDENTOKEN the fallback of a picture that loaded.</object><p>SEENTOKEN the keeper writes the visible ledger line about the elm peg and the wheel.</p></article>`;
+    const result = await laidOut(html);
+    const loaded = await pages.at(-1).evaluate(`(async () => {
+      const el = document.getElementById("obj");
+      await new Promise((resolve) => {
+        if (el.contentDocument || el.clientWidth > 0) resolve();
+        el.addEventListener("load", () => resolve(), { once: true });
+        el.addEventListener("error", () => resolve(), { once: true });
+        setTimeout(resolve, 800);
+      });
+      const doc = globalThis.__readAloud.extract.extract("page");
+      return { inner: el.innerText || "", text: doc?.text || "" };
+    })()`);
+    assert.equal(loaded.inner, "");
+    assert.match(loaded.text, /SEENTOKEN/);
+    assert.equal(loaded.text.includes("HIDDENTOKEN"), false, loaded.text);
+  });
+
   const SVG_HTML = `<article><svg width="460" height="48"><foreignObject x="0" y="0" width="460" height="48"><p xmlns="http://www.w3.org/1999/xhtml" id="fo" style="margin:0">SVGHTMLTOKEN words drawn as html inside the svg.</p></foreignObject></svg><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
 
   test("the caption under an svg drawing is still read", { skip }, async () => {
@@ -3177,7 +3212,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const SVG_HTML_BUG = "HTML words inside an SVG drawing are never read";
-  test(SVG_HTML_BUG, { skip, todo: SVG_HTML_BUG }, async () => {
+  test(SVG_HTML_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(SVG_HTML);
       const box = await pages.at(-1).evaluate(`(() => {

@@ -665,7 +665,7 @@ export function huntScenarios(ctx) {
         if (text.includes("[1]")) problems.push("citation marker was read");
         if (!text.includes("autoCommit")) problems.push("prose was skipped");
         if (!text.includes("Gudgeon")) problems.push("table cell was skipped");
-        if (text.includes("inner sluice token")) problems.push("iframe body was pulled into the page");
+        if (!text.includes("inner sluice token")) problems.push("same-origin frame was skipped");
         return {
           ok: problems.length === 0,
           detail: problems.length ? problems.join("; ") : "kitchen page read prose, ruby base and the table once",

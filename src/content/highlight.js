@@ -22,19 +22,39 @@
     return overlayRoot;
   }
 
+  /**
+   * A rect from a range inside a same-origin frame, shifted into this page's
+   * viewport. A range in this document is already there.
+   */
+  function frameOffset(range) {
+    const view = range?.startContainer?.ownerDocument?.defaultView;
+    if (!view || view === window) return { x: 0, y: 0 };
+    let frame = null;
+    try {
+      frame = view.frameElement;
+    } catch {
+      return null;
+    }
+    if (!frame) return null;
+    const host = frame.getBoundingClientRect();
+    return { x: host.left, y: host.top };
+  }
+
   function paintOverlay(key, ranges) {
     const root = ensureOverlayRoot();
     for (const node of root.querySelectorAll(`[data-key="${key}"]`)) node.remove();
     const scrollX = window.scrollX;
     const scrollY = window.scrollY;
     for (const range of ranges) {
+      const offset = frameOffset(range);
+      if (!offset) continue;
       for (const rect of range.getClientRects()) {
         if (rect.width < 0.5 || rect.height < 0.5) continue;
         const box = document.createElement("div");
         box.className = `read-aloud-overlay-rect ${key === WORD_KEY ? "is-word" : "is-sentence"}`;
         box.dataset.key = key;
-        box.style.left = `${rect.left + scrollX}px`;
-        box.style.top = `${rect.top + scrollY}px`;
+        box.style.left = `${rect.left + offset.x + scrollX}px`;
+        box.style.top = `${rect.top + offset.y + scrollY}px`;
         box.style.width = `${rect.width}px`;
         box.style.height = `${rect.height}px`;
         root.appendChild(box);
@@ -51,6 +71,7 @@
   `;
   let shadowSheet = null;
   const shadowRegistries = new Set();
+  const frameRegistries = new Set();
 
   function highlightRules() {
     if (shadowSheet) return shadowSheet;
@@ -81,17 +102,66 @@
     return (Array.isArray(range) ? range : [range]).filter(Boolean);
   }
 
+  /**
+   * Copy the highlight rules and the current colours into a same-origin frame.
+   * The frame does not inherit this page's custom properties.
+   */
+  function ensureFrameStyle(view) {
+    const doc = view.document;
+    const root = doc.documentElement;
+    if (!root) return;
+    const host = getComputedStyle(document.documentElement);
+    for (const name of ["--read-aloud-word-bg", "--read-aloud-word-fg", "--read-aloud-sentence-bg"]) {
+      const value = host.getPropertyValue(name);
+      if (value) root.style.setProperty(name, value.trim());
+    }
+    const sheet = highlightRules();
+    try {
+      if (sheet && doc.adoptedStyleSheets && !doc.adoptedStyleSheets.includes(sheet)) {
+        doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+        return;
+      }
+    } catch {
+      // A frame can refuse a sheet built in the parent. A style element is
+      // the same rules.
+    }
+    if (doc.querySelector?.("style[data-read-aloud-highlight]")) return;
+    const style = doc.createElement("style");
+    style.dataset.readAloudHighlight = "";
+    style.textContent = SHADOW_HIGHLIGHT_CSS;
+    (doc.head || root).append(style);
+  }
+
   function setRange(key, range) {
     const ranges = rangesOf(range);
     if (supportsHighlightApi) {
       CSS.highlights.delete(key);
       for (const registry of shadowRegistries) registry.delete(key);
+      for (const registry of frameRegistries) {
+        try {
+          registry.delete(key);
+        } catch {
+          // The frame has gone.
+        }
+      }
       if (!ranges.length) return;
-      // The document registry is what a probe reads back. Ranges that live
-      // in a shadow tree are also registered there, which is where they paint.
-      CSS.highlights.set(key, new globalThis.Highlight(...ranges));
-      const byRoot = new Map();
+      // A range in a frame belongs to that frame's registry. Putting it in
+      // this page's registry does not paint it, and can reject the whole set.
+      const local = [];
+      const byView = new Map();
       for (const item of ranges) {
+        const view = item.startContainer?.ownerDocument?.defaultView;
+        if (!view || view === window) {
+          local.push(item);
+          continue;
+        }
+        const group = byView.get(view) ?? [];
+        group.push(item);
+        byView.set(view, group);
+      }
+      if (local.length) CSS.highlights.set(key, new globalThis.Highlight(...local));
+      const byRoot = new Map();
+      for (const item of local) {
         const root = item.startContainer?.getRootNode?.();
         if (!(root instanceof ShadowRoot) || !root.highlights) continue;
         const group = byRoot.get(root) ?? [];
@@ -102,6 +172,18 @@
         ensureShadowStyle(root);
         shadowRegistries.add(root.highlights);
         root.highlights.set(key, new globalThis.Highlight(...group));
+      }
+      for (const [view, group] of byView) {
+        try {
+          const HighlightCtor = view.Highlight;
+          const registry = view.CSS?.highlights;
+          if (!HighlightCtor || !registry) continue;
+          ensureFrameStyle(view);
+          frameRegistries.add(registry);
+          registry.set(key, new HighlightCtor(...group));
+        } catch {
+          // The frame can be read and still refuse a highlight.
+        }
       }
       return;
     }
@@ -159,7 +241,17 @@
   function boxOf(range) {
     const rect = range?.getBoundingClientRect?.();
     if (!rect || (rect.width === 0 && rect.height === 0)) return null;
-    return rect;
+    const offset = frameOffset(range);
+    if (!offset) return null;
+    if (offset.x === 0 && offset.y === 0) return rect;
+    return {
+      top: rect.top + offset.y,
+      bottom: rect.bottom + offset.y,
+      left: rect.left + offset.x,
+      right: rect.right + offset.x,
+      width: rect.width,
+      height: rect.height,
+    };
   }
 
   function withinBand(rect) {

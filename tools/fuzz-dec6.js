@@ -222,8 +222,7 @@ export function dec6Scenarios(ctx) {
       },
     },
     {
-      name: "object-fallback-unread",
-      bug: "Fallback text inside a failed object is on screen and never read",
+      name: "object-fallback-read",
       async run(repeat) {
         const { playing, text } = await readPage("object-fallback.html", repeat);
         const obj = await evaluate(`(() => {
@@ -236,24 +235,23 @@ export function dec6Scenarios(ctx) {
             text: (el.textContent || "").slice(0, 80),
           };
         })()`);
-        const unread =
+        const read =
           playing.status === "playing" &&
           obj.width > 80 &&
           obj.text.includes("FALLBACKTOKEN") &&
-          text.includes("SEENTOKEN") &&
-          !text.includes("FALLBACKTOKEN");
-        const path = save(`bug-object-fallback-${repeat}.json`, { obj, status: playing.status, text, unread });
-        if (unread) await screenshot("bug-object-fallback.png");
+          text.includes("FALLBACKTOKEN") &&
+          text.includes("SEENTOKEN");
+        const path = save(`object-fallback-${repeat}.json`, { obj, status: playing.status, text, read });
+        if (read) await screenshot("object-fallback.png");
         return {
-          ok: unread,
-          detail: unread ? `skipped the ${obj.width}px fallback` : `obj ${JSON.stringify(obj)} text ${text.slice(0, 180)}`,
+          ok: read,
+          detail: read ? `spoke the ${obj.width}px fallback` : `obj ${JSON.stringify(obj)} text ${text.slice(0, 180)}`,
           evidence: path,
         };
       },
     },
     {
-      name: "svg-html-unread",
-      bug: "HTML words inside an SVG drawing are never read",
+      name: "svg-html-read",
       async run(repeat) {
         const { playing, text } = await readPage("svg-html.html", repeat);
         const fo = await evaluate(`(() => {
@@ -261,17 +259,17 @@ export function dec6Scenarios(ctx) {
           const rect = el.getBoundingClientRect();
           return { width: Math.round(rect.width), height: Math.round(rect.height), text: el.textContent };
         })()`);
-        const unread =
+        const read =
           playing.status === "playing" &&
           fo.width > 80 &&
           fo.height > 8 &&
-          text.includes("SEENTOKEN") &&
-          !text.includes("SVGHTMLTOKEN");
-        const path = save(`bug-svg-html-${repeat}.json`, { fo, status: playing.status, text, unread });
-        if (unread) await screenshot("bug-svg-html.png");
+          text.includes("SVGHTMLTOKEN") &&
+          text.includes("SEENTOKEN");
+        const path = save(`svg-html-${repeat}.json`, { fo, status: playing.status, text, read });
+        if (read) await screenshot("svg-html.png");
         return {
-          ok: unread,
-          detail: unread ? `skipped the ${fo.width}×${fo.height} html inside the drawing` : `fo ${JSON.stringify(fo)} text ${text.slice(0, 180)}`,
+          ok: read,
+          detail: read ? `spoke the ${fo.width}×${fo.height} html inside the drawing` : `fo ${JSON.stringify(fo)} text ${text.slice(0, 180)}`,
           evidence: path,
         };
       },

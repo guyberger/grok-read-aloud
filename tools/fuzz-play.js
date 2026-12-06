@@ -618,8 +618,7 @@ export function playScenarios(ctx) {
       },
     },
     {
-      name: "iframe-article-skipped",
-      bug: "A same-origin iframe article is skipped and only the outer caption is read",
+      name: "iframe-article-read",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: false });
         await navigate(`iframe.html?seed=${SEED}&r=${repeat}`);
@@ -639,21 +638,17 @@ export function playScenarios(ctx) {
             };
           })()
         `);
-        const skipped = playing.status === "playing"
+        const read = playing.status === "playing"
           && box.height > 100
           && box.inner.includes("inner sluice")
-          && !text.includes("inner sluice")
+          && text.includes("inner sluice")
           && text.includes("outside caption");
-        const path = save(`bug-iframe-skipped-${repeat}.json`, { seed: SEED, status: playing.status, word: playing.word, text, box, skipped });
-        save("bug-iframe-skipped.json", { seed: SEED, status: playing.status, word: playing.word, text, box });
-        if (skipped) {
-          await screenshot(`bug-iframe-skipped-${repeat}.png`);
-          await screenshot("bug-iframe-skipped.png");
-        }
+        const path = save(`iframe-article-${repeat}.json`, { seed: SEED, status: playing.status, word: playing.word, text, box, read });
+        if (read) await screenshot("iframe-article.png");
         return {
-          ok: skipped,
-          detail: skipped
-            ? `spoke only "${text.trim()}" while the ${box.width}×${box.height} frame showed the article`
+          ok: read,
+          detail: read
+            ? `spoke the article in the ${box.width}×${box.height} frame`
             : `status ${playing.status} text ${text.slice(0, 120)} frame ${box.height}`,
           evidence: path,
         };

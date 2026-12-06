@@ -1097,6 +1097,9 @@
   // an author can change `counter-reset` between reads.
   let counterFull = new WeakMap();
   let countedDocs = new WeakSet();
+  // Whether a failed <object> is showing its fallback. Reset per extract:
+  // the resource can finish loading between reads.
+  let objectFallbackOf = new WeakMap();
   // Nesting depth of open-quote / close-quote while one walk is in tree order.
   let quoteDepth = 0;
 
@@ -2682,6 +2685,73 @@
     return found;
   }
 
+  /**
+   * Whether `element` is a word drawn inside an SVG, or HTML in a foreignObject.
+   * A `<title>` or `<desc>` stops the walk before the `<svg>` and stays out.
+   */
+  function svgShowsWords(element) {
+    for (let current = element; current && isElementNode(current); current = flatParent(current)) {
+      const tag = tagOf(current);
+      if (tag === "TEXT" || tag === "TSPAN" || tag === "TEXTPATH" || tag === "FOREIGNOBJECT") return true;
+      if (tag === "SVG") return false;
+    }
+    return false;
+  }
+
+  /**
+   * Whether `element` is showing the fallback inside an `<object>`.
+   * A loaded resource replaces that fallback, and the children then have no box.
+   */
+  function objectShowsFallback(element) {
+    const known = objectFallbackOf.get(element);
+    if (known !== undefined) return known;
+    const range = element.ownerDocument.createRange();
+    let shown = false;
+    const kids = element.childNodes;
+    for (let i = 0; kids && i < kids.length && !shown; i += 1) {
+      const child = kids[i];
+      try {
+        if (child.nodeType === Node.TEXT_NODE) {
+          if (!String(child.data || "").trim()) continue;
+          range.selectNodeContents(child);
+        } else if (isElementNode(child)) range.selectNode(child);
+        else continue;
+      } catch {
+        continue;
+      }
+      for (const rect of range.getClientRects()) {
+        if (rect.width > COLLAPSED_PX && rect.height > COLLAPSED_PX) {
+          shown = true;
+          break;
+        }
+      }
+    }
+    objectFallbackOf.set(element, shown);
+    return shown;
+  }
+
+  // How many same-origin frames a read will enter. One more than that is a
+  // page framing itself, and the words would be spoken twice.
+  const MAX_FRAME_DEPTH = 2;
+
+  /**
+   * The body of a visible same-origin frame, or null.
+   * A cross-origin frame throws or has no document, and stays skipped.
+   */
+  function frameBody(iframe, seenDocs, depth, cache) {
+    if (!isElementNode(iframe) || tagOf(iframe) !== "IFRAME") return null;
+    if (depth >= MAX_FRAME_DEPTH || !visible(iframe, cache)) return null;
+    let doc = null;
+    try {
+      doc = iframe.contentDocument;
+      if (!doc || doc === document || seenDocs.has(doc) || !doc.body) return null;
+      void doc.body.childNodes.length;
+    } catch {
+      return null;
+    }
+    return doc.body;
+  }
+
   function collectTextNodes(
     root,
     range,
@@ -2713,7 +2783,15 @@
         if (!isElementNode(el)) continue;
         const tag = tagOf(el);
         if (FORMULA_NOISE.has(tag)) return true;
-        if (SKIP_TAGS.has(tag)) return true;
+        if (SKIP_TAGS.has(tag)) {
+          // A failed <object> lays its fallback out. A loaded one (an image,
+          // a PDF, a plugin) replaces that fallback and stays skipped.
+          if (tag === "OBJECT" && objectShowsFallback(el)) continue;
+          // Words in <text>/<tspan> and HTML in a <foreignObject> are on the
+          // page. A <title>, a <desc>, and a path drawing are not a sentence.
+          if (tag === "SVG" && svgShowsWords(element)) continue;
+          return true;
+        }
         if (skipRuby && RUBY_ANNOTATION.has(tag)) return true;
         if (!readCodeBlocks && CODE_TAGS.has(tag) && inCodeBlock(el)) return true;
         if (el !== root && marksChrome(el, tag, chromeTags)) return true;
@@ -2889,13 +2967,18 @@
 
     // Parents before children, then the element again on the way out, so a
     // ::before lands in front of the element's words and a ::after behind them.
+    // A same-origin iframe is entered as its own document, up to a couple of
+    // levels, and left again so a frame that frames the page cannot recurse.
+    const seenDocs = new Set();
+    let frameDepth = 0;
     const stack = [];
     const seed = composedKids(root);
     for (let i = seed.length - 1; i >= 0; i -= 1) stack.push({ node: seed[i], phase: "enter" });
     while (stack.length) {
       const frame = stack.pop();
       const node = frame.node;
-      if (frame.phase === "leave") {
+      if (frame.phase === "leave" || frame.phase === "leave-frame") {
+        if (frame.phase === "leave-frame") frameDepth -= 1;
         if (isElementNode(node)) noteAfter(node);
         continue;
       }
@@ -2908,8 +2991,15 @@
         if (alt) slices.push(alt);
       }
       if (isElementNode(node)) noteBefore(node);
-      stack.push({ node, phase: "leave" });
-      const nested = composedKids(node);
+      const body = isElementNode(node) ? frameBody(node, seenDocs, frameDepth, cache) : null;
+      if (body) {
+        seenDocs.add(body.ownerDocument);
+        frameDepth += 1;
+        stack.push({ node, phase: "leave-frame" });
+      } else {
+        stack.push({ node, phase: "leave" });
+      }
+      const nested = body ? composedKids(body) : composedKids(node);
       for (let i = nested.length - 1; i >= 0; i -= 1) stack.push({ node: nested[i], phase: "enter" });
     }
     for (const piece of pendingBefore) slices.push(generatedSlice(piece));
@@ -3544,6 +3634,7 @@
     whiteSpaceOf = new WeakMap();
     counterFull = new WeakMap();
     countedDocs = new WeakSet();
+    objectFallbackOf = new WeakMap();
     quoteDepth = 0;
     const options = { readCodeBlocks };
     const picked = scope === "selection" ? selectionTarget() : null;
@@ -3845,9 +3936,12 @@
     while (to >= from && charNodes[to] < 0) to -= 1;
     if (from > to) return null;
 
-    const range = document.createRange();
     const startSlice = slices[charNodes[from]];
     const endSlice = slices[charNodes[to]];
+    const owner = (startSlice.box || startSlice.node)?.ownerDocument || document;
+    const endOwner = (endSlice.box || endSlice.node)?.ownerDocument || document;
+    if (owner !== endOwner) return null;
+    const range = owner.createRange();
     try {
       // A formula with no letters of its own is one drawing, so the whole
       // of it highlights together. Letters on the page highlight as letters.
