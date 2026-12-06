@@ -432,8 +432,7 @@ export function seedScenarios(ctx) {
       },
     },
     {
-      name: "svg-text-skipped",
-      bug: "Words drawn as SVG text are never read",
+      name: "svg-text-read",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`svg-words.html?seed=${SEED}&r=${repeat}`);
@@ -447,13 +446,13 @@ export function seedScenarios(ctx) {
         await control("start", { scope: "page", from: "start" });
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 12000);
         const text = await readUntil("SEENTOKEN");
-        const skipped = label.width > 40 && label.height > 8 && text.includes("SEENTOKEN") && !text.includes("SVGTOKEN") && playing.status === "playing";
-        const path = save(`bug-svg-text-${repeat}.json`, { seed: SEED, label, status: playing.status, spoken: text.slice(0, 300) });
-        if (skipped) await screenshot(`bug-svg-text-${repeat}.png`);
+        const read = label.width > 40 && label.height > 8 && text.includes("SEENTOKEN") && text.includes("SVGTOKEN") && playing.status === "playing";
+        const path = save(`svg-text-${repeat}.json`, { seed: SEED, label, status: playing.status, spoken: text.slice(0, 300) });
+        if (read) await screenshot("svg-text.png");
         return {
-          ok: skipped,
-          detail: skipped
-            ? `the SVG label is ${label.width}×${label.height} and was not spoken`
+          ok: read,
+          detail: read
+            ? `the SVG label is ${label.width}×${label.height} and was spoken`
             : `status ${playing.status} label ${JSON.stringify(label)} spoken ${text.slice(0, 140)}`,
           evidence: path,
         };

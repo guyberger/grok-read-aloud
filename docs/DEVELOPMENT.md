@@ -999,6 +999,18 @@ glyph-only generated string stays silent. A label that is the only thing
 in its block is its own sentence, even when the block has no text node:
 an empty line that reads "KICKER" does not glue onto the paragraph under it.
 
+What the page shows inside a replaced element is read when that is the
+thing on the screen. An `<object>` whose resource failed lays its fallback
+out, and that sentence is spoken; a loaded object — a picture, a PDF, a
+plugin — replaces the fallback, and the fallback stays skipped. Words in
+an SVG `<text>` (and HTML inside a `<foreignObject>`) are read and
+highlighted on those words. An SVG `<title>` or `<desc>`, and a drawing
+made of paths, is not a sentence. A visible same-origin `<iframe>` is
+read with the page, including the article inside it. The spoken word is
+highlighted in the frame. A click inside the frame does not move the
+read: the gesture stays in the frame's document, and the hand cursor is
+not offered there. A cross-origin frame stays skipped.
+
 ### Citation markers
 
 A referenced sentence is the sentence. The `[1]` at the end of a clause is not
@@ -2085,6 +2097,11 @@ plays, so that playback is really tested — out of the speakers.
   source is read as that source, because that is the text the page provided.
   An SVG formula is highlighted as one drawing, since its glyphs are not
   characters. See [Formulas](#formulas).
+- **A click inside a same-origin frame does not move the read.** The
+  frame's article is spoken with the page, and the word is highlighted
+  inside the frame, but the click stays in the frame's document. The hand
+  cursor is not shown there. A cross-origin frame is not read. See
+  [Picking the text to read](#picking-the-text-to-read).
 - **A ruby annotation is not read with the word.** The base text is spoken.
   The reading above it, and the fallback parentheses, are left out, including
   when the page has put those parentheses on the screen. A selection of the
