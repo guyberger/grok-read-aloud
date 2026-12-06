@@ -131,43 +131,39 @@ export function dec6Scenarios(ctx) {
 
   return [
     {
-      name: "counter-number-unspoken",
-      bug: "A step number drawn with a CSS counter is never spoken",
+      name: "counter-number-spoken",
       async run(repeat) {
         const { playing, text } = await readPage("counter-steps.html", repeat);
         const before = await evaluate(`getComputedStyle(document.getElementById("one"), "::before").content`);
-        const missing =
+        const spoken =
           playing.status === "playing" &&
           before.includes("counter") &&
-          text.includes("ITEMTOKEN") &&
-          text.includes("NEXTOKEN") &&
-          !/1[\s.].*ITEMTOKEN/.test(text) &&
-          !/2[\s.].*NEXTOKEN/.test(text);
-        const path = save(`bug-counter-number-${repeat}.json`, { before, status: playing.status, text, missing });
-        if (missing) await screenshot("bug-counter-number.png");
+          /1[\s.].*ITEMTOKEN/.test(text) &&
+          /2[\s.].*NEXTOKEN/.test(text);
+        const path = save(`counter-number-${repeat}.json`, { before, status: playing.status, text, spoken });
+        if (spoken) await screenshot("counter-number.png");
         return {
-          ok: missing,
-          detail: missing ? "spoke the steps with the painted 1. and 2. left out" : `before ${before} text ${text.slice(0, 180)}`,
+          ok: spoken,
+          detail: spoken ? "spoke the counted steps as 1. and 2." : `before ${before} text ${text.slice(0, 180)}`,
           evidence: path,
         };
       },
     },
     {
-      name: "custom-marker-replaced",
-      bug: "A custom list marker is spoken as a number the page does not show",
+      name: "custom-marker-spoken",
       async run(repeat) {
         const { playing, text } = await readPage("custom-marker.html", repeat);
         const marker = await evaluate(`getComputedStyle(document.getElementById("one"), "::marker").content`);
-        const replaced =
+        const spoken =
           playing.status === "playing" &&
           marker.includes("STEP") &&
-          /1[\s.].*ITEMTOKEN/.test(text) &&
-          !text.includes("STEP");
-        const path = save(`bug-custom-marker-${repeat}.json`, { marker, status: playing.status, text, replaced });
-        if (replaced) await screenshot("bug-custom-marker.png");
+          text.includes("STEP") &&
+          !/1[\s.].*ITEMTOKEN/.test(text);
+        const path = save(`custom-marker-${repeat}.json`, { marker, status: playing.status, text, spoken });
+        if (spoken) await screenshot("custom-marker.png");
         return {
-          ok: replaced,
-          detail: replaced ? `spoke a 1. while the marker was ${marker}` : `marker ${marker} text ${text.slice(0, 180)}`,
+          ok: spoken,
+          detail: spoken ? `spoke the marker ${marker}` : `marker ${marker} text ${text.slice(0, 180)}`,
           evidence: path,
         };
       },
@@ -281,41 +277,40 @@ export function dec6Scenarios(ctx) {
       },
     },
     {
-      name: "arabic-indic-unnumbered",
-      bug: "A list numbered outside the Latin styles is spoken without its numbers",
+      name: "arabic-indic-numbered",
       async run(repeat) {
         const { playing, text } = await readPage("arabic-indic.html", repeat);
         const style = await evaluate(`getComputedStyle(document.getElementById("ol")).listStyleType`);
-        const bare =
+        const numbered =
           playing.status === "playing" &&
           style === "arabic-indic" &&
-          text.includes("ITEMTOKEN") &&
-          !/[\u0660-\u0669]/.test(text) &&
+          /[\u0660-\u0669].*ITEMTOKEN/.test(text) &&
           !/1[\s.].*ITEMTOKEN/.test(text);
-        const path = save(`bug-arabic-indic-${repeat}.json`, { style, status: playing.status, text, bare });
-        if (bare) await screenshot("bug-arabic-indic.png");
+        const path = save(`arabic-indic-${repeat}.json`, { style, status: playing.status, text, numbered });
+        if (numbered) await screenshot("arabic-indic.png");
         return {
-          ok: bare,
-          detail: bare ? "spoke the items with the Arabic-Indic numerals left out" : `style ${style} text ${text.slice(0, 180)}`,
+          ok: numbered,
+          detail: numbered ? "spoke the Arabic-Indic numerals in front of the items" : `style ${style} text ${text.slice(0, 180)}`,
           evidence: path,
         };
       },
     },
     {
-      name: "empty-label-glued",
-      bug: "A label on an empty line is glued to the next word",
+      name: "empty-label-separate",
       async run(repeat) {
         const { playing, text } = await readPage("empty-label.html", repeat);
         const label = await evaluate(`getComputedStyle(document.getElementById("kicker"), "::before").content`);
-        const glued =
+        const separate =
           playing.status === "playing" &&
           label.includes("KICKERTOKEN") &&
-          text.includes("KICKERTOKENSTORYTOKEN");
-        const path = save(`bug-empty-label-${repeat}.json`, { label, status: playing.status, text, glued });
-        if (glued) await screenshot("bug-empty-label.png");
+          text.includes("KICKERTOKEN") &&
+          text.includes("STORYTOKEN") &&
+          !text.includes("KICKERTOKENSTORYTOKEN");
+        const path = save(`empty-label-${repeat}.json`, { label, status: playing.status, text, separate });
+        if (separate) await screenshot("empty-label.png");
         return {
-          ok: glued,
-          detail: glued ? "spoke KICKERTOKENSTORYTOKEN as one word" : `label ${label} text ${text.slice(0, 180)}`,
+          ok: separate,
+          detail: separate ? "spoke the empty-line label as its own line" : `label ${label} text ${text.slice(0, 180)}`,
           evidence: path,
         };
       },
@@ -354,8 +349,7 @@ export function dec6Scenarios(ctx) {
       },
     },
     {
-      name: "quote-marks-unspoken",
-      bug: "Quotation marks around a quotation are never spoken",
+      name: "quote-marks-spoken",
       async run(repeat) {
         const { playing, text } = await readPage("quote-marks.html", repeat);
         const box = await evaluate(`(() => {
@@ -369,18 +363,17 @@ export function dec6Scenarios(ctx) {
             boxW: Math.round(q.getBoundingClientRect().width),
           };
         })()`);
-        const bare =
+        const spoken =
           playing.status === "playing" &&
           box.before === "open-quote" &&
           box.after === "close-quote" &&
           box.boxW > box.textW + 4 &&
-          text.includes("QUOTETOKEN") &&
-          !/[“”„«»"']/.test(text);
-        const path = save(`bug-quote-marks-${repeat}.json`, { box, status: playing.status, text, bare });
-        if (bare) await screenshot("bug-quote-marks.png");
+          /[“”„«»"].*QUOTETOKEN/.test(text);
+        const path = save(`quote-marks-${repeat}.json`, { box, status: playing.status, text, spoken });
+        if (spoken) await screenshot("quote-marks.png");
         return {
-          ok: bare,
-          detail: bare ? `spoke the quotation with the marks left out (box ${box.boxW}px, words ${box.textW}px)` : `box ${JSON.stringify(box)} text ${text.slice(0, 180)}`,
+          ok: spoken,
+          detail: spoken ? "spoke the quotation marks around the quotation" : `box ${JSON.stringify(box)} text ${text.slice(0, 180)}`,
           evidence: path,
         };
       },

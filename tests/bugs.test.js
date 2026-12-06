@@ -3045,7 +3045,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const COUNTER_BUG = "A step number drawn with a CSS counter is never spoken";
-  test(COUNTER_BUG, { skip, todo: COUNTER_BUG }, async () => {
+  test(COUNTER_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(COUNTER_HTML);
       const before = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("one"), "::before").content`);
@@ -3063,7 +3063,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const MARKER_BUG = "A custom list marker is spoken as a number the page does not show";
-  test(MARKER_BUG, { skip, todo: MARKER_BUG }, async () => {
+  test(MARKER_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(MARKER_HTML);
       const marker = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("one"), "::marker").content`);
@@ -3071,6 +3071,25 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.match(result.text, /STEP/);
       assert.equal(/1[\s.].*ITEMTOKEN/.test(result.text), false, result.text);
     }
+  });
+
+  test("a decorative marker and a counted footnote stay unspoken", { skip }, async () => {
+    const html = `<style>
+      article { counter-reset: fn; }
+      ol.glyph li::marker { content: "✓ "; }
+      .fn { counter-increment: fn; }
+      .fn::before { content: "[" counter(fn) "]"; }
+    </style><article>
+      <ol class="glyph"><li>GLYPHITEM the wheel turns and the elm peg holds.</li></ol>
+      <p>The pond<span class="fn"></span>lasts through the season and the keeper writes the hour.</p>
+      <p>SEENTOKEN the keeper writes the visible ledger line.</p>
+    </article>`;
+    const result = await laidOut(html);
+    assert.match(result.text, /GLYPHITEM/);
+    assert.equal(/1[\s.].*GLYPHITEM/.test(result.text), false, result.text);
+    assert.equal(result.text.includes("✓"), false, result.text);
+    assert.match(result.text, /pond lasts/);
+    assert.equal(result.text.includes("[1]"), false, result.text);
   });
 
   const VERTICAL_HTML = `<style>#cols{display:flex;flex-direction:column;writing-mode:vertical-rl;height:240px;width:460px;gap:12px}#cols p{margin:0;height:220px}</style><article><div id="cols"><p id="first">FIRSTTOKEN written first and painted in the right column.</p><p id="second">SECONDTOKEN written second and painted in the left column.</p></div><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
@@ -3180,7 +3199,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const SCRIPT_BUG = "A list numbered outside the Latin styles is spoken without its numbers";
-  test(SCRIPT_BUG, { skip, todo: SCRIPT_BUG }, async () => {
+  test(SCRIPT_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const arabic = await laidOut(ARABIC_HTML);
       const arabicStyle = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("ol")).listStyleType`);
@@ -3202,7 +3221,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const LABEL_BUG = "A label on an empty line is glued to the next word";
-  test(LABEL_BUG, { skip, todo: LABEL_BUG }, async () => {
+  test(LABEL_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(LABEL_HTML);
       const label = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("kicker"), "::before").content`);
@@ -3265,7 +3284,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const QUOTE_BUG = "Quotation marks around a quotation are never spoken";
-  test(QUOTE_BUG, { skip, todo: QUOTE_BUG }, async () => {
+  test(QUOTE_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(QUOTE_HTML);
       const box = await pages.at(-1).evaluate(`(() => {
