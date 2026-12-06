@@ -1093,6 +1093,12 @@
   let blockOf = new WeakMap();
   let indentOf = new WeakMap();
   let blockBreakOf = new WeakMap();
+  // CSS counters for one document. Reset with the other per-extract caches:
+  // an author can change `counter-reset` between reads.
+  let counterFull = new WeakMap();
+  let countedDocs = new WeakSet();
+  // Nesting depth of open-quote / close-quote while one walk is in tree order.
+  let quoteDepth = 0;
 
   /**
    * Whether `display` is a block container, the box `text-indent` applies to.
@@ -1456,86 +1462,435 @@
 
   const WORD_CHAR = /\p{L}|\p{N}/u;
 
-  // Markers that are an ordinal the page painted in front of a step.
-  // Bullets, disclosure triangles and `none` are not words.
-  const ORDINAL_MARKERS = new Set([
-    "decimal",
-    "decimal-leading-zero",
-    "lower-roman",
-    "upper-roman",
-    "lower-alpha",
-    "upper-alpha",
-    "lower-latin",
-    "upper-latin",
-  ]);
+  // List markers that are a bullet or nothing. Every other predefined style
+  // is an ordinal the page painted in front of the item.
+  const SILENT_MARKERS = new Set(["none", "disc", "circle", "square", "disclosure-open", "disclosure-closed"]);
 
-  /** Quoted strings in a computed `content` value, unescaped. Other tokens are dropped. */
+  /** Ten digits of a positional numeral system, starting at `zero`. */
+  function digitsFrom(zero) {
+    return String.fromCodePoint(...Array.from({ length: 10 }, (_, index) => zero + index));
+  }
+
+  // Predefined numeric counter styles. The spoken marker is these digits,
+  // not a Latin transcription of them.
+  const NUMERIC_STYLES = {
+    decimal: digitsFrom(0x30),
+    "arabic-indic": digitsFrom(0x0660),
+    persian: digitsFrom(0x06f0),
+    bengali: digitsFrom(0x09e6),
+    devanagari: digitsFrom(0x0966),
+    gujarati: digitsFrom(0x0ae6),
+    gurmukhi: digitsFrom(0x0a66),
+    kannada: digitsFrom(0x0ce6),
+    malayalam: digitsFrom(0x0d66),
+    oriya: digitsFrom(0x0b66),
+    tamil: digitsFrom(0x0be6),
+    telugu: digitsFrom(0x0c66),
+    thai: digitsFrom(0x0e50),
+    lao: digitsFrom(0x0ed0),
+    myanmar: digitsFrom(0x1040),
+    khmer: digitsFrom(0x17e0),
+    cambodian: digitsFrom(0x17e0),
+    mongolian: digitsFrom(0x1810),
+  };
+
+  const ALPHABETIC_STYLES = {
+    "lower-alpha": "abcdefghijklmnopqrstuvwxyz",
+    "lower-latin": "abcdefghijklmnopqrstuvwxyz",
+    "upper-alpha": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "upper-latin": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "lower-greek": "αβγδεζηθικλμνξοπρστυφχψω",
+  };
+
+  // Quotation marks a voice can treat as punctuation. Anything else that is
+  // only a glyph — a star, a check, a bullet — stays silent.
+  const QUOTE_ONLY = /^["'“”‘’«»‹›„‚「」『』《》〈〉]+$/u;
+
+  /** One CSS string starting at `start`, and the index just after its close. */
+  function readCssString(content, start) {
+    const quote = content[start];
+    let i = start + 1;
+    let body = "";
+    while (i < content.length && content[i] !== quote) {
+      if (content[i] === "\\" && i + 1 < content.length) {
+        const hex = /^[0-9a-fA-F]{1,6}/.exec(content.slice(i + 1));
+        if (hex) {
+          const code = Number.parseInt(hex[0], 16);
+          if (code) body += String.fromCodePoint(code);
+          i += hex[0].length;
+          if (content[i + 1] === " ") i += 1;
+        } else {
+          i += 1;
+          body += content[i];
+        }
+      } else {
+        body += content[i];
+      }
+      i += 1;
+    }
+    if (i < content.length && content[i] === quote) i += 1;
+    return { value: body, next: i };
+  }
+
+  /** Quoted strings in a computed value, unescaped. Other tokens are dropped. */
   function cssStringValue(content) {
     if (!content || content === "none" || content === "normal") return "";
     let out = "";
     for (let i = 0; i < content.length; i += 1) {
       const quote = content[i];
       if (quote !== '"' && quote !== "'") continue;
+      const parsed = readCssString(content, i);
+      out += parsed.value;
+      i = parsed.next - 1;
+    }
+    return out;
+  }
+
+  function readIdent(content, start) {
+    const match = /^[A-Za-z_][\w-]*/.exec(content.slice(start));
+    if (!match) return null;
+    return { value: match[0], next: start + match[0].length };
+  }
+
+  /** Arguments of a CSS function whose `(` is at `open`, commas included. */
+  function readArgs(content, open) {
+    let i = open + 1;
+    const parts = [];
+    while (i < content.length && content[i] !== ")") {
+      while (i < content.length && /[\s,]/.test(content[i])) i += 1;
+      if (i >= content.length || content[i] === ")") break;
+      if (content[i] === '"' || content[i] === "'") {
+        const parsed = readCssString(content, i);
+        parts.push(parsed.value);
+        i = parsed.next;
+        continue;
+      }
+      const ident = readIdent(content, i);
+      if (ident) {
+        parts.push(ident.value);
+        i = ident.next;
+        continue;
+      }
       i += 1;
-      let body = "";
-      while (i < content.length && content[i] !== quote) {
-        if (content[i] === "\\" && i + 1 < content.length) {
-          const hex = /^[0-9a-fA-F]{1,6}/.exec(content.slice(i + 1));
-          if (hex) {
-            const code = Number.parseInt(hex[0], 16);
-            if (code) body += String.fromCodePoint(code);
-            i += hex[0].length;
-            if (content[i + 1] === " ") i += 1;
-          } else {
-            i += 1;
-            body += content[i];
-          }
-        } else {
-          body += content[i];
-        }
+    }
+    if (content[i] === ")") i += 1;
+    return { parts, next: i };
+  }
+
+  /**
+   * `counter-reset` / `counter-increment` / `counter-set` as name/amount
+   * pairs. A missing amount is `fallback` (0 for a reset, 1 for an increment).
+   */
+  function parseCounterList(value, fallback) {
+    if (!value || value === "none") return [];
+    const parts = value.trim().split(/\s+/);
+    const list = [];
+    for (let i = 0; i < parts.length; i += 1) {
+      const name = parts[i];
+      if (!name || name === "none") continue;
+      let amount = fallback;
+      if (i + 1 < parts.length && /^-?\d+$/.test(parts[i + 1])) {
+        amount = Number(parts[i + 1]);
         i += 1;
       }
-      out += body;
+      list.push({ name, amount });
+    }
+    return list;
+  }
+
+  /**
+   * Innermost-last values of every counter in scope at `element`.
+   *
+   * A reset nests a new counter for the element and its descendants. An
+   * increment changes the counter already in scope, which is why the next
+   * sibling sees it. A counter named for the first time is created here and
+   * does not leak to the next sibling. `::before` is not an element: it
+   * reads the value after this element's own increment.
+   */
+  function buildCounters(doc) {
+    if (!doc?.documentElement || countedDocs.has(doc)) return;
+    countedDocs.add(doc);
+    const stacks = new Map();
+    const visit = (element) => {
+      if (!isElementNode(element)) return;
+      const style = getComputedStyle(element);
+      const undo = [];
+      const pushScope = (name, value) => {
+        let stack = stacks.get(name);
+        let created = false;
+        if (!stack) {
+          stack = [];
+          stacks.set(name, stack);
+          created = true;
+        }
+        stack.push(value);
+        undo.push({ name, created });
+      };
+      for (const { name, amount } of parseCounterList(style.counterReset, 0)) pushScope(name, amount);
+      for (const { name, amount } of parseCounterList(style.counterSet, 0)) {
+        const stack = stacks.get(name);
+        if (!stack || stack.length === 0) pushScope(name, amount);
+        else stack[stack.length - 1] = amount;
+      }
+      for (const { name, amount } of parseCounterList(style.counterIncrement, 1)) {
+        const stack = stacks.get(name);
+        if (!stack || stack.length === 0) pushScope(name, amount);
+        else stack[stack.length - 1] += amount;
+      }
+      const snapshot = new Map();
+      for (const [name, values] of stacks) {
+        if (values.length) snapshot.set(name, values.slice());
+      }
+      counterFull.set(element, snapshot);
+      for (const child of element.children) visit(child);
+      for (let i = undo.length - 1; i >= 0; i -= 1) {
+        const { name, created } = undo[i];
+        const stack = stacks.get(name);
+        stack.pop();
+        if (created && stack.length === 0) stacks.delete(name);
+      }
+    };
+    visit(doc.documentElement);
+  }
+
+  /**
+   * Values of `name` at `element`, outermost first.
+   *
+   * `list-item` is the counter the list marker uses. The engine keeps it
+   * off `counter-reset`, so a `counter(list-item)` falls back to the ordinal
+   * the item is showing, including `start`, `reversed` and `value`.
+   */
+  function counterValues(element, name) {
+    const doc = element?.ownerDocument;
+    if (doc) buildCounters(doc);
+    const values = counterFull.get(element)?.get(name);
+    if (values && values.length) return values;
+    if (name === "list-item") {
+      const implied = [];
+      for (let current = element; current && isElementNode(current); current = flatParent(current)) {
+        if (tagOf(current) !== "LI" || getComputedStyle(current).display !== "list-item") continue;
+        const ordinal = ordinalValue(current);
+        if (ordinal !== null) implied.push(ordinal);
+      }
+      if (implied.length) return implied.reverse();
+    }
+    return [0];
+  }
+
+  function numeric(value, digits) {
+    if (!Number.isFinite(value) || value <= 0) return digits[0];
+    let rest = value;
+    let out = "";
+    const base = digits.length;
+    while (rest > 0) {
+      out = digits[rest % base] + out;
+      rest = Math.floor(rest / base);
+    }
+    return out;
+  }
+
+  function alphabetic(value, symbols) {
+    if (!Number.isFinite(value) || value <= 0) return "";
+    let rest = value;
+    let out = "";
+    const base = symbols.length;
+    while (rest > 0) {
+      rest -= 1;
+      out = symbols[rest % base] + out;
+      rest = Math.floor(rest / base);
     }
     return out;
   }
 
   /**
-   * Whether generated text is a word rather than a citation mark or an icon.
-   * `[1]`, a dagger, a bullet and a star are painted and not spoken. A label
-   * made of letters or digits is.
+   * The counter glyph for `value` in `styleName`, or "" when that style is a
+   * bullet or one this does not know. An unknown style stays blank: speaking
+   * a decimal there would be a number the page does not show.
    */
-  function speaksGenerated(text) {
-    const compact = text.replace(/\s+/gu, "");
-    if (!compact || isCitationMark(compact)) return false;
-    return WORD_CHAR.test(compact);
+  function formatCounter(value, styleName) {
+    const style = (styleName || "decimal").trim().toLowerCase();
+    if (!style || SILENT_MARKERS.has(style)) return "";
+    const negative = value < 0;
+    const magnitude = Math.abs(value);
+    let body = "";
+    if (style === "decimal" || style === "decimal-leading-zero") {
+      body = numeric(magnitude, NUMERIC_STYLES.decimal);
+      if (style === "decimal-leading-zero" && body.length < 2) body = `0${body}`;
+    } else if (NUMERIC_STYLES[style]) {
+      body = numeric(magnitude, NUMERIC_STYLES[style]);
+    } else if (ALPHABETIC_STYLES[style]) {
+      body = alphabetic(magnitude, ALPHABETIC_STYLES[style]) || (magnitude === 0 ? "0" : "");
+    } else if (style === "lower-roman" || style === "upper-roman") {
+      body = romanNumeral(magnitude);
+      if (style === "upper-roman") body = body.toUpperCase();
+    } else {
+      return "";
+    }
+    if (!body) return "";
+    return negative ? `-${body}` : body;
+  }
+
+  /** Language of `element`, for `quotes: auto`. */
+  function languageOf(element) {
+    for (let current = element; current && isElementNode(current); current = flatParent(current)) {
+      const lang = current.lang || current.getAttribute?.("lang");
+      if (lang) return String(lang).toLowerCase();
+    }
+    return String(document.documentElement?.lang || "").toLowerCase();
+  }
+
+  /** Open/close pairs for `quotes: auto`. The element's language picks them. */
+  function autoQuotes(element) {
+    const lang = languageOf(element);
+    const match = (prefix) => lang === prefix || lang.startsWith(`${prefix}-`);
+    if (match("fr") || match("it") || match("es") || match("pt")) return [["«", "»"], ["“", "”"]];
+    if (match("de")) return [["„", "“"], ["‚", "‘"]];
+    if (match("ja") || match("zh")) return [["「", "」"], ["『", "』"]];
+    if (match("ru")) return [["«", "»"], ["„", "“"]];
+    return [["“", "”"], ["‘", "’"]];
+  }
+
+  function quotePairs(element) {
+    const raw = getComputedStyle(element).quotes;
+    if (!raw || raw === "auto") return autoQuotes(element);
+    if (raw === "none") return [["", ""]];
+    const strings = [];
+    for (let i = 0; i < raw.length; i += 1) {
+      if (raw[i] !== '"' && raw[i] !== "'") continue;
+      const parsed = readCssString(raw, i);
+      strings.push(parsed.value);
+      i = parsed.next - 1;
+    }
+    const pairs = [];
+    for (let i = 0; i + 1 < strings.length; i += 2) pairs.push([strings[i], strings[i + 1]]);
+    return pairs.length ? pairs : autoQuotes(element);
+  }
+
+  /** The mark `keyword` inserts, and the nesting change that goes with it. */
+  function quoteGlyph(element, keyword) {
+    const pairs = quotePairs(element);
+    const at = (depth) => pairs[Math.min(Math.max(depth, 0), pairs.length - 1)] || ["", ""];
+    if (keyword === "no-open-quote") {
+      quoteDepth += 1;
+      return "";
+    }
+    if (keyword === "no-close-quote") {
+      quoteDepth = Math.max(0, quoteDepth - 1);
+      return "";
+    }
+    if (keyword === "open-quote") {
+      const glyph = at(quoteDepth)[0];
+      quoteDepth += 1;
+      return glyph;
+    }
+    quoteDepth = Math.max(0, quoteDepth - 1);
+    return at(quoteDepth)[1];
   }
 
   /**
-   * The text of `pseudo` (`::before` or `::after`) when it is a label on
-   * screen, or "" when it is absent, hidden, or only a mark.
+   * The used text of a `content` value: strings, `counter()` / `counters()`,
+   * and quote keywords. `url()` and any other token contribute nothing.
+   * Quote keywords move the nesting depth only when `applyQuotes` is set,
+   * so a hidden mark does not change the quotes of the sentence after it.
+   */
+  function resolveContent(raw, element, { applyQuotes = true } = {}) {
+    let text = "";
+    let fromQuote = false;
+    if (!raw || raw === "none" || raw === "normal") return { text, fromQuote };
+    let i = 0;
+    while (i < raw.length) {
+      while (i < raw.length && /\s/.test(raw[i])) i += 1;
+      if (i >= raw.length) break;
+      if (raw[i] === '"' || raw[i] === "'") {
+        const parsed = readCssString(raw, i);
+        text += parsed.value;
+        i = parsed.next;
+        continue;
+      }
+      const ident = readIdent(raw, i);
+      if (!ident) {
+        i += 1;
+        continue;
+      }
+      i = ident.next;
+      const name = ident.value.toLowerCase();
+      if ((name === "counter" || name === "counters") && raw[i] === "(") {
+        const args = readArgs(raw, i);
+        i = args.next;
+        const counterName = args.parts[0] || "";
+        if (name === "counters") {
+          const sep = args.parts[1] ?? "";
+          const style = args.parts[2] || "decimal";
+          text += counterValues(element, counterName)
+            .map((value) => formatCounter(value, style))
+            .join(sep);
+        } else {
+          const style = args.parts[1] || "decimal";
+          const values = counterValues(element, counterName);
+          text += formatCounter(values[values.length - 1], style);
+        }
+        continue;
+      }
+      if (name === "open-quote" || name === "close-quote" || name === "no-open-quote" || name === "no-close-quote") {
+        if (!applyQuotes) continue;
+        if (name === "open-quote" || name === "close-quote") fromQuote = true;
+        text += quoteGlyph(element, name);
+        continue;
+      }
+      if (raw[i] === "(") {
+        const args = readArgs(raw, i);
+        i = args.next;
+      }
+    }
+    return { text, fromQuote };
+  }
+
+  /**
+   * Whether generated text is spoken.
+   *
+   * A citation mark, a bullet, a star and a check are painted and not
+   * spoken. A label made of letters or digits is. Quotation marks are the
+   * exception: `open-quote` and `close-quote` are punctuation on the words
+   * they wrap, with no word of their own, and every other glyph-only string
+   * stays silent.
+   */
+  function speaksGenerated(text, { quote = false } = {}) {
+    const compact = text.replace(/\s+/gu, "");
+    if (!compact || isCitationMark(compact)) return false;
+    if (WORD_CHAR.test(compact)) return true;
+    return quote && QUOTE_ONLY.test(compact);
+  }
+
+  /**
+   * The text of `pseudo` (`::before` or `::after`) when it is spoken, or ""
+   * when it is absent, hidden, a citation, or only a mark.
    */
   function readPseudo(element, pseudo) {
     const style = getComputedStyle(element, pseudo);
     const raw = style?.content;
     if (!raw || raw === "none" || raw === "normal") return { text: "", citation: false };
-    const value = cssStringValue(raw);
-    const compact = value.replace(/\s+/gu, "");
+    const hidden =
+      style.display === "none" ||
+      style.visibility === "hidden" ||
+      style.visibility === "collapse" ||
+      (cssPx(style.fontSize) ?? 1) <= 0;
+    let inkless = hidden;
+    if (!inkless) {
+      const fill = style.webkitTextFillColor;
+      const paint = fill && fill.toLowerCase() !== "currentcolor" ? fill : style.color;
+      const clip = style.webkitBackgroundClip || style.backgroundClip;
+      const gradientText = clip === "text" && style.backgroundImage && style.backgroundImage !== "none";
+      const shadow = Boolean(style.textShadow && style.textShadow !== "none");
+      const stroke = Number.parseFloat(style.webkitTextStrokeWidth || "0") > 0;
+      inkless = (colorAlpha(paint) ?? 1) <= 0 && !(gradientText || shadow || stroke);
+    }
+    const resolved = resolveContent(raw, element, { applyQuotes: !inkless });
+    const compact = resolved.text.replace(/\s+/gu, "");
     const citation = Boolean(compact) && isCitationMark(compact);
-    if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") {
+    if (inkless || citation || !speaksGenerated(resolved.text, { quote: resolved.fromQuote })) {
       return { text: "", citation };
     }
-    const size = cssPx(style.fontSize);
-    if (size !== null && size <= 0) return { text: "", citation };
-    const fill = style.webkitTextFillColor;
-    const paint = fill && fill.toLowerCase() !== "currentcolor" ? fill : style.color;
-    const clip = style.webkitBackgroundClip || style.backgroundClip;
-    const gradientText = clip === "text" && style.backgroundImage && style.backgroundImage !== "none";
-    const shadow = Boolean(style.textShadow && style.textShadow !== "none");
-    const stroke = Number.parseFloat(style.webkitTextStrokeWidth || "0") > 0;
-    if ((colorAlpha(paint) ?? 1) <= 0 && !(gradientText || shadow || stroke)) return { text: "", citation };
-    if (!speaksGenerated(value)) return { text: "", citation };
-    return { text: value, citation };
+    return { text: resolved.text, citation: false };
   }
 
   function romanNumeral(value) {
@@ -1562,18 +1917,6 @@
         out += glyph;
         rest -= amount;
       }
-    }
-    return out;
-  }
-
-  function alphaNumeral(value) {
-    if (!Number.isFinite(value) || value <= 0) return "";
-    let rest = value;
-    let out = "";
-    while (rest > 0) {
-      rest -= 1;
-      out = String.fromCharCode(97 + (rest % 26)) + out;
-      rest = Math.floor(rest / 26);
     }
     return out;
   }
@@ -1607,31 +1950,38 @@
   }
 
   /**
-   * The ordinal marker painted for `element`, including its trailing space,
-   * or "" for a bullet, `list-style: none`, or an item that is not a list item.
+   * The marker painted for `element`, or "".
+   *
+   * `::marker` content wins when the page gave the marker its own text — a
+   * custom "STEP", or a check that stays silent. `normal` means the marker
+   * is the list style's ordinal. Bullets, disclosure triangles and `none`
+   * are not words. A string used as `list-style-type` is that marker, not
+   * the decimal it replaced.
    */
   function markerLabel(element) {
     if (!isElementNode(element) || tagOf(element) !== "LI") return "";
     const style = getComputedStyle(element);
     if (style.display !== "list-item") return "";
-    const type = style.listStyleType;
-    if (!ORDINAL_MARKERS.has(type)) return "";
+    const marker = getComputedStyle(element, "::marker");
+    const raw = marker?.content;
+    if (raw && raw !== "normal") {
+      if (raw === "none") return "";
+      const resolved = resolveContent(raw, element);
+      if (!speaksGenerated(resolved.text, { quote: resolved.fromQuote })) return "";
+      return resolved.text;
+    }
+    const type = style.listStyleType || "";
+    if (!type || SILENT_MARKERS.has(type)) return "";
+    if (type.includes('"') || type.includes("'")) {
+      const value = cssStringValue(type);
+      if (!speaksGenerated(value)) return "";
+      return /\s$/u.test(value) ? value : `${value} `;
+    }
     const ordinal = ordinalValue(element);
     if (ordinal === null) return "";
-    const negative = ordinal < 0;
-    const magnitude = Math.abs(ordinal);
-    let body = "";
-    if (type === "decimal") body = String(magnitude);
-    else if (type === "decimal-leading-zero") body = String(magnitude).padStart(2, "0");
-    else if (type === "lower-roman" || type === "upper-roman") {
-      body = romanNumeral(magnitude);
-      if (type === "upper-roman") body = body.toUpperCase();
-    } else {
-      body = alphaNumeral(magnitude);
-      if (type === "upper-alpha" || type === "upper-latin") body = body.toUpperCase();
-    }
+    const body = formatCounter(ordinal, type);
     if (!body) return "";
-    return `${negative ? "-" : ""}${body}. `;
+    return `${body}. `;
   }
 
   /**
@@ -2252,6 +2602,19 @@
     return establishes;
   }
 
+  /**
+   * The block box `element` belongs to, including itself.
+   *
+   * A label painted on an empty block has no text node, so the sentence
+   * break has to come from this box rather than from a word inside it.
+   */
+  function owningBlock(element) {
+    for (let current = element; current && isElementNode(current); current = flatParent(current)) {
+      if (establishesBlock(current)) return current;
+    }
+    return document.body;
+  }
+
   function blockAncestor(node) {
     let current = flatParent(node);
     while (current && !establishesBlock(current)) current = flatParent(current);
@@ -2336,6 +2699,7 @@
     };
     const citations = new Map();
     const inert = new Map();
+    quoteDepth = 0;
     // Held-back text stays in the slice list so the words on either side do
     // not run together, and so a selection of nothing else can still read it.
     const heldBack = (element) => skipInert && inInert(element, root, inert);
@@ -2437,9 +2801,34 @@
 
     const slices = [];
     // Labels painted by ::before, and list markers, waiting for the next
-    // real word. They have no text node, so the highlight attaches to that
-    // word rather than to a box the click map cannot resolve.
+    // real word in the same block. They have no text node, so the highlight
+    // attaches to that word. A label whose own box is a different block is
+    // a sentence by itself: an empty line is still a line.
     const pendingBefore = [];
+    const generatedSlice = (piece) => ({
+      node: null,
+      literal: piece.text,
+      box: piece.block,
+      start: 0,
+      end: piece.text.length,
+      gap: false,
+      block: piece.block,
+    });
+    const takePending = (wordBlock, attachSame) => {
+      let prelude = "";
+      const keep = [];
+      for (const piece of pendingBefore) {
+        if (piece.block !== wordBlock) {
+          slices.push(generatedSlice(piece));
+          continue;
+        }
+        if (attachSame) prelude += piece.text;
+        else keep.push(piece);
+      }
+      pendingBefore.length = 0;
+      for (const piece of keep) pendingBefore.push(piece);
+      return prelude;
+    };
     const pushText = (node) => {
       const clipped = clipToSelection(node, range);
       if (!clipped) return;
@@ -2448,10 +2837,10 @@
       const source = widget ? formulas.sourceFor(widget) : null;
       const gap = (skipCitations && inCitation(parent, root, citations)) || heldBack(parent);
       // A citation or an inert run is not a word the label can attach to.
-      // The next spoken word is.
+      // The next spoken word is. A label from another block cannot wait:
+      // it would be glued onto this one.
       const textual = !gap && sliceKind({ node, start: clipped[0], end: clipped[1] }) === "text";
-      const prelude = textual ? pendingBefore.join("") : "";
-      if (textual) pendingBefore.length = 0;
+      const prelude = takePending(owningBlock(parent), textual);
       slices.push({
         node,
         start: clipped[0],
@@ -2472,7 +2861,7 @@
       const before = readPseudo(element, "::before");
       if (before.citation) slices.push({ node: null, gap: true, start: 0, end: 0 });
       const label = `${markerLabel(element)}${before.text}`;
-      if (label) pendingBefore.push(label);
+      if (label) pendingBefore.push({ text: label, block: owningBlock(element) });
     };
 
     const noteAfter = (element) => {
@@ -2488,7 +2877,7 @@
         slice.postlude = `${slice.postlude || ""}${after.text}`;
         return;
       }
-      pendingBefore.push(after.text);
+      pendingBefore.push({ text: after.text, block: owningBlock(element) });
     };
 
     // The root itself is not a descendant. An image asked for by name — a
@@ -2523,6 +2912,7 @@
       const nested = composedKids(node);
       for (let i = nested.length - 1; i >= 0; i -= 1) stack.push({ node: nested[i], phase: "enter" });
     }
+    for (const piece of pendingBefore) slices.push(generatedSlice(piece));
     return slices;
   }
 
@@ -2768,7 +3158,7 @@
         continue;
       }
       const source = sliceText(slice);
-      const block = blockAncestor(source.at);
+      const block = slice.block || blockAncestor(source.at);
       const kind = sliceKind(slice);
       // A blank slice is not a block of its own, and it is not a position to
       // measure the next break from. The following word still sees a `<br>`
@@ -3152,6 +3542,9 @@
     blockBreakOf = new WeakMap();
     paintOrderCache = new WeakMap();
     whiteSpaceOf = new WeakMap();
+    counterFull = new WeakMap();
+    countedDocs = new WeakSet();
+    quoteDepth = 0;
     const options = { readCodeBlocks };
     const picked = scope === "selection" ? selectionTarget() : null;
     if (scope === "selection" && !picked) return null;

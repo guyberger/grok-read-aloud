@@ -974,6 +974,31 @@ A formula is drawn twice, once on the screen and once hidden for assistive
 technology, and neither "skip what is hidden" nor "skip what is aria-hidden"
 can be applied to both copies. See [Formulas](#formulas).
 
+Text the page paints with CSS and never puts in a node is still the page.
+`::before` and `::after` are read when they resolve to words: a quoted
+string, `attr()`, and `counter()` / `counters()`, including the separator
+and the counter style. A counter is the number the page is showing, so
+`counter(step)` in front of a step is "1." and "2.", and a footnote drawn
+as `"[" counter(fn) "]"` is still a citation mark and stays silent. The
+same walk reads `::marker` first. When the page set the marker's own
+content, that string is the marker — "STEP" is spoken, and a check, an
+arrow, a bullet or a star is not. `normal` means the marker is the list
+style. Bullets, disclosure triangles and `list-style: none` stay silent.
+Any other style is spoken in the numerals the page paints, Arabic-Indic
+and Greek included, rather than dropped because it is not a Latin
+`decimal`. A string used as `list-style-type` is that string, not the
+decimal it replaced.
+
+Quotation marks are the one glyph that is spoken anyway. A `<q>` element
+draws `open-quote` and `close-quote`, and dropping those keywords leaves
+the quotation looking like the words around it. The marks are passed
+through as punctuation on the quoted words — `“like this”` — with no word
+and no highlight of their own. The element's `quotes` value supplies the
+glyphs, and `quotes: auto` follows the element's language. Every other
+glyph-only generated string stays silent. A label that is the only thing
+in its block is its own sentence, even when the block has no text node:
+an empty line that reads "KICKER" does not glue onto the paragraph under it.
+
 ### Citation markers
 
 A referenced sentence is the sentence. The `[1]` at the end of a clause is not
