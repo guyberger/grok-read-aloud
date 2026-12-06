@@ -3034,6 +3034,257 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.equal(still, loading, JSON.stringify(run));
     }
   });
+
+  const COUNTER_HTML = `<style>ol.steps{list-style:none;counter-reset:step;padding:0}ol.steps li{counter-increment:step;display:block;margin:0 0 8px}ol.steps li::before{content:counter(step) ". ";font-weight:700}</style><article><ol class="steps"><li id="one">ITEMTOKEN the sluice was shut before the pond filled.</li><li id="two">NEXTOKEN the brake was checked and the elm peg driven home.</li></ol><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+
+  test("a counted step's own words are still read", { skip }, async () => {
+    const result = await laidOut(COUNTER_HTML);
+    assert.match(result.text, /ITEMTOKEN/);
+    assert.match(result.text, /NEXTOKEN/);
+    assert.match(result.text, /SEENTOKEN/);
+  });
+
+  const COUNTER_BUG = "A step number drawn with a CSS counter is never spoken";
+  test(COUNTER_BUG, { skip, todo: COUNTER_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(COUNTER_HTML);
+      const before = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("one"), "::before").content`);
+      assert.match(before, /counter\(step\)/);
+      assert.match(result.text, /1[\s.].*ITEMTOKEN/);
+      assert.match(result.text, /2[\s.].*NEXTOKEN/);
+    }
+  });
+
+  const MARKER_HTML = `<style>ol.custom li::marker{content:"STEP "}</style><article><ol class="custom"><li id="one">ITEMTOKEN the sluice was shut before the pond filled.</li></ol><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+
+  test("a custom marker's item is still read", { skip }, async () => {
+    const result = await laidOut(MARKER_HTML);
+    assert.match(result.text, /ITEMTOKEN/);
+  });
+
+  const MARKER_BUG = "A custom list marker is spoken as a number the page does not show";
+  test(MARKER_BUG, { skip, todo: MARKER_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(MARKER_HTML);
+      const marker = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("one"), "::marker").content`);
+      assert.match(marker, /STEP/);
+      assert.match(result.text, /STEP/);
+      assert.equal(/1[\s.].*ITEMTOKEN/.test(result.text), false, result.text);
+    }
+  });
+
+  const VERTICAL_HTML = `<style>#cols{display:flex;flex-direction:column;writing-mode:vertical-rl;height:240px;width:460px;gap:12px}#cols p{margin:0;height:220px}</style><article><div id="cols"><p id="first">FIRSTTOKEN written first and painted in the right column.</p><p id="second">SECONDTOKEN written second and painted in the left column.</p></div><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+
+  test("vertical columns still contribute their words", { skip }, async () => {
+    const result = await laidOut(VERTICAL_HTML);
+    assert.match(result.text, /FIRSTTOKEN/);
+    assert.match(result.text, /SECONDTOKEN/);
+  });
+
+  const VERTICAL_BUG = "Vertical columns are read from the left";
+  test(VERTICAL_BUG, { skip, todo: VERTICAL_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(VERTICAL_HTML);
+      const cols = await pages.at(-1).evaluate(`(() => {
+        const box = (id) => Math.round(document.getElementById(id).getBoundingClientRect().left);
+        return { first: box("first"), second: box("second"), mode: getComputedStyle(document.getElementById("cols")).writingMode };
+      })()`);
+      assert.equal(cols.mode, "vertical-rl");
+      assert.ok(cols.first > cols.second + 20, JSON.stringify(cols));
+      assert.ok(result.text.indexOf("FIRSTTOKEN") < result.text.indexOf("SECONDTOKEN"), result.text);
+    }
+  });
+
+  const ALT_HTML = `<article><p>The ledger names <img id="pic" alt="WHEELTOKEN the elm wheel at dawn" src="/no-such-picture.png" width="220" height="64"> before the tide turns.</p><p>SEENTOKEN the keeper writes the visible ledger line about the elm peg and the wheel.</p></article>`;
+
+  test("the sentence around a broken image is still read", { skip }, async () => {
+    const result = await laidOut(ALT_HTML);
+    assert.match(result.text, /ledger names/);
+    assert.match(result.text, /before the tide/);
+  });
+
+  const ALT_BUG = "A broken image's alt text is on screen and never read";
+  test(ALT_BUG, { skip, todo: ALT_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(ALT_HTML);
+      const pic = await pages.at(-1).evaluate(`(() => {
+        const img = document.getElementById("pic");
+        const rect = img.getBoundingClientRect();
+        return { alt: img.alt, width: Math.round(rect.width), height: Math.round(rect.height), natural: img.naturalWidth };
+      })()`);
+      assert.equal(pic.natural, 0);
+      assert.ok(pic.width > 80 && pic.height > 16, JSON.stringify(pic));
+      assert.match(pic.alt, /WHEELTOKEN/);
+      assert.match(result.text, /WHEELTOKEN/);
+    }
+  });
+
+  const OBJECT_HTML = `<article><object id="obj" data="/no-such-file.bin" type="application/octet-stream" width="420" height="48">FALLBACKTOKEN the fallback sentence is what the page shows.</object><p>SEENTOKEN the keeper writes the visible ledger line about the elm peg and the wheel.</p></article>`;
+
+  test("the paragraph beside a failed object is still read", { skip }, async () => {
+    const result = await laidOut(OBJECT_HTML);
+    assert.match(result.text, /SEENTOKEN/);
+  });
+
+  const OBJECT_BUG = "Fallback text inside a failed object is on screen and never read";
+  test(OBJECT_BUG, { skip, todo: OBJECT_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      await laidOut(OBJECT_HTML);
+      const result = await pages.at(-1).evaluate(`(async () => {
+        const el = document.getElementById("obj");
+        await new Promise((resolve) => {
+          const done = () => resolve();
+          el.addEventListener("error", done, { once: true });
+          el.addEventListener("load", done, { once: true });
+          setTimeout(done, 800);
+        });
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const width = [...range.getClientRects()].reduce((max, rect) => Math.max(max, rect.width), 0);
+        const doc = globalThis.__readAloud.extract.extract("page");
+        return { width: Math.round(width), text: doc?.text || "" };
+      })()`);
+      assert.ok(result.width > 80, JSON.stringify(result));
+      assert.match(result.text, /SEENTOKEN/);
+      assert.match(result.text, /FALLBACKTOKEN/);
+    }
+  });
+
+  const SVG_HTML = `<article><svg width="460" height="48"><foreignObject x="0" y="0" width="460" height="48"><p xmlns="http://www.w3.org/1999/xhtml" id="fo" style="margin:0">SVGHTMLTOKEN words drawn as html inside the svg.</p></foreignObject></svg><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+
+  test("the caption under an svg drawing is still read", { skip }, async () => {
+    const result = await laidOut(SVG_HTML);
+    assert.match(result.text, /SEENTOKEN/);
+  });
+
+  const SVG_HTML_BUG = "HTML words inside an SVG drawing are never read";
+  test(SVG_HTML_BUG, { skip, todo: SVG_HTML_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(SVG_HTML);
+      const box = await pages.at(-1).evaluate(`(() => {
+        const rect = document.getElementById("fo").getBoundingClientRect();
+        return { width: Math.round(rect.width), height: Math.round(rect.height) };
+      })()`);
+      assert.ok(box.width > 80 && box.height > 8, JSON.stringify(box));
+      assert.match(result.text, /SVGHTMLTOKEN/);
+    }
+  });
+
+  const ARABIC_HTML = `<article><ol id="ol" style="list-style-type:arabic-indic"><li id="one">ITEMTOKEN the sluice was shut before the pond filled.</li><li>NEXTOKEN the brake was checked.</li></ol><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+  const GREEK_HTML = `<article><ol id="ol" style="list-style-type:lower-greek"><li id="one">ITEMTOKEN the sluice was shut before the pond filled.</li></ol><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+
+  test("an Arabic-Indic item's words are still read", { skip }, async () => {
+    const result = await laidOut(ARABIC_HTML);
+    assert.match(result.text, /ITEMTOKEN/);
+    assert.match(result.text, /NEXTOKEN/);
+  });
+
+  const SCRIPT_BUG = "A list numbered outside the Latin styles is spoken without its numbers";
+  test(SCRIPT_BUG, { skip, todo: SCRIPT_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const arabic = await laidOut(ARABIC_HTML);
+      const arabicStyle = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("ol")).listStyleType`);
+      assert.equal(arabicStyle, "arabic-indic");
+      assert.match(arabic.text, /[\u0660-\u0669].*ITEMTOKEN/);
+      const greek = await laidOut(GREEK_HTML);
+      const greekStyle = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("ol")).listStyleType`);
+      assert.equal(greekStyle, "lower-greek");
+      assert.match(greek.text, /α.*ITEMTOKEN/);
+    }
+  });
+
+  const LABEL_HTML = `<style>.kicker::before{content:"KICKERTOKEN"}</style><article><div class="kicker" id="kicker"></div><p>STORYTOKEN the keeper writes the hour in the ledger.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+
+  test("the paragraph after an empty labelled line is still read", { skip }, async () => {
+    const result = await laidOut(LABEL_HTML);
+    assert.match(result.text, /STORYTOKEN/);
+    assert.match(result.text, /SEENTOKEN/);
+  });
+
+  const LABEL_BUG = "A label on an empty line is glued to the next word";
+  test(LABEL_BUG, { skip, todo: LABEL_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(LABEL_HTML);
+      const label = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("kicker"), "::before").content`);
+      assert.match(label, /KICKERTOKEN/);
+      assert.match(result.text, /KICKERTOKEN/);
+      assert.equal(result.text.includes("KICKERTOKENSTORYTOKEN"), false, result.text);
+      assert.ok(
+        result.sentences.some((sentence) => sentence.includes("KICKERTOKEN") && !sentence.includes("STORYTOKEN")),
+        result.sentences,
+      );
+    }
+  });
+
+  test("a selection in ordinary text stays inside that selection", { skip }, async () => {
+    await laidOut(`<article><p id="a">ALPHATOKEN the first paragraph stays outside the selection.</p><p id="b">BRAVOTOKEN the selected paragraph is the only one asked for.</p></article>`);
+    const picked = await pages.at(-1).evaluate(`(() => {
+      const node = document.getElementById("b").firstChild;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      const doc = globalThis.__readAloud.extract.extract("selection");
+      return doc ? doc.text : "";
+    })()`);
+    assert.match(picked, /BRAVOTOKEN/);
+    assert.equal(picked.includes("ALPHATOKEN"), false, picked);
+  });
+
+  test("a selection inside an open shadow root stays inside that selection", { skip }, async () => {
+    const html = `<article id="story"><div id="host"></div><p>OUTTOKEN the rest of the article stays outside the selection. The keeper writes the hour in the ledger and the sluice stays shut.</p></article>`;
+    for (let run = 0; run < 2; run += 1) {
+      await laidOut(html);
+      const result = await pages.at(-1).evaluate(`(() => {
+        const host = document.getElementById("host");
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = "<p id='inside'>SHADOWSEL the shadow sentence is the only one the listener selected.</p>";
+        const node = root.querySelector("#inside").firstChild;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        const selected = globalThis.__readAloud.extract.extract("selection");
+        const page = globalThis.__readAloud.extract.extract("page");
+        const heard = selected || page;
+        return { picked: sel.toString(), selected: selected?.text || "", heard: heard?.text || "" };
+      })()`);
+      assert.match(result.picked, /SHADOWSEL/);
+      assert.match(result.selected, /SHADOWSEL/);
+      assert.equal(result.heard.includes("OUTTOKEN"), false, result.heard);
+    }
+  });
+
+  const QUOTE_HTML = `<article><p>She said <q id="q">QUOTETOKEN the wheel is wet</q> and closed the ledger before the tide turned.</p><p>SEENTOKEN the keeper writes the visible ledger line.</p></article>`;
+
+  test("the words of a quotation are still read", { skip }, async () => {
+    const result = await laidOut(QUOTE_HTML);
+    assert.match(result.text, /QUOTETOKEN the wheel is wet/);
+  });
+
+  const QUOTE_BUG = "Quotation marks around a quotation are never spoken";
+  test(QUOTE_BUG, { skip, todo: QUOTE_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(QUOTE_HTML);
+      const box = await pages.at(-1).evaluate(`(() => {
+        const q = document.getElementById("q");
+        const range = document.createRange();
+        range.selectNodeContents(q);
+        return {
+          before: getComputedStyle(q, "::before").content,
+          after: getComputedStyle(q, "::after").content,
+          textW: Math.round(range.getBoundingClientRect().width),
+          boxW: Math.round(q.getBoundingClientRect().width),
+        };
+      })()`);
+      assert.equal(box.before, "open-quote");
+      assert.equal(box.after, "close-quote");
+      assert.ok(box.boxW > box.textW + 4, JSON.stringify(box));
+      assert.match(result.text, /[“”„«»"]\s*QUOTETOKEN/);
+    }
+  });
 });
 
 const POPUP_STUB = `
