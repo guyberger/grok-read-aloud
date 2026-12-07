@@ -84,10 +84,23 @@ test("nothing the panel does not paint is kept", async () => {
 });
 
 test("an older status cannot overwrite a newer one", async () => {
-  await cache.rememberTabState(7, snapshot({ status: "playing", revision: 2 }));
-  await cache.rememberTabState(7, snapshot({ status: "loading", revision: 4 }));
-  await cache.rememberTabState(7, snapshot({ status: "playing", revision: 2 }));
-  assert.equal((await cache.readTabState(7)).status, "loading");
+  await cache.rememberTabState(7, snapshot({ status: "playing", revision: 2, documentSeq: 3 }));
+  await cache.rememberTabState(7, snapshot({ status: "loading", revision: 4, documentSeq: 3 }));
+  await cache.rememberTabState(7, snapshot({ status: "playing", revision: 2, documentSeq: 3 }));
+  const read = await cache.readTabState(7);
+  assert.equal(read.status, "loading");
+  assert.equal(read.revision, 4);
+  assert.equal(read.documentSeq, 3);
+});
+
+test("a new document replaces a higher revision from the page before it", async () => {
+  await cache.rememberTabState(7, snapshot({ status: "idle", title: "Chunked mill", revision: 8, documentSeq: 1 }));
+  await cache.rememberTabState(7, snapshot({ status: "playing", title: "Other page", revision: 2, documentSeq: 2 }));
+  await cache.rememberTabState(7, snapshot({ status: "idle", title: "Chunked mill", revision: 9, documentSeq: 1 }));
+  const read = await cache.readTabState(7);
+  assert.equal(read.status, "playing");
+  assert.equal(read.title, "Other page");
+  assert.equal(read.documentSeq, 2);
 });
 
 test("a read still loading is remembered as loading", async () => {

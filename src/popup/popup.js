@@ -93,11 +93,39 @@ let authSource = "markup";
 let boundTabId = 0;
 let queuedState = null;
 /**
- * The newest reader revision painted for this tab. A message that was already
- * in flight when a newer one was announced cannot paint over it — the same
- * ordering the session cache uses.
+ * Which document this panel is following, and the newest revision painted for
+ * it. A message already in flight when a newer one was announced cannot paint
+ * over it — the same ordering the session cache uses.
+ *
+ * Revision counts from zero in every document. A navigation therefore arrives
+ * with a smaller number than the page that just left, and dropping it on that
+ * comparison alone leaves the panel on the old page. The document sequence
+ * orders the pages; the revision orders messages inside one page.
  */
+let shownSeq = -1;
 let shownRevision = -1;
+
+/**
+ * Whether `state` is news for the document on screen.
+ *
+ * A sequence below the one already painted is a page this panel has left,
+ * including a message that was in flight across the navigation. The same
+ * sequence with an older revision is a stale report from the current page.
+ * Either one is dropped. Accepting a state records it as what is showing.
+ */
+function newerState(state) {
+  const hasRevision = Number.isFinite(state?.revision);
+  const hasSeq = Number.isFinite(state?.documentSeq);
+  if (!hasRevision && !hasSeq) return true;
+  const seq = hasSeq ? state.documentSeq : Math.max(shownSeq, 0);
+  const revision = hasRevision ? state.revision : shownRevision;
+  if (seq < shownSeq) return false;
+  if (seq === shownSeq && revision < shownRevision) return false;
+  shownSeq = seq;
+  if (hasRevision) shownRevision = revision;
+  return true;
+}
+
 /**
  * Bumped when the speed on screen comes from the reader or from the slider.
  * A settings read that left before that change answers with the old speed,
@@ -118,10 +146,7 @@ const tabReady = ext.tabs
 
 function show(state, source) {
   if (source === "cache" && stateSource === "live") return;
-  if (state && Number.isFinite(state.revision)) {
-    if (state.revision < shownRevision) return;
-    shownRevision = state.revision;
-  }
+  if (state && !newerState(state)) return;
   stateSource = source;
   render(state, { rateFromReader: source === "live" });
 }

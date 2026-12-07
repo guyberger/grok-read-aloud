@@ -429,7 +429,6 @@ export function dec7Scenarios(ctx) {
     },
     {
       name: "dec7-popup-after-nav",
-      bug: "An open popup keeps the previous page and Read pauses the one now playing",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: false });
         await navigate(`dec7-join.html?nav=${SEED}&r=${repeat}`);
@@ -466,17 +465,18 @@ export function dec7Scenarios(ctx) {
             made,
           });
           await screenshot("dec7-popup-after-nav.png").catch(() => {});
-          const popupStale =
+          const followed =
             before.state === "playing" &&
             started.status === "playing" &&
             /OTHERTOKEN|other/i.test(started.word || "") &&
-            view.state !== "playing" &&
-            view.title === "Chunked mill";
+            view.state === "playing" &&
+            view.title === "Other page" &&
+            view.label === "Pause";
           return {
-            ok: popupStale,
-            detail: popupStale
-              ? `popup stayed ${view.state} "${view.title}" (${view.label}) while "${started.word}" was playing; the next click sent ${made} more request(s) and the popup then said ${afterView.state} "${afterView.title}"`
-              : `popup ${view.state} "${view.title}" reader ${started.status} "${started.word}"`,
+            ok: followed,
+            detail: followed
+              ? `popup followed the navigation (${view.state} "${view.title}" ${view.label}) while "${started.word}" was playing`
+              : `popup ${view.state} "${view.title}" (${view.label}) reader ${started.status} "${started.word}"; click then ${afterView.state} "${afterView.title}" (${made} more requests)`,
             evidence: path,
           };
         } finally {

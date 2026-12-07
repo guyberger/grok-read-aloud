@@ -3357,10 +3357,11 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.equal(seen.label, "Resume", JSON.stringify(seen));
   });
 
-  test(POPUP_NAV_BUG, { skip, todo: POPUP_NAV_BUG }, async () => {
+  test(POPUP_NAV_BUG, { skip }, async () => {
     // A navigation starts a new reader, whose revision count starts over.
-    // The popup must follow that page even though the numbers are lower
-    // than the page that just went away. Run twice: it reproduces both times.
+    // The document sequence is what says it is a new page. The popup follows
+    // it even though the revision is lower than the page that just went away,
+    // and a late report from that page cannot paint back over it. Run twice.
     const runs = [];
     for (let run = 0; run < 2; run += 1) {
       const page = await openPopup();
@@ -3377,10 +3378,23 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
                 await new Promise((resolve) => setTimeout(resolve, 20));
               }
             };
+            const view = () => ({
+              state: document.getElementById("status")?.dataset.state || "",
+              title: document.getElementById("page-title")?.textContent || "",
+              label: document.getElementById("toggle-label")?.textContent || "",
+            });
             globalThis.__popupListener?.({
               type: "tabStateChanged",
               tabId: 2,
-              state: { status: "idle", title: "Chunked mill", revision: 8, chunkIndex: 0, chunkCount: 1, rate: 1 },
+              state: {
+                status: "idle",
+                title: "Chunked mill",
+                revision: 8,
+                documentSeq: 1,
+                chunkIndex: 0,
+                chunkCount: 1,
+                rate: 1,
+              },
             });
             await waitFor("Chunked mill");
             globalThis.__popupListener?.({
@@ -3390,25 +3404,39 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
                 status: "playing",
                 title: "Other page",
                 revision: 2,
+                documentSeq: 2,
                 chunkIndex: 0,
                 chunkCount: 1,
                 rate: 1,
                 progress: 0.05,
               },
             });
-            return {
-              state: document.getElementById("status")?.dataset.state || "",
-              title: document.getElementById("page-title")?.textContent || "",
-              label: document.getElementById("toggle-label")?.textContent || "",
-            };
+            const followed = view();
+            globalThis.__popupListener?.({
+              type: "tabStateChanged",
+              tabId: 2,
+              state: {
+                status: "idle",
+                title: "Chunked mill",
+                revision: 12,
+                documentSeq: 1,
+                chunkIndex: 0,
+                chunkCount: 1,
+                rate: 1,
+              },
+            });
+            return { followed, afterLate: view() };
           })()
         `),
       );
     }
     for (const run of runs) {
-      assert.equal(run.state, "playing", JSON.stringify(run));
-      assert.equal(run.title, "Other page", JSON.stringify(run));
-      assert.equal(run.label, "Pause", JSON.stringify(run));
+      assert.equal(run.followed.state, "playing", JSON.stringify(run));
+      assert.equal(run.followed.title, "Other page", JSON.stringify(run));
+      assert.equal(run.followed.label, "Pause", JSON.stringify(run));
+      assert.equal(run.afterLate.state, "playing", JSON.stringify(run));
+      assert.equal(run.afterLate.title, "Other page", JSON.stringify(run));
+      assert.equal(run.afterLate.label, "Pause", JSON.stringify(run));
     }
   });
 
