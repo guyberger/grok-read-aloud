@@ -339,21 +339,42 @@
   }
 
   /**
+   * Which way the blocks and the lines of `style` run.
+   *
+   * Horizontal text stacks lines downward and reads across them following
+   * `direction`. Vertical writing modes swap the axes: `vertical-rl` and
+   * `sideways-rl` stack columns from the right, `vertical-lr` and
+   * `sideways-lr` from the left. `direction` still decides the inline
+   * direction inside a column.
+   */
+  function paintAxes(style) {
+    const mode = String(style.writingMode || "");
+    const vertical = mode.startsWith("vertical") || mode.startsWith("sideways");
+    return {
+      vertical,
+      columnsFromRight: mode === "vertical-rl" || mode === "sideways-rl",
+      inlineFromRight: style.direction === "rtl",
+    };
+  }
+
+  /**
    * Reading order for two painted boxes.
    *
-   * Horizontal text goes down the page, then across the line. The cross
-   * direction follows `direction`, so a row in an RTL container is read
-   * from the right. Vertical writing modes swap the two axes.
+   * The block axis comes first — down the page, or across the columns — and
+   * the inline axis breaks a tie inside one line or one column.
    */
-  function comparePaint(a, b, vertical, rtl) {
-    if (vertical) {
+  function comparePaint(a, b, axes) {
+    if (!axes.vertical) {
       if (Math.abs(a.top - b.top) > bandSlop(a.height, b.height)) return a.top - b.top;
       const delta = a.left - b.left;
-      return rtl ? -delta : delta;
+      return axes.inlineFromRight ? -delta : delta;
     }
-    if (Math.abs(a.left - b.left) > bandSlop(a.width, b.width)) return a.left - b.left;
+    if (Math.abs(a.left - b.left) > bandSlop(a.width, b.width)) {
+      const delta = a.left - b.left;
+      return axes.columnsFromRight ? -delta : delta;
+    }
     const delta = a.top - b.top;
-    return rtl ? -delta : delta;
+    return axes.inlineFromRight ? -delta : delta;
   }
 
   /**
@@ -384,8 +405,7 @@
     }
     if (slots.length < 2 || slots.length > MAX_REORDER) return kids;
 
-    const vertical = !String(style.writingMode || "").startsWith("vertical");
-    const rtl = style.direction === "rtl";
+    const axes = paintAxes(style);
     const placed = [];
     for (const index of slots) {
       const rect = kids[index].getBoundingClientRect();
@@ -396,7 +416,7 @@
 
     const ordered = placed
       .slice()
-      .sort((a, b) => comparePaint(a.rect, b.rect, vertical, rtl) || a.index - b.index);
+      .sort((a, b) => comparePaint(a.rect, b.rect, axes) || a.index - b.index);
     let changed = false;
     for (let i = 1; i < ordered.length; i += 1) {
       if (ordered[i].index < ordered[i - 1].index) {
@@ -1444,12 +1464,41 @@
     const link = element.tagName === "A" ? element : element.querySelector("a[href]");
     if (!link) return false;
     const href = link.getAttribute("href") || "";
-    // A number that links at a fragment, or that a superscript exists only
-    // to carry, is a note. The same number with nowhere to go is an exponent.
-    if (href.startsWith("#")) return true;
+    // A bare number that points at a note is a mark. The same number pointing
+    // at a section — "see section 2" — is a word of the sentence. A superscript
+    // exists to carry a mark either way; a bare superscript digit with nowhere
+    // to go is an exponent and is kept by the checks above never matching it.
+    if (linksToNote(href)) return true;
     if (element.tagName === "SUP" || element.tagName === "SUB") return true;
     const parent = link.parentElement?.tagName;
     return parent === "SUP" || parent === "SUB";
+  }
+
+  /**
+   * Whether a fragment points at a note rather than at a section.
+   *
+   * `#fn1`, `#note-2` and `#cite_note-4` are notes. `#brake` is the heading a
+   * sentence names, and the number in the link is part of that sentence.
+   * A target the page has labelled as notes counts too, whatever its id.
+   */
+  function linksToNote(href) {
+    if (!href.startsWith("#")) return false;
+    let id = href.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      // Keep the raw fragment.
+    }
+    if (!id) return false;
+    if (/^(?:cite[-_]|fn|footnote|endnote|noteref|note|ref)(?=$|[-_.:\d])/i.test(id)) return true;
+    const target = document.getElementById(id);
+    if (!target) return false;
+    if (CITE_ROLES.has(target.getAttribute("role")) || hasCitationClass(target)) return true;
+    let home = target.parentElement;
+    for (let hop = 0; home && hop < 6; hop += 1, home = home.parentElement) {
+      if (hasCitationClass(home)) return true;
+    }
+    return false;
   }
 
   /** Whether a text node's element sits inside a citation marker. Memoised. */

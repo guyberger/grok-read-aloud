@@ -170,25 +170,24 @@ export function dec6Scenarios(ctx) {
     },
     {
       name: "vertical-columns-reversed",
-      bug: "Vertical columns are read from the left",
       async run(repeat) {
         const { playing, text } = await readPage("vertical-columns.html", repeat);
         const cols = await evaluate(`(() => {
           const box = (id) => Math.round(document.getElementById(id).getBoundingClientRect().left);
           return { first: box("first"), second: box("second"), mode: getComputedStyle(document.getElementById("cols")).writingMode };
         })()`);
-        const reversed =
+        const ordered =
           playing.status === "playing" &&
           cols.mode === "vertical-rl" &&
           cols.first > cols.second + 20 &&
-          text.indexOf("SECONDTOKEN") !== -1 &&
-          text.indexOf("SECONDTOKEN") < text.indexOf("FIRSTTOKEN");
-        const path = save(`bug-vertical-columns-${repeat}.json`, { cols, status: playing.status, text, reversed });
-        if (reversed) await screenshot("bug-vertical-columns.png");
+          text.indexOf("FIRSTTOKEN") !== -1 &&
+          text.indexOf("FIRSTTOKEN") < text.indexOf("SECONDTOKEN");
+        const path = save(`bug-vertical-columns-${repeat}.json`, { cols, status: playing.status, text, ordered });
+        if (ordered) await screenshot("bug-vertical-columns.png");
         return {
-          ok: reversed,
-          detail: reversed
-            ? `read the left column (x=${cols.second}) before the right column (x=${cols.first})`
+          ok: ordered,
+          detail: ordered
+            ? `read the right column (x=${cols.first}) before the left column (x=${cols.second})`
             : `cols ${JSON.stringify(cols)} text ${text.slice(0, 180)}`,
           evidence: path,
         };
