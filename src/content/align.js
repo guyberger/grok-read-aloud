@@ -692,8 +692,55 @@
     return tokens;
   }
 
+  /**
+   * Scripts that do not put a space between words. A run of them is one
+   * token to a splitter that only knows whitespace, and the highlight then
+   * sits on the whole paragraph for as long as that paragraph is spoken.
+   */
+  const UNSPACED_SCRIPT =
+    /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}|\p{Script=Thai}|\p{Script=Lao}|\p{Script=Khmer}|\p{Script=Myanmar}/u;
+
+  let segmenter;
+  function wordSegmenter() {
+    if (segmenter !== undefined) return segmenter;
+    try {
+      segmenter =
+        typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+          ? new Intl.Segmenter(undefined, { granularity: "word" })
+          : null;
+    } catch {
+      segmenter = null;
+    }
+    return segmenter;
+  }
+
   function words(text) {
-    return tokenRanges(text, (value, i) => i + 1 >= value.length || isSpace(value[i + 1]));
+    const tokens = tokenRanges(text, (value, i) => i + 1 >= value.length || isSpace(value[i + 1]));
+    const segment = wordSegmenter();
+    if (!segment) return tokens;
+    const out = [];
+    for (const token of tokens) {
+      const slice = text.slice(token.start, token.end);
+      if (!UNSPACED_SCRIPT.test(slice)) {
+        out.push(token);
+        continue;
+      }
+      for (const part of segment.segment(slice)) {
+        const start = token.start + part.index;
+        const end = start + part.segment.length;
+        if (end <= start) continue;
+        // Punctuation stays with the word it closes, the way "tide." is one
+        // token in a sentence that uses spaces.
+        if (!part.isWordLike) {
+          const previous = out[out.length - 1];
+          if (previous && previous.end === start) previous.end = end;
+          else out.push({ start, end });
+          continue;
+        }
+        out.push({ start, end });
+      }
+    }
+    return out.length ? out : tokens;
   }
 
   function sentences(text) {

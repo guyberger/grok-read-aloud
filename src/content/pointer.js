@@ -20,7 +20,6 @@
     "textarea",
     "label",
     "summary",
-    "[contenteditable]",
     "[role='button']",
     "[role='link']",
     "[role='checkbox']",
@@ -39,6 +38,54 @@
 
   // A press that travels further than this was a drag, not a click.
   const DRAG_SLOP_PX = 5;
+
+  const BLOCK_TAGS = new Set([
+    "P",
+    "DIV",
+    "H1",
+    "H2",
+    "H3",
+    "H4",
+    "H5",
+    "H6",
+    "UL",
+    "OL",
+    "LI",
+    "BLOCKQUOTE",
+    "TABLE",
+    "SECTION",
+    "ARTICLE",
+    "MAIN",
+  ]);
+
+  /**
+   * Whether this editable region is a field rather than the document.
+   *
+   * A click in a note, a caption or a single-line editor belongs to the page:
+   * that is where a caret goes. An article the page has made editable as a
+   * whole is the text being read, and the cursor over it already says a click
+   * moves the read. The two are told apart by what is inside the editing
+   * host: a field has no block of its own, a document does.
+   */
+  function isEditableField(element) {
+    if (!element?.isContentEditable) return false;
+    const host = element.closest("[contenteditable]:not([contenteditable='false'])");
+    if (!host) return false;
+    for (const child of host.children) {
+      if (BLOCK_TAGS.has(child.tagName)) return false;
+      const display = getComputedStyle(child).display;
+      if (
+        display === "block" ||
+        display === "list-item" ||
+        display === "flex" ||
+        display === "grid" ||
+        display === "table"
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   let pressedAt = null;
 
@@ -59,8 +106,9 @@
 
   /**
    * Whether `event` is a plain left click on ordinary text: no modifier, no
-   * second click of a double, nothing interactive under it, nothing editable
-   * around it, no selection left behind and no drag before it.
+   * second click of a double, nothing interactive under it, no editing field
+   * around it, no selection left behind and no drag before it. An article
+   * the page has made editable is ordinary text — see `isEditableField`.
    */
   function isPlainTextClick(event) {
     if (event.button !== 0) return false;
@@ -71,8 +119,8 @@
 
     const element = elementOf(event);
     if (!element) return false;
-    if (element.isContentEditable) return false;
     if (element.closest(INTERACTIVE)) return false;
+    if (isEditableField(element)) return false;
 
     const selection = element.ownerDocument?.defaultView?.getSelection?.();
     if (selection && !selection.isCollapsed && selection.toString().trim()) return false;

@@ -731,7 +731,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(timeline.words.length > 3, String(timeline.words.length));
   });
 
-  test(CJK_BUG, { todo: CJK_BUG }, () => {
+  test(CJK_BUG, () => {
     const text = "这座潮汐磨坊已经依靠潮水运转了四百年，所有仍在转动的部件都是木头做的，每天两次池塘通过水闸灌满再通过水轮排空。";
     const runs = [0, 1].map(() => {
       const timing = fakeTimestamps(text, 0.05);
@@ -762,7 +762,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.equal(seen.errors.length, 0, seen.errors.join(" | "));
   });
 
-  test(EDITABLE_BUG, { skip, todo: EDITABLE_BUG }, async () => {
+  test(EDITABLE_BUG, { skip }, async () => {
     const results = [];
     for (let run = 0; run < 2; run += 1) {
       const page = await openReader();
