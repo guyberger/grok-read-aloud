@@ -545,7 +545,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(text.length > 200, text.slice(0, 80));
   });
 
-  test(SPA_BUG, { skip, todo: SPA_BUG }, async () => {
+  test(SPA_BUG, { skip }, async () => {
     const results = [];
     for (let run = 0; run < 2; run += 1) {
       const page = await openReader();
@@ -944,7 +944,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.equal(positions.locate(next, entry), next.indexOf(DUPLICATE_PHRASE));
   });
 
-  test(DUPLICATE_RESUME_BUG, { todo: DUPLICATE_RESUME_BUG }, () => {
+  test(DUPLICATE_RESUME_BUG, () => {
     const { positions } = loadContentNamespace(["util.js", "positions.js"]);
     const intro = "The mill pond fills on the tide and the keeper notes the hour. ".repeat(8);
     const middle = "Between the marks the brake stays quiet and the ledger stays open. ".repeat(3);
@@ -2805,7 +2805,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const TOAST_BUG = "Stop leaves the error message on the page";
-  test(TOAST_BUG, { skip, todo: TOAST_BUG }, async () => {
+  test(TOAST_BUG, { skip }, async () => {
     const runs = [];
     for (let run = 0; run < 2; run += 1) {
       const page = await openReader();

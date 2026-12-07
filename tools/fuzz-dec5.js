@@ -382,7 +382,6 @@ export function dec5Scenarios(ctx) {
     },
     {
       name: "error-toast-after-stop",
-      bug: "Stop leaves the error message on the page",
       async run() {
         await setFault("http-500", 12);
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: false });
@@ -405,11 +404,11 @@ export function dec5Scenarios(ctx) {
           sound,
         });
         await screenshot("error-toast-after-stop.png").catch(() => {});
-        const stuck = after.status === "idle" && sound.playing === 0 && toast.toast && /fail|error|api/i.test(toast.toast);
+        const cleared = after.status === "idle" && sound.playing === 0 && !toast.toast;
         return {
-          ok: stuck,
-          detail: stuck
-            ? `Stop cleared the read but the page still showed "${toast.toast}"`
+          ok: cleared,
+          detail: cleared
+            ? "Stop cleared the read and the error toast"
             : `status ${after.status} toast "${toast.toast}" playing ${sound.playing}`,
           evidence: path,
         };

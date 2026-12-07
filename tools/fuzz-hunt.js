@@ -1081,7 +1081,6 @@ export function huntScenarios(ctx) {
     },
     {
       name: "duplicate-resume",
-      bug: "Continuing after new text is inserted above resumes at an earlier duplicate",
       async run(repeat) {
         await applySettings({ chunkChars: 2000, clickToJump: true, autoScroll: false });
         await navigate(`dupes.html?case=resume-${repeat}`);
@@ -1121,7 +1120,7 @@ export function huntScenarios(ctx) {
         const again = await until((sample) => sample.status === "playing" && sample.word, 12000);
         await sleep(250);
         const landed = await highlightedParagraph();
-        const early = landed === "first" && again.status === "playing";
+        const resumed = landed === "second" && again.status === "playing";
         const path = save(`bug-duplicate-resume-${repeat}.json`, {
           seed: SEED,
           marked,
@@ -1131,12 +1130,12 @@ export function huntScenarios(ctx) {
           word: again.word,
         });
         save("bug-duplicate-resume.json", { seed: SEED, marked, landed, status: again.status, word: again.word });
-        if (early) await screenshot(`bug-duplicate-resume-${repeat}.png`);
-        if (early) await screenshot("bug-duplicate-resume.png");
+        if (resumed) await screenshot(`bug-duplicate-resume-${repeat}.png`);
+        if (resumed) await screenshot("bug-duplicate-resume.png");
         return {
-          ok: early,
-          detail: early
-            ? `resume highlighted #${landed} ("${again.word}") after the notice was inserted above #second`
+          ok: resumed,
+          detail: resumed
+            ? `resume stayed on #${landed} ("${again.word}") after the notice was inserted above it`
             : `landed #${landed || "none"} status ${again.status} word ${again.word} resume ${JSON.stringify(marked)}`,
           evidence: path,
         };
