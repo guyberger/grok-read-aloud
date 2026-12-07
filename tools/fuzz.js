@@ -1041,7 +1041,6 @@ async function main() {
     },
     {
       name: "spa-replace-while-playing",
-      bug: "Replacing the article mid-read keeps speaking the text that was removed",
       async run() {
         await applySettings({ chunkChars: 2000 });
         await navigate("spa.html");
@@ -1057,7 +1056,7 @@ async function main() {
         const path = save("bug-spa-stale-read.json", { before: playing, after, visible, highlightAgrees });
         const stale = after.status === "playing" && after.word && !highlightAgrees;
         return {
-          ok: stale,
+          ok: !stale,
           detail: stale
             ? `still playing "${after.word}" after the article was replaced`
             : `status ${after.status}, highlight ${JSON.stringify(after.word)}, agrees ${highlightAgrees}`,

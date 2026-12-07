@@ -19,6 +19,14 @@
    * edit inside it.
    */
   const ANCHOR_CHARS = 80;
+  /**
+   * Text immediately before the position. The anchor alone cannot tell two
+   * copies of the same sentence apart, and the stored index is an address in
+   * the page as it was: text inserted above it moves every later copy, and
+   * the old index then sits closer to the earlier one. The words that led
+   * into the sentence are still there, and they name which copy it was.
+   */
+  const BEFORE_CHARS = 80;
 
   /**
    * Prefixes to fall back to when the whole anchor is gone — the text right at
@@ -53,6 +61,7 @@
     return {
       charIndex: index,
       anchor: text.slice(index, index + ANCHOR_CHARS),
+      before: text.slice(Math.max(0, index - BEFORE_CHARS), index),
       percent: text.length ? index / text.length : 0,
       title: String(title).slice(0, 120),
       at,
@@ -64,6 +73,42 @@
     return Boolean(
       entry?.anchor && entry.charIndex >= MIN_OFFER_CHARS && entry.percent < MAX_OFFER_FRACTION,
     );
+  }
+
+  /** How many characters at the end of `text` match the end of `needle`. */
+  function sharedSuffix(text, needle) {
+    const limit = Math.min(text.length, needle.length);
+    let count = 0;
+    while (
+      count < limit &&
+      text.charCodeAt(text.length - 1 - count) === needle.charCodeAt(needle.length - 1 - count)
+    ) {
+      count += 1;
+    }
+    return count;
+  }
+
+  /**
+   * The copy of `anchor` whose lead-in still matches `before`.
+   *
+   * Several copies of a sentence share an anchor. The one that was paused is
+   * the one still preceded by the same words. Among equal matches, the copy
+   * nearest the stored index wins, which is what an unchanged page wants.
+   */
+  function occurrenceWithBefore(text, anchor, before, near) {
+    let best = -1;
+    let bestScore = 0;
+    let bestDistance = Infinity;
+    for (let at = text.indexOf(anchor); at >= 0; at = text.indexOf(anchor, at + 1)) {
+      const score = sharedSuffix(text.slice(0, at), before);
+      if (score < MIN_ANCHOR_CHARS) continue;
+      const distance = Math.abs(at - near);
+      if (score < bestScore || (score === bestScore && distance >= bestDistance)) continue;
+      best = at;
+      bestScore = score;
+      bestDistance = distance;
+    }
+    return best;
   }
 
   /** The occurrence of `needle` closest to `near`, or -1. */
@@ -88,6 +133,11 @@
     if (!text || !entry?.anchor) return -1;
     const at = Math.max(0, entry.charIndex | 0);
     if (text.startsWith(entry.anchor, at)) return at;
+
+    if (entry.before && entry.before.length >= MIN_ANCHOR_CHARS) {
+      const found = occurrenceWithBefore(text, entry.anchor, entry.before, at);
+      if (found >= 0) return found;
+    }
 
     const lengths = [entry.anchor.length, ...ANCHOR_PREFIXES].filter(
       (length, index, list) =>

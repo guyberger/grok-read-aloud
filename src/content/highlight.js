@@ -220,11 +220,21 @@
     return luminance > 0.55 ? "#141414" : "#ffffff";
   }
 
+  function dismissToast() {
+    clearTimeout(toastTimer);
+    toastTimer = 0;
+    toast?.remove();
+    toast = null;
+  }
+
   function clear() {
     setRange(WORD_KEY, null);
     setRange(SENTENCE_KEY, null);
     overlayRoot?.remove();
     overlayRoot = null;
+    // The error toast is part of the read on the page. Stop takes the read
+    // off, and the explanation of a request that has been abandoned with it.
+    dismissToast();
   }
 
   /**
@@ -282,10 +292,7 @@
     }
     toast.textContent = message;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toast?.remove();
-      toast = null;
-    }, 5200);
+    toastTimer = setTimeout(dismissToast, 5200);
   }
 
   ns.highlight = {

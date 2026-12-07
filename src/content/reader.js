@@ -650,11 +650,44 @@
     frame = 0;
   }
 
+  /**
+   * Whether the word being spoken is still in the document.
+   *
+   * A client-side navigation replaces the article and leaves the ranges from
+   * the extraction pointing at nodes that are no longer on the page. The
+   * voice would keep reading those words, and the highlight would sit on a
+   * node the listener cannot see. An edit that rewrites a text node in place
+   * leaves the node connected, and that read carries on.
+   */
+  function readStillOnPage() {
+    if (!doc?.mapped) return true;
+    const words = timeline?.words;
+    if (words?.length && player) {
+      const index = util.lastAtOrBefore(words, player.getTime());
+      const span = words[index >= 0 ? index : 0];
+      if (span) {
+        const range = rangeOf(span);
+        if (range) return Boolean(range.startContainer?.isConnected);
+      }
+    }
+    const slices = doc.slices;
+    if (!slices) return true;
+    for (let i = 0; i < slices.length; i += 1) {
+      const node = slices[i]?.node;
+      if (node) return Boolean(node.isConnected);
+    }
+    return true;
+  }
+
   function update() {
     // Loading keeps the previous highlight. The new timeline and the new clock
     // are installed together, and a frame in between would walk the word
     // backwards — see playChunk.
     if ((state.status !== "playing" && state.status !== "paused") || !timeline || !player) return;
+    if (!readStillOnPage()) {
+      stop();
+      return;
+    }
     paintPlayhead();
   }
 
@@ -845,6 +878,7 @@
   }
 
   async function resume() {
+    if (!readStillOnPage()) return stop();
     const outcome = apply({ type: "resume" });
     if (!outcome.accepted) return snapshot();
     // Resuming is this tab asking for the read back, so the explanation for
