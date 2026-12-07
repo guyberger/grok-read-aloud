@@ -45,6 +45,19 @@ for (let i = 2; i < process.argv.length; i += 2) {
 const PORT = Number(args.get("port") ?? 8443);
 const SAMPLE_RATE = 24000;
 const SECONDS_PER_CHAR = 0.055;
+/** Overridden by /debug/timing so a lifecycle test can reach a chunk join. */
+let charSeconds = SECONDS_PER_CHAR;
+
+/**
+ * Responses held by the `hang` fault. `/debug/release` lets them finish;
+ * `/debug/reset` drops them so the next scenario starts from a quiet server.
+ */
+const hung = [];
+
+function releaseHung(mode) {
+  const waiting = hung.splice(0);
+  for (const resume of waiting) resume(mode);
+}
 
 /**
  * How long an issued access token claims to live. Short on purpose: a test
@@ -137,8 +150,8 @@ function renderWav(text, durationSeconds) {
 function timestampsFor(text) {
   const graphChars = graphCharsFor(text);
   const graphTimes = graphChars.map((_, index) => [
-    Number((index * SECONDS_PER_CHAR).toFixed(4)),
-    Number(((index + 1) * SECONDS_PER_CHAR).toFixed(4)),
+    Number((index * charSeconds).toFixed(4)),
+    Number(((index + 1) * charSeconds).toFixed(4)),
   ]);
   return { graph_chars: graphChars, graph_times: graphTimes };
 }
@@ -650,10 +663,18 @@ async function handle(request, response) {
     served.length = 0;
     faults.mode = "";
     faults.remaining = 0;
+    charSeconds = SECONDS_PER_CHAR;
+    releaseHung("drop");
     LATENCY.base = INITIAL_LATENCY.base;
     LATENCY.perChar = INITIAL_LATENCY.perChar;
     LATENCY.timestamps = INITIAL_LATENCY.timestamps;
     send(response, 200, { ok: true, latency: { ...LATENCY } });
+    return;
+  }
+  if (url.pathname === "/debug/release" && request.method === "POST") {
+    const waiting = hung.length;
+    releaseHung("send");
+    send(response, 200, { released: waiting });
     return;
   }
   if (url.pathname === "/debug/timing" && request.method === "POST") {
@@ -661,7 +682,8 @@ async function handle(request, response) {
     if (body.base != null) LATENCY.base = Number(body.base);
     if (body.perChar != null) LATENCY.perChar = Number(body.perChar);
     if (body.timestamps != null) LATENCY.timestamps = Number(body.timestamps);
-    send(response, 200, { ...LATENCY });
+    if (body.charSeconds != null) charSeconds = Math.max(0.005, Number(body.charSeconds));
+    send(response, 200, { ...LATENCY, charSeconds });
     return;
   }
   if (url.pathname === "/debug/fault" && request.method === "POST") {
@@ -824,7 +846,7 @@ async function handle(request, response) {
         // The file ends long before the timestamps and the declared duration.
         // A truncated body from a proxy looks like this.
         console.log("tts: injected audio shorter than its timestamps");
-        const duration = Number((text.length * SECONDS_PER_CHAR).toFixed(3));
+        const duration = Number((text.length * charSeconds).toFixed(3));
         const stamps = timestampsFor(text);
         send(response, 200, {
           audio: renderWav(text, Math.min(0.35, duration)).toString("base64"),
@@ -834,8 +856,47 @@ async function handle(request, response) {
         });
         return;
       }
+      if (mode === "spike-timestamps") {
+        // One stretch of the clock jumps to the end. Everything after that
+        // point is stamped there too, which is what a single late alignment
+        // marker does once word starts are kept in order.
+        console.log("tts: injected a timestamp spike");
+        const duration = Number((text.length * charSeconds).toFixed(3));
+        const stamps = timestampsFor(text);
+        const from = Math.floor(stamps.graph_times.length / 2);
+        const late = Number((duration * 0.99).toFixed(4));
+        send(response, 200, {
+          audio: renderWav(text, duration).toString("base64"),
+          content_type: "audio/wav",
+          duration,
+          audio_timestamps: {
+            graph_chars: stamps.graph_chars,
+            graph_times: stamps.graph_times.map((pair, index) => (index < from ? pair : [late, duration])),
+          },
+        });
+        return;
+      }
+      if (mode === "http-429") {
+        console.log("tts: injected HTTP 429");
+        send(response, 429, { error: "Rate limit exceeded. Try again shortly." });
+        return;
+      }
+      if (mode === "disconnect") {
+        console.log("tts: dropped the connection");
+        response.destroy();
+        return;
+      }
+      if (mode === "hang") {
+        console.log("tts: holding the response");
+        const verdict = await new Promise((resolve) => {
+          const finish = (mode_) => resolve(mode_);
+          hung.push(finish);
+          request.on("close", () => finish("drop"));
+        });
+        if (verdict !== "send" || response.writableEnded || response.destroyed) return;
+      }
     }
-    const duration = Number((text.length * SECONDS_PER_CHAR).toFixed(3));
+    const duration = Number((text.length * charSeconds).toFixed(3));
     const format = body.output_format ?? {};
     const entry = {
       chars: text.length,
