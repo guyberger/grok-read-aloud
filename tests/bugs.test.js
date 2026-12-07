@@ -3318,6 +3318,100 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.match(result.text, /QUOTETOKEN the wheel is wet/);
   });
 
+  const POPUP_NAV_BUG = "An open popup keeps the previous page and Read pauses the one now playing";
+
+  test("a newer reader revision replaces what the popup is showing", { skip }, async () => {
+    const page = await openPopup();
+    const seen = await page.evaluate(`
+      (async () => {
+        const deadline = Date.now() + 3000;
+        while (!globalThis.__popupListener && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const waitFor = async (title) => {
+          const limit = Date.now() + 3000;
+          while ((document.getElementById("page-title")?.textContent || "") !== title && Date.now() < limit) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+        };
+        globalThis.__popupListener?.({
+          type: "tabStateChanged",
+          tabId: 2,
+          state: { status: "playing", title: "Chunked mill", revision: 2, chunkIndex: 0, chunkCount: 1, rate: 1 },
+        });
+        await waitFor("Chunked mill");
+        globalThis.__popupListener?.({
+          type: "tabStateChanged",
+          tabId: 2,
+          state: { status: "paused", title: "Chunked mill", revision: 3, chunkIndex: 0, chunkCount: 1, rate: 1 },
+        });
+        return {
+          state: document.getElementById("status")?.dataset.state || "",
+          title: document.getElementById("page-title")?.textContent || "",
+          label: document.getElementById("toggle-label")?.textContent || "",
+        };
+      })()
+    `);
+    assert.equal(seen.state, "paused", JSON.stringify(seen));
+    assert.equal(seen.title, "Chunked mill", JSON.stringify(seen));
+    assert.equal(seen.label, "Resume", JSON.stringify(seen));
+  });
+
+  test(POPUP_NAV_BUG, { skip, todo: POPUP_NAV_BUG }, async () => {
+    // A navigation starts a new reader, whose revision count starts over.
+    // The popup must follow that page even though the numbers are lower
+    // than the page that just went away. Run twice: it reproduces both times.
+    const runs = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openPopup();
+      runs.push(
+        await page.evaluate(`
+          (async () => {
+            const deadline = Date.now() + 3000;
+            while (!globalThis.__popupListener && Date.now() < deadline) {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            const waitFor = async (title) => {
+              const limit = Date.now() + 3000;
+              while ((document.getElementById("page-title")?.textContent || "") !== title && Date.now() < limit) {
+                await new Promise((resolve) => setTimeout(resolve, 20));
+              }
+            };
+            globalThis.__popupListener?.({
+              type: "tabStateChanged",
+              tabId: 2,
+              state: { status: "idle", title: "Chunked mill", revision: 8, chunkIndex: 0, chunkCount: 1, rate: 1 },
+            });
+            await waitFor("Chunked mill");
+            globalThis.__popupListener?.({
+              type: "tabStateChanged",
+              tabId: 2,
+              state: {
+                status: "playing",
+                title: "Other page",
+                revision: 2,
+                chunkIndex: 0,
+                chunkCount: 1,
+                rate: 1,
+                progress: 0.05,
+              },
+            });
+            return {
+              state: document.getElementById("status")?.dataset.state || "",
+              title: document.getElementById("page-title")?.textContent || "",
+              label: document.getElementById("toggle-label")?.textContent || "",
+            };
+          })()
+        `),
+      );
+    }
+    for (const run of runs) {
+      assert.equal(run.state, "playing", JSON.stringify(run));
+      assert.equal(run.title, "Other page", JSON.stringify(run));
+      assert.equal(run.label, "Pause", JSON.stringify(run));
+    }
+  });
+
   const QUOTE_BUG = "Quotation marks around a quotation are never spoken";
   test(QUOTE_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
