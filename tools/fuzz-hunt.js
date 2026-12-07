@@ -560,7 +560,6 @@ export function huntScenarios(ctx) {
     },
     {
       name: "editable-click-ignored",
-      bug: "Editable text shows the jump cursor but a click does not move the read",
       async run(repeat) {
         await applySettings({ clickToJump: true, autoScroll: false, chunkChars: 2000 });
         await navigate("editor.html");
@@ -574,23 +573,34 @@ export function huntScenarios(ctx) {
         await click(point);
         await sleep(700);
         const after = await probe();
-        const onSecond = /spring|brake|second/i.test(after.word || "");
+        const paragraph = await evaluate(`(() => {
+          const highlight = CSS.highlights?.get?.("read-aloud-word");
+          let text = "";
+          if (highlight) {
+            for (const range of highlight) {
+              const node = range.startContainer;
+              const el = node && node.nodeType === 1 ? node : node?.parentElement;
+              text = el?.closest?.("p")?.textContent || "";
+            }
+          }
+          return text;
+        })()`);
+        const onSecond = /spring tide|the brake|second editable/i.test(paragraph);
         const promised = seen.cursor === "pointer" && seen.marked > 0;
-        const ignored = promised && !onSecond && after.status === "playing" && after.time < 4;
-        const path = save(`bug-editable-click-${repeat}.json`, { seen, before, after, onSecond, promised });
-        if (ignored) await screenshot(`bug-editable-click-${repeat}.png`);
+        const jumped = promised && onSecond && after.status === "playing";
+        const path = save(`bug-editable-click-${repeat}.json`, { seen, before, after, paragraph, onSecond, promised });
+        if (jumped) await screenshot(`bug-editable-click-${repeat}.png`);
         return {
-          ok: ignored,
-          detail: ignored
-            ? `pointer over "${seen.text.slice(0, 48)}" but playback stayed on "${after.word}" at ${after.time.toFixed(2)}s`
-            : `cursor ${seen.cursor} marked ${seen.marked} word ${before.word} → ${after.word} time ${after.time}`,
+          ok: jumped,
+          detail: jumped
+            ? `pointer over the second paragraph and the read moved to "${after.word}"`
+            : `cursor ${seen.cursor} marked ${seen.marked} word ${before.word} → ${after.word} paragraph "${paragraph.slice(0, 60)}"`,
           evidence: path,
         };
       },
     },
     {
       name: "cjk-highlight-stuck",
-      bug: "A space-free Chinese paragraph is highlighted as one block",
       async run(repeat) {
         await applySettings({ rate: 1, chunkChars: 2000 });
         await navigate("cjk.html");
@@ -607,7 +617,7 @@ export function huntScenarios(ctx) {
           if (sample.word && words.at(-1) !== sample.word) words.push(sample.word);
         }
         const movedTime = samples.at(-1).time > playing.time + 0.6;
-        const longStuck = words.length === 1 && [...(words[0] || "")].length > 20 && movedTime && samples.at(-1).status === "playing";
+        const advanced = words.length > 1 && movedTime && samples.at(-1).status === "playing";
         const path = save(`bug-cjk-highlight-${repeat}.json`, {
           words,
           length: [...(words[0] || "")].length,
@@ -615,12 +625,12 @@ export function huntScenarios(ctx) {
           from: playing.time,
           to: samples.at(-1).time,
         });
-        if (longStuck) await screenshot(`bug-cjk-highlight-${repeat}.png`);
+        if (advanced) await screenshot(`bug-cjk-highlight-${repeat}.png`);
         return {
-          ok: longStuck,
-          detail: longStuck
-            ? `highlight stayed on a ${[...words[0]].length}-character block from ${playing.time.toFixed(2)}s to ${samples.at(-1).time.toFixed(2)}s`
-            : `words ${words.length}, status ${samples.at(-1).status}`,
+          ok: advanced,
+          detail: advanced
+            ? `highlight walked ${words.length} words from ${playing.time.toFixed(2)}s to ${samples.at(-1).time.toFixed(2)}s`
+            : `words ${words.length} (${[...(words[0] || "")].length} chars) status ${samples.at(-1).status}`,
           evidence: path,
         };
       },
