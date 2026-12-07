@@ -70,6 +70,35 @@
   // Bumped on every announced change, so a slow message cannot paint an
   // older status over a newer one. See `panel-cache.js`.
   let revision = 0;
+  /**
+   * Which document those revisions belong to. The count above starts over
+   * in every document, so an open popup that only compared revisions would
+   * keep the previous page: its number is higher. This one only grows, and
+   * it survives navigation because the tab's session storage does. A restored
+   * back/forward document takes a fresh number — see `pageshow` — so it is
+   * newer than the page the popup was just following.
+   */
+  let documentSeq = 0;
+  const DOCUMENT_SEQ_KEY = "read-aloud-document";
+
+  function thisDocumentSeq() {
+    if (documentSeq > 0) return documentSeq;
+    try {
+      const stored = Number(sessionStorage.getItem(DOCUMENT_SEQ_KEY)) || 0;
+      documentSeq = stored + 1;
+      sessionStorage.setItem(DOCUMENT_SEQ_KEY, String(documentSeq));
+    } catch {
+      // A page that withholds storage still needs a number newer than the
+      // one the popup already painted. The clock is that number.
+      documentSeq = Date.now();
+    }
+    return documentSeq;
+  }
+
+  function bumpDocumentSeq() {
+    documentSeq = 0;
+    return thisDocumentSeq();
+  }
 
   /**
    * Whether the view still belongs to the read. A listener who scrolls away
@@ -163,6 +192,7 @@
     return {
       ...state,
       revision,
+      documentSeq: thisDocumentSeq(),
       resume: resumePoint ? { percent: resumePoint.percent } : null,
       progress:
         state.chunkCount > 0
@@ -1289,6 +1319,15 @@
 
   // Closing the tab or following a link is an interrupted read, not a finished
   // one, so the position is kept rather than stopped away.
+  // Coming back from the back/forward cache is this document again, but the
+  // popup has since followed a later one. A new sequence makes these
+  // revisions count as newer than that page's.
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    bumpDocumentSeq();
+    emit();
+  });
+
   window.addEventListener("pagehide", () => {
     rememberPosition({ force: true });
     reset();

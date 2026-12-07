@@ -98,8 +98,9 @@ export function fresh(entry, now = Date.now()) {
 /**
  * Writes for one tab, one at a time, in the order they were asked for.
  *
- * The check against `revision` has to see the write before it, or two
- * messages in flight both read an empty shelf and the slower one sticks.
+ * The check against the document sequence and `revision` has to see the write
+ * before it, or two messages in flight both read an empty shelf and the
+ * slower one sticks.
  */
 const tails = new Map();
 
@@ -114,17 +115,21 @@ export function rememberTabState(tabId, state) {
   const store = shelf();
   const kept = panelState(state);
   if (!store || !tabId || !kept) return Promise.resolve();
-  // `revision` is the reader's own count of state changes. A message that
-  // was in flight across a newer one is dropped, even when its write was
-  // the one that ran last.
+  // `revision` counts changes inside one document and starts over in the
+  // next. `documentSeq` orders the documents, so a navigation's first report
+  // replaces the page that left even though its revision is smaller, and a
+  // report still in flight from that page cannot replace it afterwards.
   const revision = Number.isFinite(state.revision) ? state.revision : 0;
+  const documentSeq = Number.isFinite(state.documentSeq) ? state.documentSeq : 0;
   const key = tabKey(tabId);
   return enqueue(tabId, async () => {
     try {
       const stored = await store.get(key);
       const entry = stored?.[key];
-      if ((entry?.revision ?? -1) > revision) return;
-      await store.set({ [key]: { state: kept, at: Date.now(), revision } });
+      const storedSeq = Number.isFinite(entry?.documentSeq) ? entry.documentSeq : 0;
+      if (storedSeq > documentSeq) return;
+      if (storedSeq === documentSeq && (entry?.revision ?? -1) > revision) return;
+      await store.set({ [key]: { state: kept, at: Date.now(), revision, documentSeq } });
     } catch {
       // Nowhere to keep it. The panel falls back to the markup's default.
     }
@@ -138,7 +143,13 @@ export async function readTabState(tabId) {
     const key = tabKey(tabId);
     const stored = await store.get(key);
     const entry = stored?.[key];
-    return fresh(entry) ? entry.state : null;
+    if (!fresh(entry)) return null;
+    // The ordering fields live beside the painted state. The panel needs
+    // them so a later live report can be dropped when it is the older one.
+    const state = { ...entry.state };
+    if (Number.isFinite(entry.revision)) state.revision = entry.revision;
+    if (Number.isFinite(entry.documentSeq)) state.documentSeq = entry.documentSeq;
+    return state;
   } catch {
     return null;
   }
