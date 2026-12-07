@@ -1264,7 +1264,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.match(result.text, /section 2/);
   });
 
-  test(SECTION_NUMBER_BUG, { skip, todo: SECTION_NUMBER_BUG }, async () => {
+  test(SECTION_NUMBER_BUG, { skip }, async () => {
     const html = `<article><p>See section <a href="#brake">2</a> for the brake, and the pond still empties through the wheel twice a day.</p><h2 id="brake">The brake</h2><p>The brake is checked before the pond fills.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -3117,7 +3117,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const VERTICAL_BUG = "Vertical columns are read from the left";
-  test(VERTICAL_BUG, { skip, todo: VERTICAL_BUG }, async () => {
+  test(VERTICAL_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(VERTICAL_HTML);
       const cols = await pages.at(-1).evaluate(`(() => {

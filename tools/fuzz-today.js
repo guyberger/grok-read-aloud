@@ -325,7 +325,6 @@ export function todayScenarios(ctx) {
     },
     {
       name: "section-number-dropped",
-      bug: "A same-page link that is only a number is dropped from the sentence",
       async run(repeat) {
         await applySettings({ chunkChars: 4000, autoScroll: false });
         await navigate(`section-link.html?seed=${SEED}&r=${repeat}`);
@@ -344,23 +343,23 @@ export function todayScenarios(ctx) {
           if (text.includes("See section")) break;
           await sleep(150);
         }
-        const dropped = link.text === "2" && text.includes("See section for the brake") && !/section 2/.test(text);
-        const reproduced = playing.status === "playing" && dropped;
+        const kept = link.text === "2" && link.href === "#brake" && /section 2/.test(text);
+        const heard = playing.status === "playing" && kept;
         const path = save(`bug-section-number-${repeat}.json`, {
           seed: SEED,
           link,
-          dropped,
+          kept,
           spoken: text.slice(0, 400),
         });
-        if (reproduced) {
+        if (heard) {
           await screenshot(`bug-section-number-${repeat}.png`);
           await screenshot("bug-section-number.png");
           save("bug-section-number.json", { seed: SEED, link, spoken: text.slice(0, 400) });
         }
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `the link text is "2" and the sentence was spoken as "See section for the brake"`
+          ok: heard,
+          detail: heard
+            ? `the sentence was spoken with the section number ("${text.slice(text.indexOf("See section"), text.indexOf("See section") + 28)}")`
             : `status ${playing.status} link ${JSON.stringify(link)} spoken ${text.slice(0, 160)}`,
           evidence: path,
         };
