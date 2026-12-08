@@ -68,9 +68,15 @@ covered in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#install).
   the same at every speed.
 - **Move around:** the ◀ and ▶ buttons step a sentence back or forward, and
   clicking any sentence in the page while it is playing reads from there.
-- **Keys:** there are no extension shortcuts. The keyboard's play/pause key,
-  headphone buttons and the system's media controls all work, even with the tab
-  in the background.
+- **Keys:** select text and press **Alt+Shift+S** (**Option+Shift+S** on a
+  Mac) to read it. The same key pauses, and resumes when you press it again.
+  Select something else while it is paused, or after it has finished, and the
+  next press reads that instead. With nothing selected and nothing playing it
+  does not read the page — a short note asks you to select text. In a text
+  field the key is left alone unless text is selected there. Rebind it at
+  `chrome://extensions/shortcuts`; the popup shows the chord that is bound.
+  The keyboard's play/pause key, headphone buttons and the system's media
+  controls also work, even with the tab in the background.
 
 Only one tab reads at a time, and a page you left part-read continues where you
 stopped. Voice, language, default speed and highlighting are on the options

@@ -22,7 +22,8 @@ dependencies, just the files in `src/` and a small copy script.
   the sentence it belongs to.
 - Reads a word written with ruby from the characters on the line. The reading
   above them is not spoken in the middle of the word.
-- Reads just the current selection instead, when you ask it to.
+- Reads just the current selection instead, when you ask it to — from the
+  popup, or by selecting text and pressing the shortcut.
 - Reads a Google Doc, which no amount of walking the page can do: Docs paints
   the document onto a canvas, so the text is fetched from the same place File →
   Download → Plain text comes from. There is nothing on screen to highlight, and
@@ -321,6 +322,22 @@ different half of this, so `npm test` asserts both are still asked for.
 - **Popup** — click the toolbar icon, choose **Whole page** or **Selection**,
   then click the read button. The same button becomes Pause and Resume. The ◀
   and ▶ buttons either side of it step a sentence back or forward.
+- **The selection shortcut** — **Alt+Shift+S** (**Option+Shift+S** on a Mac).
+  With text selected and nothing playing, it reads that selection and nothing
+  around it, including a selection in a same-origin frame. While it is
+  speaking, the same key pauses; while it is paused, it resumes, unless you
+  have selected something else, in which case it reads the new selection. After
+  the read has finished, a new selection is read too. With nothing selected and
+  nothing playing it does not read the page: a short note on the page asks you
+  to select text. Focus in a text field keeps the key, unless text is selected
+  in that field. The same chord is suggested on every platform. Alt+Shift+R is
+  Chrome's reading mode on Windows, Linux and ChromeOS, and the Mac app's
+  global shortcut, so the extension does not use it. Alt+Shift+P creates a tab
+  group in Chrome on Windows and Linux, so that is not the fallback either.
+  Change it at `chrome://extensions/shortcuts`. The popup shows whatever is
+  bound, read after the panel is open so the panel itself does not wait on it.
+  The shortcut needs no extra permission: invoking a command grants access to
+  the active tab, and the scripts are injected then.
 - **The media keys** — while a page is being read, the play/pause key on a
   keyboard, the button on a pair of headphones, and the media panel the
   browser and the operating system show all drive the read: play, pause, stop,
@@ -475,6 +492,15 @@ checks cannot do
 - [ ] Resuming continues from the same word.
 - [ ] **Stop** clears the highlight completely and resets the popup to Ready.
 - [ ] Moving the speed slider changes the pace immediately, mid-sentence.
+
+**The selection shortcut**
+- [ ] With text selected and nothing playing, Alt+Shift+S (Option+Shift+S on a
+      Mac) reads only that selection. Nothing selected reads nothing.
+- [ ] The same key pauses, then resumes. A different selection while paused, or
+      after the read has finished, is what the next press reads.
+- [ ] In a text field, the key does nothing unless text is selected in the field.
+- [ ] The popup shows the bound chord, including after a change at
+      `chrome://extensions/shortcuts`.
 
 **The browser's own media controls** — the part no automated check can press
 - [ ] While reading, the page appears in the browser's media panel (Chrome:

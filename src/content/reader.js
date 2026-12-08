@@ -65,6 +65,19 @@
    * from. The popup reads it to offer the choice; `start` acts on it.
    */
   let resumePoint = null;
+  /**
+   * The selection the current read was asked to speak, so a later press can
+   * tell a new highlight from the one already in progress. Empty when this
+   * read is the page, or when nothing has been read yet.
+   */
+  let readSelectionKey = "";
+  /**
+   * The key and the command for one press both arrive, a few milliseconds
+   * apart. Whichever is second must not undo the first. A later press is a
+   * new instruction — pausing straight after a read has started is one.
+   */
+  let lastShortcutSource = "";
+  let lastShortcutAt = 0;
   let rememberedAt = 0;
   let everPlayed = false;
   // Bumped on every announced change, so a slow message cannot paint an
@@ -742,7 +755,7 @@
    * `from: "start"` is the popup's Start over: it drops the position before
    * reading, so the read that follows cannot be resumed back into the middle.
    */
-  async function start({ scope = "auto", from = "resume" } = {}) {
+  async function start({ scope = "auto", from = "resume", fallback = true } = {}) {
     // Read before the reset, which is what the position would not survive.
     const storedReady = from === "resume" ? positions.load() : Promise.resolve(null);
     if (from !== "resume") forgetPosition();
@@ -756,8 +769,15 @@
     const settingsReady = refreshSettings();
 
     const wanted = scope === "auto" ? (extract.hasDomSelection() ? "selection" : "page") : scope;
-    const walk = (how) =>
-      extract.extract(wanted, how) || (wanted === "selection" ? extract.extract("page", how) : null);
+    // A selection the shortcut could not read must not become the page. The
+    // popup's Read selection still falls back: that button is an explicit
+    // request, and silence there is worse than the article.
+    const walk = (how) => {
+      const extracted = extract.extract(wanted, how);
+      if (extracted) return extracted;
+      if (wanted === "selection" && fallback) return extract.extract("page", how);
+      return null;
+    };
 
     // Whether code blocks are read is the one setting extraction depends on,
     // so it runs on the snapshot in hand and re-walks only if the round trip
@@ -814,7 +834,13 @@
     // spoken word would be invisible underneath it. The slices already hold
     // direct node references. Extract keeps the range, so a later Read
     // selection still speaks it after this highlight is gone.
-    if (doc.scope === "selection") window.getSelection()?.removeAllRanges();
+    if (doc.scope === "selection") {
+      const live = extract.shortcutSelectionKey?.();
+      if (live) readSelectionKey = live;
+      window.getSelection()?.removeAllRanges();
+    } else {
+      readSelectionKey = "";
+    }
 
     chunks = align.chunkRanges(doc.text, settings.chunkChars, { firstChars: FIRST_CHUNK_CHARS });
     if (!chunks.length) {
@@ -1290,6 +1316,58 @@
     return start(args);
   }
 
+  /**
+   * The selection shortcut, before it does anything.
+   *
+   * Synchronous, so a keydown can decide whether to keep the event before
+   * the read it starts has awaited anything.
+   */
+  function shortcutAction() {
+    if (!ns.shortcut?.decide) return "ignore";
+    const liveKey = extract.shortcutSelectionKey?.() || "";
+    return ns.shortcut.decide({
+      status: state.status,
+      hasSelection: Boolean(liveKey),
+      selectionChanged: ns.shortcut.selectionDiffers(liveKey, readSelectionKey, state.scope),
+      editing: Boolean(extract.editingFocused?.()),
+    });
+  }
+
+  const SHORTCUT_PAIR_MS = 80;
+
+  /**
+   * Start the selection, or pause, or resume.
+   *
+   * `origin` is `"key"` when the page saw the chord. The command message
+   * passes the message object, which is the other half of the same press.
+   */
+  function shortcut(origin) {
+    const source = origin === "key" ? "key" : "command";
+    const now = Date.now();
+    if (lastShortcutSource && lastShortcutSource !== source && now - lastShortcutAt < SHORTCUT_PAIR_MS) {
+      return Promise.resolve(snapshot());
+    }
+    const action = shortcutAction();
+    if (action === "ignore") return Promise.resolve(snapshot());
+    lastShortcutSource = source;
+    lastShortcutAt = now;
+    switch (action) {
+      case "hint":
+        highlight.notify("Select some text to read it.", 2400);
+        return Promise.resolve(snapshot());
+      case "pause":
+        return Promise.resolve(pause());
+      case "resume":
+        return resume();
+      case "start":
+        return start({ scope: "selection", fallback: false });
+      default: {
+        const unexpected = action;
+        throw new Error(`Unhandled shortcut action ${unexpected}`);
+      }
+    }
+  }
+
   async function setRate(rate) {
     // Retires a settings read that is still carrying the previous speed.
     settingsEpoch += 1;
@@ -1315,6 +1393,7 @@
     },
     start,
     toggle,
+    shortcut,
     pause,
     resume,
     stop,
@@ -1379,6 +1458,12 @@
 
   // `playback` says how the audio is being sped up — the e2e check that a
   // speed change never moves the pitch reads it.
-  ns.reader = { refreshSettings, snapshot, playback: () => player?.playback ?? null };
+  ns.reader = {
+    refreshSettings,
+    snapshot,
+    playback: () => player?.playback ?? null,
+    shortcut,
+    shortcutAction,
+  };
   refreshSettings();
 })(globalThis.__readAloud);

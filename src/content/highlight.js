@@ -380,7 +380,7 @@
     });
   }
 
-  function notify(message) {
+  function notify(message, ms) {
     if (!toast?.isConnected) {
       toast = document.createElement("div");
       toast.className = "read-aloud-toast";
@@ -388,7 +388,8 @@
     }
     toast.textContent = message;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(dismissToast, 5200);
+    const hold = Number.isFinite(ms) && ms > 0 ? ms : 5200;
+    toastTimer = setTimeout(dismissToast, hold);
   }
 
   ns.highlight = {
