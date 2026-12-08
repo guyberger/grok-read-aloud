@@ -268,14 +268,110 @@
     return rect.top >= window.innerHeight * BAND_TOP && rect.bottom <= window.innerHeight * BAND_BOTTOM;
   }
 
+  function elementOf(range) {
+    const node = range?.startContainer;
+    if (!node) return null;
+    if (node.nodeType === Node.ELEMENT_NODE) return node;
+    return node.parentElement ?? null;
+  }
+
+  function nextBox(element) {
+    if (!element) return null;
+    if (element.parentElement) return element.parentElement;
+    const root = element.getRootNode?.();
+    if (root?.host) return root.host;
+    return null;
+  }
+
+  function scrollsOverflow(value) {
+    return value === "auto" || value === "scroll" || value === "overlay";
+  }
+
+  /** Scrollports between `element` and the document, innermost first. */
+  function scrollingPorts(element) {
+    const ports = [];
+    for (let current = nextBox(element); current; current = nextBox(current)) {
+      const style = getComputedStyle(current);
+      const y = scrollsOverflow(style.overflowY);
+      const x = scrollsOverflow(style.overflowX);
+      if (x || y) ports.push({ port: current, x, y });
+    }
+    return ports;
+  }
+
+  /**
+   * Whether a nested scrolling box is clipping the word.
+   *
+   * The window's band is the wrong question for a word inside a short
+   * scroller: the box can sit in the band while the word is scrolled out of
+   * the box. That word is not where a following read keeps it.
+   */
+  function clippedByScrollport(range) {
+    const element = elementOf(range);
+    const rect = range?.getBoundingClientRect?.();
+    if (!element || !rect || (rect.width === 0 && rect.height === 0)) return false;
+    const slop = 1;
+    for (const { port } of scrollingPorts(element)) {
+      const box = port.getBoundingClientRect();
+      if (
+        rect.top < box.top - slop ||
+        rect.bottom > box.bottom + slop ||
+        rect.left < box.left - slop ||
+        rect.right > box.right + slop
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Scroll each nested scrolling box until the spoken line is inside it.
+   *
+   * The window is scrolled afterwards, from the position this leaves the
+   * word in. Setting `scrollTop` is immediate: a smooth scroll would still
+   * be on its way when the next word asked, and the line would stay clipped.
+   */
+  function revealInScrollports(range) {
+    const element = elementOf(range);
+    if (!element) return;
+    for (const { port, x, y } of scrollingPorts(element)) {
+      const box = port.getBoundingClientRect();
+      const target = element.getBoundingClientRect();
+      if (y && target.height > 0) {
+        if (target.top < box.top) port.scrollTop += target.top - box.top;
+        else if (target.bottom > box.bottom) {
+          if (target.height <= box.height + 1) port.scrollTop += target.bottom - box.bottom;
+          else {
+            const word = range.getBoundingClientRect();
+            if (word.bottom > box.bottom) port.scrollTop += word.bottom - box.bottom;
+            else if (word.top < box.top) port.scrollTop += word.top - box.top;
+          }
+        }
+      }
+      if (x && target.width > 0) {
+        if (target.left < box.left) port.scrollLeft += target.left - box.left;
+        else if (target.right > box.right) {
+          if (target.width <= box.width + 1) port.scrollLeft += target.right - box.right;
+          else {
+            const word = range.getBoundingClientRect();
+            if (word.right > box.right) port.scrollLeft += word.right - box.right;
+            else if (word.left < box.left) port.scrollLeft += word.left - box.left;
+          }
+        }
+      }
+    }
+  }
+
   /** Whether `range` is already where a following read would keep it. */
   function inBand(range) {
     const rect = boxOf(range);
-    return Boolean(rect) && withinBand(rect);
+    return Boolean(rect) && withinBand(rect) && !clippedByScrollport(range);
   }
 
-  /** Keep the spoken word inside a comfortable band in the viewport. */
+  /** Keep the spoken word inside a comfortable band, including in a nested scroller. */
   function scrollTo(range) {
+    revealInScrollports(range);
     const rect = boxOf(range);
     if (!rect || withinBand(rect)) return;
     window.scrollBy({

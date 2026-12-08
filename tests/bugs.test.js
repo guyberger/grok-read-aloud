@@ -3656,7 +3656,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const BELOW_WINDOW_BUG = "Text below the window inside a scrolling box is never read";
-  test(BELOW_WINDOW_BUG, { skip, todo: BELOW_WINDOW_BUG }, async () => {
+  test(BELOW_WINDOW_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
       pages.push(page);
@@ -3682,7 +3682,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const SCROLL_BUG = "Following the voice leaves the word outside the box that scrolls";
-  test(SCROLL_BUG, { skip, todo: SCROLL_BUG }, async () => {
+  test(SCROLL_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const page = await openReader();
       const observed = await page.evaluate(`

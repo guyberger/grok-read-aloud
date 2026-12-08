@@ -880,7 +880,9 @@ clips. Reading it speaks a paragraph the page is still holding back, and
 pays for the characters. The box has to be clipping (`hidden` or `clip`) and
 down to a pixel or less; a line clamp, a short scrollport and a panel still
 showing a few lines have a real box and are read in full, including the
-lines past the clip.
+lines past the clip. A line the scrolling box has moved below the window is
+still that box's text and is read. A line shifted off the page by a
+transform or a relative offset, or clipped by `overflow: hidden`, is not.
 
 The collapsed box itself stays. A fixed bar nested in it is painted on the
 viewport, and an absolute note escapes a clip that is not its containing
@@ -1330,7 +1332,10 @@ their hands. It goes back to the read on either of two things:
   scrolling already used — clear of the top quarter of the viewport and of
   roughly its bottom quarter — so this is just the listener scrolling back to
   where the voice is, which can only be a request to follow it again. It needs
-  no control of its own, and it is the same gesture they left with.
+  no control of its own, and it is the same gesture they left with. A word
+  clipped by a nested scrolling box is not in that band, even when the box
+  itself sits there. Following scrolls that box until the spoken line is
+  inside it, and then the window.
 - **The listener names a place in the text** — starting a read, clicking a
   sentence, stepping to one, pressing play. Being taken there is the point of
   asking.

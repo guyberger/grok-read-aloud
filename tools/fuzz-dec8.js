@@ -110,9 +110,6 @@ export function dec8Scenarios(ctx) {
     return (await requests()).map((entry) => entry.text).join("\n");
   }
 
-  const SCROLL_BUG = "Following the voice leaves the word outside the box that scrolls";
-  const BELOW_WINDOW_BUG = "Text below the window inside a scrolling box is never read";
-
   return [
     {
       name: "selection-speaks-earlier-step",
@@ -215,7 +212,6 @@ export function dec8Scenarios(ctx) {
     },
     {
       name: "inner-scroller-not-followed",
-      bug: SCROLL_BUG,
       async run(repeat) {
         await setTiming({ base: 0, perChar: 0, timestamps: 0, charSeconds: 0.012 });
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: true, clickToJump: false });
@@ -255,19 +251,18 @@ export function dec8Scenarios(ctx) {
           await sleep(120);
         }
         const layout = seen?.layout;
-        const clipped =
+        const visible =
           Boolean(layout) &&
           seen.sample.status === "playing" &&
-          layout.scrollTop === 0 &&
-          layout.windowScroll === 0 &&
-          layout.lowTop >= layout.boxBottom - 2 &&
+          layout.lowTop >= layout.boxTop - 2 &&
+          layout.lowBottom <= layout.boxBottom + 2 &&
           layout.following === true;
-        const path = save(`dec8-inner-scroll-${repeat}.json`, { seed: SEED, seen, clipped });
-        if (clipped && repeat === 1) await screenshot("dec8-inner-scroll.png").catch(() => {});
+        const path = save(`dec8-inner-scroll-${repeat}.json`, { seed: SEED, seen, visible });
+        if (visible && repeat === 1) await screenshot("dec8-inner-scroll.png").catch(() => {});
         return {
-          ok: clipped,
-          detail: clipped
-            ? `spoke ${layout.painted || seen.sample.word} while the box stayed at 0 and the line sat at y=${layout.lowTop}`
+          ok: visible,
+          detail: visible
+            ? `scrolled the box to ${layout.painted || seen.sample.word} at y=${layout.lowTop}`
             : `status ${seen?.sample?.status || "none"} word ${seen?.sample?.word || "none"} layout ${JSON.stringify(layout)}`,
           evidence: path,
         };
@@ -275,7 +270,6 @@ export function dec8Scenarios(ctx) {
     },
     {
       name: "below-window-unread",
-      bug: BELOW_WINDOW_BUG,
       async run(repeat) {
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: false });
         await navigate(`dec8-below.html?seed=${SEED}&r=${repeat}`);
@@ -287,18 +281,18 @@ export function dec8Scenarios(ctx) {
         await control("start", { scope: "page", from: "start" });
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 10000);
         const text = await spokenText();
-        const reproduced =
+        const read =
           playing.status === "playing" &&
           layout.height > 10 &&
           layout.lowTop > layout.inner &&
           text.includes("TOPTOKEN") &&
-          !text.includes("LOWTOKEN");
-        const path = save(`dec8-below-window-${repeat}.json`, { seed: SEED, layout, status: playing.status, text, reproduced });
-        if (reproduced && repeat === 1) await screenshot("dec8-below-window.png").catch(() => {});
+          text.includes("LOWTOKEN");
+        const path = save(`dec8-below-window-${repeat}.json`, { seed: SEED, layout, status: playing.status, text, read });
+        if (read && repeat === 1) await screenshot("dec8-below-window.png").catch(() => {});
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `the line at y=${layout.lowTop} was left unread below a ${layout.inner}px window`
+          ok: read,
+          detail: read
+            ? `read the line at y=${layout.lowTop} inside the scrolling box`
             : `status ${playing.status} layout ${JSON.stringify(layout)} text ${text.slice(0, 180)}`,
           evidence: path,
         };
