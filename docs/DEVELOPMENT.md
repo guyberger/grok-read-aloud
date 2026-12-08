@@ -1027,11 +1027,15 @@ A mark is the whole of its element and nothing but the mark — `[1]`,
 `[note 2]`, `(3)`, `1,2`, `†`, or a run of those — and something has to say it
 is a reference rather than a word. That something is a `doc-noteref` role, a
 class or id a page uses for citations (`reference`, `footnote`, `fnref`,
-`cite_ref`), a link to a fragment on the same page, or the brackets and
-daggers themselves, which are not how any other word is written. A bare digit
-in a superscript, with none of those, stays. `mc²` is written with that same
-digit, and so is the occasional footnote that is only a superscript `2` with
-nowhere to go; keeping the digit is the miss that does not eat an exponent.
+`cite_ref`), a link to a note fragment on the same page (`#fn1`, `#note-2`,
+`#cite_note-4`) or to a target the page has labelled as notes, or the brackets
+and daggers themselves, which are not how any other word is written. A bare
+digit in a superscript, with none of those, stays. `mc²` is written with that
+same digit, and so is the occasional footnote that is only a superscript `2`
+with nowhere to go; keeping the digit is the miss that does not eat an
+exponent. A superscript digit that links off the page is that same exponent —
+the link is not a note — and it is spoken with the word it follows. A number
+that is not in a superscript and links to a heading stays in the sentence too.
 An ordinal stays too, because `1st` is letters and a mark is not.
 
 A mark between two words leaves one space, including where the page wrote the
@@ -1071,7 +1075,12 @@ that paints the annotation does not change that.
 A `<math>` element that is itself on the screen, with no second copy beside
 it, is read as it stands. A formula the page has actually hidden stays hidden,
 and so does an `aria-hidden` label that is not a formula. An ordinary image
-keeps its alt to itself — the alt is read only where it is the formula.
+keeps its alt to itself — the alt is read only where it is the formula. The
+exception is an image that failed to load and is showing that alt in its box:
+`complete` and `naturalWidth === 0`, with a box big enough to paint the text.
+The alt is the text on the screen then, and it is spoken where the picture
+would have been. A loaded image's alt stays silent, and so does the alt of an
+image that has not finished loading.
 
 ### Google Docs
 
@@ -2087,11 +2096,12 @@ plays, so that playback is really tested — out of the speakers.
   the rendered tree, including a closed root where the browser exposes it
   to the extension. On an unusual layout it may read too much or too little;
   selecting the text you want and reading the selection always works.
-- **A superscript number with no link and no citation class is read.** It is
-  how an exponent is written (`mc²`), and it is also how a few pages write a
-  footnote that points nowhere. Brackets, daggers, a `doc-noteref`, a citation
-  class and a link are skipped; a bare `2` in a superscript is kept. See
-  [Citation markers](#citation-markers).
+- **A superscript number with no citation mark is read.** It is how an
+  exponent is written (`mc²`), including when that digit is a link off the
+  page, and it is also how a few pages write a footnote that points nowhere.
+  Brackets, daggers, a `doc-noteref`, a citation class and a link to a note
+  on the same page are skipped. A bare number that links to a heading stays
+  in the sentence. See [Citation markers](#citation-markers).
 - **A formula is read as the characters on the screen.** `E=mc²` is not
   rewritten into "E equals m c squared". An image whose alt text is the TeX
   source is read as that source, because that is the text the page provided.

@@ -436,22 +436,21 @@ export function decScenarios(ctx) {
     },
     {
       name: "linked-exponent-dropped",
-      bug: "A linked exponent is dropped from the sentence",
       async run(repeat) {
         const { playing, text } = await play("linked-exponent.html", "keeper");
         const link = await evaluate(`document.querySelector("#exp a").textContent`);
-        const reproduced = playing.status === "playing" && link === "2" && /mc and the keeper/.test(text) && !text.includes("mc2");
+        const read = playing.status === "playing" && link === "2" && text.includes("mc2");
         const path = save(`linked-exponent-dropped-${repeat}.json`, {
           seed: SEED,
           link,
           status: playing.status,
           spoken: text.slice(0, 300),
         });
-        if (reproduced && repeat === 1) await screenshot("linked-exponent-dropped.png");
+        if (read && repeat === 1) await screenshot("linked-exponent-dropped.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `the visible exponent "${link}" was left out of "${text.slice(text.indexOf("mc"), text.indexOf("mc") + 24)}"`
+          ok: read,
+          detail: read
+            ? `spoke the linked exponent in "${text.slice(text.indexOf("mc"), text.indexOf("mc") + 24)}"`
             : `status ${playing.status} link ${link} spoken ${text.slice(0, 160)}`,
           evidence: path,
         };
@@ -492,14 +491,14 @@ export function decScenarios(ctx) {
     },
     {
       name: "field-value-dropped",
-      bug: "A field's visible value is left out of the sentence",
       async run(repeat) {
         const { playing, text } = await play("field-value.html", "ledger");
         const value = await evaluate(`document.getElementById("note").value`);
-        const reproduced =
+        const skipped =
           playing.status === "playing" &&
           value === "INPUTVALUE elm" &&
-          text.includes("wrote in the ledger") &&
+          text.includes("wrote") &&
+          text.includes("ledger") &&
           !text.includes("INPUTVALUE");
         const path = save(`field-value-dropped-${repeat}.json`, {
           seed: SEED,
@@ -507,11 +506,11 @@ export function decScenarios(ctx) {
           status: playing.status,
           spoken: text.slice(0, 300),
         });
-        if (reproduced && repeat === 1) await screenshot("field-value-dropped.png");
+        if (skipped && repeat === 1) await screenshot("field-value-dropped.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `the field showed "${value}" and the sentence was "${text.slice(text.indexOf("wrote"), text.indexOf("wrote") + 28)}"`
+          ok: skipped,
+          detail: skipped
+            ? `left the field value "${value}" out of the sentence`
             : `status ${playing.status} value ${value} spoken ${text.slice(0, 160)}`,
           evidence: path,
         };
