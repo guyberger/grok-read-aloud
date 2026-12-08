@@ -2773,6 +2773,176 @@ async function main() {
   );
   await control("stop");
 
+  // 25. The selection shortcut: start that selection, pause, resume, and do
+  // not read the page when nothing is selected. Dispatched the way the
+  // command reaches the page — the background handler — rather than by a
+  // real key, which headless Chrome does not route through chrome.commands.
+  await page.send("Page.navigate", { url: PAGE_URL });
+  await sleep(1500);
+  await page.evaluate(`
+    (() => {
+      const paragraph = [...document.querySelectorAll("article p")].find((node) =>
+        node.textContent.includes("Grinding therefore"),
+      );
+      const range = document.createRange();
+      range.selectNodeContents(paragraph);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return true;
+    })()
+  `);
+  const shortcut = () => command({ type: "shortcut" });
+  const beforeShortcut = (await synthesised()).length;
+  const shortcutStarted = await shortcut();
+  world = await page.isolatedContextId();
+  const shortcutPlaying = await awaitStatus("playing", { timeoutMs: 20000 });
+  const shortcutScope = await page.evaluate(`globalThis.__readAloud.reader.snapshot().scope`, world);
+  const shortcutRequests = (await synthesised()).slice(beforeShortcut);
+  const shortcutText = shortcutRequests.map((entry) => entry.text).join(" ");
+  check(
+    "the shortcut starts a read of the selection",
+    shortcutStarted?.ok &&
+      shortcutPlaying.status === "playing" &&
+      shortcutScope === "selection" &&
+      /Grinding therefore/.test(shortcutText) &&
+      !/Navigation:/.test(shortcutText),
+    shortcutStarted?.error || `${shortcutPlaying.status} ${shortcutScope} ${shortcutText.slice(0, 80)}`,
+  );
+
+  const shortcutPaused = await shortcut();
+  const shortcutFrozen = await page.evaluate(
+    `
+    (async () => {
+      const before = globalThis.__readAloud.reader.snapshot().progress;
+      await new Promise((r) => setTimeout(r, 700));
+      return { before, after: globalThis.__readAloud.reader.snapshot().progress, status: globalThis.__readAloud.reader.snapshot().status };
+    })()
+  `,
+    world,
+  );
+  check(
+    "the shortcut pauses",
+    shortcutPaused?.state?.status === "paused" && Math.abs(shortcutFrozen.after - shortcutFrozen.before) < 1e-6,
+    shortcutPaused?.state?.status || shortcutPaused?.error,
+  );
+
+  const shortcutResumed = await shortcut();
+  await sleep(1200);
+  const shortcutAfterResume = await page.evaluate(`globalThis.__readAloud.reader.snapshot()`, world);
+  check(
+    "the shortcut resumes",
+    shortcutResumed?.state?.status === "playing" &&
+      shortcutAfterResume.status === "playing" &&
+      shortcutAfterResume.progress > shortcutFrozen.after,
+    `${shortcutFrozen.after.toFixed(3)} → ${Number(shortcutAfterResume.progress).toFixed(3)}`,
+  );
+
+  await control("stop");
+  await page.evaluate(`window.getSelection()?.removeAllRanges()`);
+  const beforeIdleShortcut = (await synthesised()).length;
+  const shortcutIdle = await shortcut();
+  const shortcutToast = await page.evaluate(`document.querySelector(".read-aloud-toast")?.textContent || ""`);
+  const afterIdleShortcut = (await synthesised()).length;
+  check(
+    "the shortcut does not read the page when nothing is selected",
+    shortcutIdle?.state?.status === "idle" &&
+      afterIdleShortcut === beforeIdleShortcut &&
+      /Select some text/.test(shortcutToast),
+    `${shortcutIdle?.state?.status} requests ${afterIdleShortcut - beforeIdleShortcut} toast ${shortcutToast}`,
+  );
+
+  // A selection that lives in a same-origin frame, which is where the top
+  // document's own selection is empty.
+  await page.evaluate(`
+    (() => {
+      const frame = document.createElement("iframe");
+      frame.id = "keep-frame";
+      document.body.appendChild(frame);
+      const doc = frame.contentDocument;
+      doc.body.innerHTML = "<article><p id='keep'>KEEPTOKEN the selected sentence inside the frame is the only one that should be spoken.</p><p>RESTTOKEN the rest of the frame must stay quiet.</p></article>";
+      const node = doc.getElementById("keep").firstChild;
+      const range = doc.createRange();
+      range.selectNodeContents(node.parentElement);
+      const selection = doc.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      window.getSelection().removeAllRanges();
+      return selection.toString().slice(0, 16);
+    })()
+  `);
+  const beforeFrame = (await synthesised()).length;
+  const frameStarted = await shortcut();
+  const framePlaying = await awaitStatus("playing", { timeoutMs: 20000 });
+  const frameScope = await page.evaluate(`globalThis.__readAloud.reader.snapshot().scope`, world);
+  const frameText = (await synthesised()).slice(beforeFrame).map((entry) => entry.text).join(" ");
+  check(
+    "the shortcut reads a selection in a same-origin frame",
+    frameStarted?.ok &&
+      framePlaying.status === "playing" &&
+      frameScope === "selection" &&
+      /KEEPTOKEN/.test(frameText) &&
+      !/RESTTOKEN/.test(frameText) &&
+      !/Navigation:/.test(frameText),
+    frameStarted?.error || `${framePlaying.status} ${frameScope} ${frameText.slice(0, 80)}`,
+  );
+  await control("stop");
+
+  // The chord the browser assigned, shown on the panel after it has opened.
+  const chords = JSON.parse(
+    await ui.evaluate(`chrome.commands.getAll().then((list) => JSON.stringify(list.map((item) => ({ name: item.name, shortcut: item.shortcut }))))`),
+  );
+  const toggleRead = chords.find((item) => item.name === "toggle-read");
+  check(
+    "the command is bound to the suggested shortcut",
+    toggleRead?.shortcut === "Alt+Shift+S",
+    JSON.stringify(toggleRead),
+  );
+  const { targetId: popupTargetId } = await browser.send("Target.createTarget", {
+    url: `chrome-extension://${extensionId}/popup/popup.html`,
+    background: true,
+  });
+  await browser.send("Target.activateTarget", { targetId: popupTargetId });
+  const popupTarget = await findTarget((entry) => entry.id === popupTargetId, { label: "shortcut popup" });
+  const popupPanel = await new Session(popupTarget.webSocketDebuggerUrl).open();
+  await popupPanel.send("Page.enable");
+  await popupPanel.send("Runtime.enable");
+  const popupShortcut = await popupPanel.evaluate(`
+    new Promise((resolve) => {
+      const deadline = Date.now() + 8000;
+      const poll = () => {
+        const text = document.getElementById("shortcut")?.textContent?.trim() || "";
+        if (text) return resolve(text);
+        if (Date.now() > deadline) return resolve("");
+        setTimeout(poll, 50);
+      };
+      poll();
+    })
+  `);
+  check(
+    "the popup shows the bound shortcut",
+    popupShortcut === "Alt+Shift+S" || popupShortcut === "Option+Shift+S",
+    popupShortcut || "empty",
+  );
+  try {
+    const box = await popupPanel.evaluate(`
+      (() => {
+        const rect = document.querySelector(".panel")?.getBoundingClientRect();
+        if (!rect) return null;
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, scale: 1 };
+      })()
+    `);
+    const shot = await popupPanel.send("Page.captureScreenshot", {
+      format: "png",
+      ...(box ? { clip: box } : {}),
+    });
+    mkdirSync("/opt/cursor/artifacts", { recursive: true });
+    writeFileSync("/opt/cursor/artifacts/popup-shortcut.png", Buffer.from(shot.data, "base64"));
+  } catch (error) {
+    console.log(`could not save the popup shortcut screenshot: ${error.message}`);
+  }
+  popupPanel.close();
+
   // The tab goes back where the driver found it. Everything above assumes a
   // tab on the fixture server exists when the run starts, and this is the one
   // section that takes it to another origin — so without this, the browser

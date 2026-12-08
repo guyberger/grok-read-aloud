@@ -4242,6 +4242,191 @@
     return rangesFor(doc, start, end)[0] ?? null;
   }
 
+  /**
+   * A control the listener is typing into, including kinds whose text cannot
+   * be read — a number field, a date field. The shortcut leaves those alone
+   * unless they hold a selection this can speak.
+   */
+  function isTypingField(element) {
+    if (!isElementNode(element)) return false;
+    if (element.tagName === "TEXTAREA") return true;
+    if (element.tagName === "INPUT") {
+      const type = (element.getAttribute("type") || "text").toLowerCase();
+      const notText = new Set([
+        "button",
+        "submit",
+        "reset",
+        "checkbox",
+        "radio",
+        "file",
+        "image",
+        "hidden",
+        "range",
+        "color",
+      ]);
+      return !notText.has(type);
+    }
+    if (element.isContentEditable) return true;
+    return element.getAttribute?.("role") === "textbox";
+  }
+
+  /** The element with focus, following it into a same-origin frame. */
+  function focusedElement(view, depth = 0) {
+    if (!view || depth > MAX_FRAME_DEPTH) return null;
+    let element = null;
+    try {
+      element = view.document?.activeElement ?? null;
+    } catch {
+      return null;
+    }
+    if (!element || depth >= MAX_FRAME_DEPTH) return element;
+    if (element.tagName !== "IFRAME" && element.tagName !== "FRAME") return element;
+    let child = null;
+    try {
+      child = element.contentDocument?.defaultView;
+    } catch {
+      child = null;
+    }
+    if (!child || child === view) return element;
+    return focusedElement(child, depth + 1) || element;
+  }
+
+  function elementPath(node) {
+    const parts = [];
+    let current = node?.nodeType === 1 ? node : node?.parentElement;
+    for (let guard = 0; current && current.nodeType === 1 && guard < 16; guard += 1) {
+      const parent = current.parentElement;
+      let index = 0;
+      if (parent) {
+        const children = parent.children;
+        for (let i = 0; i < children.length; i += 1) {
+          if (children[i] === current) {
+            index = i;
+            break;
+          }
+        }
+      }
+      parts.push(`${current.tagName}:${index}`);
+      current = parent;
+    }
+    return parts.join("/");
+  }
+
+  function nodeLocator(node) {
+    const parent = node?.parentNode;
+    if (!parent) return elementPath(node);
+    let index = 0;
+    const children = parent.childNodes;
+    for (let i = 0; i < children.length; i += 1) {
+      if (children[i] === node) {
+        index = i;
+        break;
+      }
+    }
+    return `${elementPath(parent.nodeType === 1 ? parent : parent.parentElement)}#${index}`;
+  }
+
+  function rangeKey(range) {
+    let text = "";
+    try {
+      text = range.toString();
+    } catch {
+      text = "";
+    }
+    return `range|${nodeLocator(range.startContainer)}|${range.startOffset}|${nodeLocator(range.endContainer)}|${range.endOffset}|${text}`;
+  }
+
+  function fieldKey(field) {
+    return `field|${elementPath(field.element)}|${field.start}|${field.end}|${field.text}`;
+  }
+
+  function containsNode(element, node) {
+    if (!element || !node) return false;
+    const host = node.nodeType === 1 ? node : node.parentElement;
+    return Boolean(host && (element === host || element.contains(host)));
+  }
+
+  /**
+   * The selection inside the field that has focus, or null when the caret is
+   * only a caret. A selection somewhere else on the page does not count: the
+   * key belongs to the field until the field itself has text picked out.
+   */
+  function focusedSelectionKey() {
+    const element = focusedElement(window);
+    if (!element || !isTypingField(element)) return null;
+    if (isTextControl(element)) {
+      const field = controlSelection(element);
+      return field ? fieldKey(field) : null;
+    }
+    const view = element.ownerDocument?.defaultView;
+    const range = selectionFromView(view);
+    if (!range || !containsNode(element, range.commonAncestorContainer)) return null;
+    return rangeKey(range);
+  }
+
+  function fieldSelections(view, depth, found) {
+    if (!view || depth > MAX_FRAME_DEPTH || found.length > 1) return found;
+    let doc = null;
+    try {
+      doc = view.document;
+    } catch {
+      return found;
+    }
+    if (!doc) return found;
+    const nodes = doc.querySelectorAll("textarea, input");
+    const limit = Math.min(nodes.length, 200);
+    for (let i = 0; i < limit; i += 1) {
+      const field = controlSelection(nodes[i]);
+      if (!field) continue;
+      found.push(field);
+      if (found.length > 1) return found;
+    }
+    if (depth >= MAX_FRAME_DEPTH) return found;
+    const frames = doc.querySelectorAll("iframe, frame");
+    for (const frame of frames) {
+      let child = null;
+      try {
+        child = frame.contentDocument?.defaultView;
+      } catch {
+        child = null;
+      }
+      if (!child || child === view) continue;
+      fieldSelections(child, depth + 1, found);
+      if (found.length > 1) return found;
+    }
+    return found;
+  }
+
+  /**
+   * The selection a shortcut can see right now.
+   *
+   * The range kept after a read clears the highlight is not one of these.
+   * That fallback is what Read selection uses so a second press of the
+   * button repeats the words; the shortcut, with nothing selected and
+   * nothing playing, must not.
+   */
+  function liveSelectionKey() {
+    const range = domSelectionRange();
+    if (range) return rangeKey(range);
+    const found = fieldSelections(window, 0, []);
+    return found.length === 1 ? fieldKey(found[0]) : null;
+  }
+
+  /** Focus is in a text field, including one in a same-origin frame. */
+  function editingFocused() {
+    return isTypingField(focusedElement(window));
+  }
+
+  /**
+   * The selection the shortcut would read. While a field has focus, only
+   * text selected in that field — a highlight left elsewhere is not a reason
+   * to take the key.
+   */
+  function shortcutSelectionKey() {
+    if (editingFocused()) return focusedSelectionKey();
+    return liveSelectionKey();
+  }
+
   ns.extract = {
     extract,
     rangeFor,
@@ -4251,5 +4436,7 @@
     charIndexAt,
     charIndexFromPoint,
     hasDomSelection,
+    editingFocused,
+    shortcutSelectionKey,
   };
 })(globalThis.__readAloud);

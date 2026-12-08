@@ -16,6 +16,14 @@
     "scripts": ["background/background.js"],
     "type": "module"
   },
+  "commands": {
+    "toggle-read": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "Read the selection aloud, or pause and resume"
+    }
+  },
   "action": {
     "default_title": "Read Aloud",
     "default_popup": "popup/popup.html",

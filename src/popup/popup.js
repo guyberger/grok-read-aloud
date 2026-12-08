@@ -62,6 +62,7 @@ const el = {
   authLabel: document.getElementById("auth-label"),
   signIn: document.getElementById("sign-in"),
   openOptions: document.getElementById("open-options"),
+  shortcut: document.getElementById("shortcut"),
   scopeButtons: [...document.querySelectorAll("[data-scope]")],
   presets: [...document.querySelectorAll("[data-rate]")],
 };
@@ -557,6 +558,9 @@ async function loadRemembered() {
  * text in place when it answers.
  */
 function load() {
+  // After the markup is on screen, and not awaited: the chord is a trip to
+  // the browser, and the footer already has its place.
+  loadShortcut();
   // Pure message passing, so starting it now costs the renderer nothing, and
   // it is much the slowest answer to come back.
   const reader = ext.runtime
@@ -608,6 +612,28 @@ function load() {
       await credentials;
     }, 0),
   );
+}
+
+/**
+ * The chord the browser has for the selection shortcut, including a rebinding.
+ *
+ * Asked after the panel is already painted. `commands.getAll` is a trip to
+ * the browser, and the footer holds its place while that is out.
+ */
+function loadShortcut() {
+  const commands = ext.commands;
+  if (!commands?.getAll || !el.shortcut) return;
+  commands
+    .getAll()
+    .then((list) => {
+      const command = (list || []).find((item) => item.name === "toggle-read");
+      const shortcut = String(command?.shortcut || "");
+      if (!shortcut) return;
+      const mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
+      el.shortcut.textContent = mac ? shortcut.replaceAll("Alt", "Option") : shortcut;
+      el.shortcut.title = "Read the selection, or pause and resume";
+    })
+    .catch(() => {});
 }
 
 // Safe to start straight away: the panel is already on screen from its own

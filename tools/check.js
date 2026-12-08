@@ -118,9 +118,11 @@ for (const file of walk(resolve(SRC, "content"))) {
   if (!listed.includes(relative)) failures.push(`${relative} is never injected`);
 }
 
-// 4. The extension defines no keyboard shortcuts. A manifest `commands` key is
-// what Chrome and Firefox turn into shortcut settings, and `commands.onCommand`
-// is the listener that would handle them.
+// 4. One shortcut, and only that one. `commands` needs no permission.
+// Alt+Shift+S on every platform, including Mac (Option+Shift+S). Alt+Shift+R
+// is Chrome's reading mode on Windows, Linux and ChromeOS, and the Mac app's
+// global hotkey. Alt+Shift+P creates a tab group on Windows and Linux.
+const SHORTCUT_FILES = new Set(["background/background.js", "popup/popup.js"]);
 for (const name of ["manifest.chrome.json", "manifest.firefox.json"]) {
   let manifest;
   try {
@@ -128,13 +130,28 @@ for (const name of ["manifest.chrome.json", "manifest.firefox.json"]) {
   } catch {
     continue;
   }
-  if (Object.hasOwn(manifest, "commands")) failures.push(`${name} declares a commands key`);
+  const commands = manifest.commands ?? {};
+  const names = Object.keys(commands);
+  if (names.length !== 1 || names[0] !== "toggle-read") {
+    failures.push(`${name} must declare exactly the toggle-read command`);
+  }
+  const suggested = commands["toggle-read"]?.suggested_key;
+  if (suggested?.default !== "Alt+Shift+S" || suggested?.mac || suggested?.windows || suggested?.linux || suggested?.chromeos) {
+    failures.push(`${name} shortcut must be Alt+Shift+S on every platform`);
+  }
+  if (JSON.stringify(suggested).includes("Alt+Shift+R") || JSON.stringify(suggested).includes("Alt+Shift+P")) {
+    failures.push(`${name} shortcut collides with a reserved chord`);
+  }
+  if ((manifest.permissions ?? []).some((permission) => permission !== "storage" && permission !== "scripting" && permission !== "activeTab")) {
+    failures.push(`${name} declares a permission other than storage, scripting and activeTab`);
+  }
 }
 for (const file of walk(SRC)) {
   if (extname(file) !== ".js") continue;
+  const relative = file.slice(SRC.length + 1);
   const source = readFileSync(file, "utf8");
-  if (/\bcommands\s*\.\s*onCommand\b|\b(?:chrome|browser|ext)\.commands\b/.test(source)) {
-    failures.push(`${file.slice(ROOT.length)} references the commands API`);
+  if (/\bcommands\s*\.\s*onCommand\b|\b(?:chrome|browser|ext)\.commands\b/.test(source) && !SHORTCUT_FILES.has(relative)) {
+    failures.push(`${relative} references the commands API`);
   }
 }
 

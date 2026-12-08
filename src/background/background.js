@@ -22,6 +22,7 @@ const CONTENT_FILES = [
   "content/stretch.js",
   "content/player.js",
   "content/transport.js",
+  "content/shortcut.js",
   "content/reader.js",
 ];
 
@@ -113,6 +114,28 @@ async function activeTabId() {
 async function sendToTab(tabId, message) {
   await ensureContentScript(tabId);
   return ext.tabs.sendMessage(tabId, message);
+}
+
+const SHORTCUT_COMMAND = "toggle-read";
+
+async function assignedShortcut() {
+  if (!ext.commands?.getAll) return "";
+  const listed = await ext.commands.getAll();
+  const command = listed.find((item) => item.name === SHORTCUT_COMMAND);
+  return command?.shortcut || "";
+}
+
+/**
+ * The selection shortcut, on whichever tab is in front.
+ *
+ * Invoking the command grants `activeTab`, so the scripts can be injected
+ * here without a host permission for the page.
+ */
+async function runShortcut(tabId) {
+  const id = tabId ?? (await activeTabId());
+  const state = await sendToTab(id, { type: "shortcut" });
+  await rememberTabState(id, state);
+  return { ok: true, tabId: id, state };
 }
 
 async function handleSynthesize(payload, sender) {
@@ -302,6 +325,14 @@ async function handleMessage(message, sender) {
       return { ok: true, tabId, state };
     }
 
+    // The selection shortcut. `chrome.commands` grants activeTab for this
+    // press, which is what lets the worker inject into the page.
+    case "shortcut":
+      return runShortcut(message.tabId);
+
+    case "getShortcut":
+      return { ok: true, shortcut: await assignedShortcut() };
+
     // Content scripts broadcast progress so an open popup can follow along.
     case "stateChanged":
       // And so the next popup to open has something to paint before it has
@@ -315,6 +346,23 @@ async function handleMessage(message, sender) {
     default:
       throw new Error(`Unknown message: ${message?.type}`);
   }
+}
+
+// Registered while the worker starts. A command that arrives later wakes the
+// worker, and the listener has to already be here for that wake-up to be
+// delivered.
+let lastShortcutCommandAt = 0;
+
+if (ext.commands?.onCommand) {
+  ext.commands.onCommand.addListener((command) => {
+    if (command !== SHORTCUT_COMMAND) return;
+    // Holding the chord repeats the command. A second press is a separate
+    // decision and arrives well after this.
+    const now = Date.now();
+    if (now - lastShortcutCommandAt < 50) return;
+    lastShortcutCommandAt = now;
+    runShortcut().catch(() => {});
+  });
 }
 
 ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
