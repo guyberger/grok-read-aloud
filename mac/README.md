@@ -22,9 +22,15 @@ mac/build.sh --install
 
 copies the app to `/Applications/Read Aloud.app`.
 
-Signing uses a self-signed code-signing certificate named **Read Aloud Local Codesign** in the login keychain. The first build creates it when it is missing. Later builds reuse that same certificate, so the signature stays stable and the Accessibility grant survives a rebuild. macOS matches the grant to the signing identity. An ad-hoc signature is a different identity every build, and macOS then ignores the grant while System Settings still shows the switch on.
+Signing uses one self-signed certificate named **Read Aloud Local Codesign** in the login keychain. The first build creates it when that name is not already there, and later builds reuse the same certificate and key. The app's designated requirement names that certificate, not the cdhash, so a rebuild keeps the Accessibility grant. codesign does not need the certificate to be marked trusted. An ad-hoc signature is a new cdhash every build, and macOS then ignores the grant while System Settings still shows the switch on.
 
-If the certificate cannot be created or used, the script signs ad-hoc and prints a warning. The first time you open an ad-hoc build, macOS may refuse it until you right-click `Read Aloud.app` and choose Open, and a rebuild will need Accessibility allowed again. The first time the certificate is created, macOS may ask for the login keychain password so the build can use the key.
+The first time codesign cannot use the key, a build run in Terminal asks once for the login keychain password and allows `codesign` to use the key after that. If the build cannot ask, run this once in Terminal and then rebuild:
+
+```bash
+read -r -s -p "Login keychain password: " PASS && echo && security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PASS" "$HOME/Library/Keychains/login.keychain-db"; unset PASS
+```
+
+If the certificate cannot be created or the key still cannot be used, the script signs ad-hoc and prints that command again. An ad-hoc build may need a right-click Open the first time, and a later rebuild will need Accessibility allowed again.
 
 Run the unit tests from `mac/`:
 
