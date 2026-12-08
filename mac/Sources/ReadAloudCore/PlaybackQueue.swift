@@ -112,7 +112,18 @@ public struct PlaybackQueue: Equatable, Sendable {
         durations = [:]
         prefetchFailures = []
         index = 0
-        chunks = Chunker.speechChunks(text, maxChars: chunkChars, firstChars: Chunker.firstChunkChars)
+        do {
+            chunks = try ReadingEngine.shared.plan(
+                text: text,
+                maxChars: chunkChars,
+                firstChars: Chunker.firstChunkChars
+            )
+        } catch {
+            chunks = []
+            errorMessage = "The reading engine failed."
+            _ = transport.dispatch(.fail(generation: transport.state.generation))
+            return QueueEffect(accepted: true, engine: .stop, fetchIndexes: [])
+        }
         guard !chunks.isEmpty else {
             errorMessage = "Nothing to read."
             _ = transport.dispatch(.fail(generation: transport.state.generation))
@@ -239,7 +250,7 @@ public struct PlaybackQueue: Equatable, Sendable {
     public func excerpt(fraction: Double) -> String {
         guard chunks.indices.contains(index) else { return "" }
         let text = chunks[index].text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parts = Chunker.sentences(in: text)
+        let parts = (try? ReadingEngine.shared.sentences(in: text)) ?? []
         guard !parts.isEmpty else { return text }
         let clamped = min(0.999, max(0, fraction))
         let which = min(parts.count - 1, Int(clamped * Double(parts.count)))

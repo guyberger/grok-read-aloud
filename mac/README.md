@@ -70,7 +70,9 @@ If the shortcut is pressed before Accessibility is allowed, the floating panel s
 
 Speech is requested from `POST https://api.x.ai/v1/tts` with the same body as the extension: `voice_id`, language, speed `1`, timestamps on, text normalization off, mp3 at 24 kHz and 64 kbps. Text is split on sentence and paragraph boundaries, the first chunk is short so audio starts quickly, and the next two chunks are fetched while the current one plays.
 
-Speed on the slider (0.75×–2.5×) and the presets 1×, 1.25×, 1.5×, 1.75×, and 2× does not change the pitch, and it does not restart the read or skip ahead. The API audio stays at 1×, and `AVAudioUnitTimePitch` does the stretch with pitch held at zero. The preset that matches the current speed is highlighted. Headphones' play, pause, next, and previous keys control the same read.
+Speed on the slider (0.75×–2.5×) and the presets 1×, 1.25×, 1.5×, 1.75×, and 2× does not change the pitch, and it does not restart the read or skip ahead. The API audio stays at 1×. The app evaluates the same reading engine as the extension and time-stretches the decoded audio there, then plays that result at 1×. The preset that matches the current speed is highlighted. Headphones' play, pause, next, and previous keys control the same read.
+
+Splitting, the speech request, and the word timings come from that engine too. A list is read the same way the extension reads it, including every word of a bullet.
 
 When a read finishes, the floating panel stays for about 8 seconds. **Read again** replays that same text from the start. Resting the pointer on the panel keeps it from closing.
 

@@ -6,6 +6,7 @@ private struct PreparedAudio {
     var data: Data
     var lead: Double
     var duration: Double
+    var trackJSON: String
 }
 
 /// Menu-bar state. The popover paints from these fields; synthesis, the
@@ -289,11 +290,18 @@ final class AppModel: ObservableObject {
             show("Add an xAI API key in Settings to start.")
             return
         }
+        let spoken: String
+        do {
+            spoken = try ReadingEngine.shared.prepareText(text)
+        } catch {
+            show("The reading engine failed.")
+            return
+        }
         notice = ""
         cancelFetches()
         audio.removeAll()
         loadedIndex = nil
-        let effect = queue.start(text: text, title: title, sourceApp: sourceApp)
+        let effect = queue.start(text: spoken, title: title, sourceApp: sourceApp)
         apply(effect)
     }
 
@@ -363,19 +371,26 @@ final class AppModel: ObservableObject {
                         voiceId: voice,
                         language: language
                     )
-                    let lead = Chunker.leadSeconds(
+                    let prepared = try ReadingEngine.shared.prepare(
                         submission: chunk.submission,
-                        contextUTF16Length: chunk.contextUTF16,
+                        context: chunk.context,
+                        graphChars: synthesis.graphChars,
+                        graphTimes: synthesis.graphTimes,
                         duration: synthesis.duration,
-                        graphTimes: synthesis.graphTimes
+                        globalStart: chunk.start
                     )
-                    let spoken = synthesis.duration > lead ? synthesis.duration - lead : synthesis.duration
+                    let spoken = prepared.duration > 0 ? prepared.duration : max(0, synthesis.duration - prepared.lead)
                     self.receive(
                         index: index,
                         session: session,
                         voice: voice,
                         language: language,
-                        audio: PreparedAudio(data: synthesis.audio, lead: lead, duration: spoken)
+                        audio: PreparedAudio(
+                            data: synthesis.audio,
+                            lead: prepared.lead,
+                            duration: spoken,
+                            trackJSON: prepared.trackJSON
+                        )
                     )
                 } catch is CancellationError {
                     return
@@ -439,7 +454,7 @@ final class AppModel: ObservableObject {
         language = queue.language
         chunkLabel = queue.chunkLabel
         let fraction = loadedIndex == queue.index ? player.fraction : 0
-        excerpt = queue.excerpt(fraction: fraction)
+        excerpt = followExcerpt(fraction: fraction)
         progress = queue.progress(fraction: fraction)
         timeLeft = queue.timeLeft(fraction: fraction)
         notePanel()
@@ -467,7 +482,7 @@ final class AppModel: ObservableObject {
     private func refreshClock() {
         guard status == .playing else { return }
         let fraction = player.fraction
-        excerpt = queue.excerpt(fraction: fraction)
+        excerpt = followExcerpt(fraction: fraction)
         progress = queue.progress(fraction: fraction)
         timeLeft = queue.timeLeft(fraction: fraction)
         let sourceDuration = queue.durations[queue.index] ?? 0
@@ -479,6 +494,19 @@ final class AppModel: ObservableObject {
             fraction: fraction,
             duration: wall > 0 ? wall : nil
         )
+    }
+
+    /// The sentence the shared timings say is being spoken. Before those
+    /// timings exist, the chunk's own sentences stand in.
+    private func followExcerpt(fraction: Double) -> String {
+        if let prepared = audio[queue.index], !prepared.trackJSON.isEmpty, prepared.duration > 0 {
+            let time = fraction * prepared.duration
+            if let sentence = try? ReadingEngine.shared.sentenceText(trackJSON: prepared.trackJSON, time: time),
+               !sentence.isEmpty {
+                return sentence
+            }
+        }
+        return queue.excerpt(fraction: fraction)
     }
 
     private func syncClock() {

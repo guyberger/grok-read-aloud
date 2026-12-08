@@ -11,7 +11,12 @@ let package = Package(
         .executable(name: "ReadAloudApp", targets: ["ReadAloudApp"]),
     ],
     targets: [
-        .target(name: "ReadAloudCore"),
+        .target(
+            name: "ReadAloudCore",
+            linkerSettings: [
+                .linkedFramework("JavaScriptCore"),
+            ]
+        ),
         .testTarget(
             name: "ReadAloudCoreTests",
             dependencies: ["ReadAloudCore"]
@@ -25,6 +30,7 @@ let package = Package(
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),
                 .linkedFramework("CoreGraphics"),
+                .linkedFramework("JavaScriptCore"),
                 .linkedFramework("MediaPlayer"),
             ]
         ),

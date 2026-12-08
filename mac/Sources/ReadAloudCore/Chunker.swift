@@ -2,6 +2,10 @@ import Foundation
 
 /// Sentence and request splitting, ported from `src/content/align.js`.
 ///
+/// The app does not call this. A read goes through `ReadingEngine`, which
+/// evaluates that same file, so a fix there is the fix here too. These types
+/// and the tests of this port stay so the old boundaries can still be compared.
+///
 /// Indexes are UTF-16 code units, the same units JavaScript strings use, so a
 /// chunk boundary lands on the same character it does in the extension.
 public struct ChunkRange: Equatable, Sendable {

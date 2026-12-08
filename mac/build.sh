@@ -22,6 +22,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/ReadAloudApp" "$APP/Contents/MacOS/Read Aloud"
 cp "$ROOT/Support/Info.plist" "$APP/Contents/Info.plist"
+cp "$ROOT/../src/engine/reading-engine.js" "$APP/Contents/Resources/reading-engine.js"
 chmod +x "$APP/Contents/MacOS/Read Aloud"
 
 if ! command -v codesign >/dev/null 2>&1; then

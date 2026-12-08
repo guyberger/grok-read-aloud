@@ -26,9 +26,9 @@ engine.
 The Mac app still owns the menu bar, the floating panel, Accessibility
 extraction, the hotkey, the Keychain, and the audio device. It does not keep
 a second sentence splitter, a second timestamp aligner, or a pitch-shifting
-playback rate. Adoption is calling the interface below. This tree does not
-change `mac/` for that; the menu-bar work in progress owns the Swift call
-site.
+playback rate. `mac/Sources/ReadAloudCore/ReadingEngine.swift` evaluates this
+file in JavaScriptCore and is what the read calls. The Swift port in
+`Chunker.swift` is not on that path.
 
 JavaScriptCore is the Mac host. It ships with the system, so the app does not
 gain a runtime to ship, sign, or update. The file the extension injects is
@@ -182,7 +182,9 @@ form must include `meetings`, intact, inside one chunk and one sentence.
 - the extension host, which is the content-script namespace (`align` and
   `stretch`)
 - the Mac host, which is this file alone, called through `host.call`, with
-  no DOM and no extension API, the way JavaScriptCore evaluates it
+  no DOM and no extension API, the way JavaScriptCore evaluates it.
+  `mac/Tests/ReadAloudCoreTests/ReadingEngineTests.swift` runs the same
+  four-bullet file through JavaScriptCore.
 
 The two replies match. A curly apostrophe, a soft hyphen, and a run of
 spaces are in the other fixtures so a cleanup cannot delete the word while
@@ -190,16 +192,17 @@ making the string tidy.
 
 ## What the Mac call site does
 
-After Accessibility has chosen the text and dropped editor chrome:
+`ReadingEngine` evaluates the file. After Accessibility has chosen the text
+and dropped editor chrome, the app does this:
 
-1. `prepareText`, then `plan` on the prepared string.
-2. For each chunk, `speechRequest` with `chunk.submission`, then the host's
-   own HTTP.
+1. `prepareText`, then `plan` on the prepared string (`PlaybackQueue.start`).
+2. For each chunk, `speechRequest` with `chunk.submission`, then the app's
+   own HTTP (`TtsClient`).
 3. `prepare` with that chunk's `submission`, `context`, `start` as
-   `globalStart`, and the timestamps from `parseSpeech`. Read `track`.
-4. Decode the mp3 to mono 24000 Hz floats, `stretchSync` at the listener's
-   rate, play the result at 1× from `track.lead / rate` seconds.
+   `globalStart`, and the timestamps the response carried. Read `track`.
+4. Decode the mp3 to mono floats, `stretchSync` at the listener's rate, play
+   the result at 1× from `track.lead / rate` seconds (`SpeechPlayer`).
 5. Drive the panel with `sentenceAt` on `track`, using synthesis time.
 
 The Swift chunker, its lead-in math, and a time-pitch unit are not on this
-path. Leaving them in place is how the skipped word comes back.
+path.
