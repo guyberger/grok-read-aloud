@@ -2,6 +2,19 @@ import Foundation
 import JavaScriptCore
 
 /// One spoken chunk, after the unplayed lead-in has been measured.
+/// One span from the shared timing track: the word or sentence `wordAt` / `sentenceAt` chose.
+public struct TimingSpan: Equatable, Sendable {
+    public var text: String
+    public var start: Int
+    public var end: Int
+
+    public init(text: String, start: Int, end: Int) {
+        self.text = text
+        self.start = start
+        self.end = end
+    }
+}
+
 public struct PreparedSpeech: Equatable, Sendable {
     public var lead: Double
     public var duration: Double
@@ -115,13 +128,32 @@ public final class ReadingEngine: @unchecked Sendable {
 
     /// The sentence the timing track says is being spoken, trimmed for the panel.
     public func sentenceText(trackJSON: String, time: Double) throws -> String {
+        try sentenceSpan(trackJSON: trackJSON, time: time)?.text
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    /// The word `wordAt` returns for this track. Indexes belong to the document string.
+    public func wordSpan(trackJSON: String, time: Double) throws -> TimingSpan? {
+        try span(operation: "wordAt", key: "word", trackJSON: trackJSON, time: time)
+    }
+
+    /// The sentence `sentenceAt` returns, including the indexes the highlight paints.
+    public func sentenceSpan(trackJSON: String, time: Double) throws -> TimingSpan? {
+        try span(operation: "sentenceAt", key: "sentence", trackJSON: trackJSON, time: time)
+    }
+
+    private func span(operation: String, key: String, trackJSON: String, time: Double) throws -> TimingSpan? {
         guard let data = trackJSON.data(using: .utf8),
               let track = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return ""
+            return nil
         }
-        let reply = try call("sentenceAt", ["track": track, "time": time])
-        guard let sentence = reply["sentence"] as? [String: Any] else { return "" }
-        return (sentence["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let reply = try call(operation, ["track": track, "time": time])
+        guard let row = reply[key] as? [String: Any] else { return nil }
+        return TimingSpan(
+            text: row["text"] as? String ?? "",
+            start: int(row["start"]),
+            end: int(row["end"])
+        )
     }
 
     /// Time-stretch mono samples. The rate changes duration only. Pitch is not an argument.

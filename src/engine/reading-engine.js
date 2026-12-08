@@ -1208,6 +1208,21 @@
     return found;
   }
 
+  /**
+   * The word the timing track says is being spoken.
+   *
+   * `time` is synthesis time, the same clock as `sentenceAt` and as the
+   * extension player's `getTime()`. The span is one the track already built.
+   * Callers paint `start` and `end`. They do not align the audio again.
+   */
+  function wordAt(track, synthesisTime) {
+    const words = track?.words ?? [];
+    const time = Number(synthesisTime);
+    if (!words.length || !Number.isFinite(time)) return null;
+    const index = lastAtOrBefore(words, time);
+    return index >= 0 ? words[index] : null;
+  }
+
   function planText(input) {
     const text = String(input.text ?? "");
     const maxChars = input.maxChars == null ? DEFAULT_CHUNK_CHARS : input.maxChars;
@@ -1286,6 +1301,9 @@
     },
     sentenceAt(input) {
       return { ok: true, sentence: sentenceAt(input.track, input.time) };
+    },
+    wordAt(input) {
+      return { ok: true, word: wordAt(input.track, input.time) };
     },
     playback() {
       return {
@@ -1366,6 +1384,7 @@
       toSynthesisTime,
       toMediaTime,
       sentenceAt,
+      wordAt,
       FIRST_CHUNK_CHARS,
       DEFAULT_CHUNK_CHARS,
     },

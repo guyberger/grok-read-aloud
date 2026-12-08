@@ -38,6 +38,9 @@ final class AppModel: ObservableObject {
 
     private var queue: PlaybackQueue
     private var panel = PanelClock()
+    /// The current read's text came from the page, so engine indexes can be painted there.
+    private var bridgeDocument = false
+    private var lastHighlight: TimingSpan?
     private var lingerTimer: Timer?
     private let client = TtsClient()
     private let player = SpeechPlayer()
@@ -82,6 +85,7 @@ final class AppModel: ObservableObject {
         }
         HotkeyMonitor.shared.start(hotkey: hotkey, onPress: press)
         nowPlaying.install()
+        ChromeBridgeClient.shared.start()
         refreshVoices(reportError: false)
     }
 
@@ -95,6 +99,7 @@ final class AppModel: ObservableObject {
     }
 
     func readClipboard() {
+        setBridgeDocument(false)
         guard let text = ClipboardFallback.read() else {
             show("The clipboard has no text.")
             return
@@ -109,7 +114,7 @@ final class AppModel: ObservableObject {
         guard !text.isEmpty else { return }
         let replayTitle = queue.title.isEmpty ? title : queue.title
         let replayApp = queue.sourceApp.isEmpty ? sourceApp : queue.sourceApp
-        beginReading(text: text, title: replayTitle, sourceApp: replayApp)
+        beginReading(text: text, title: replayTitle, sourceApp: replayApp, prepare: !bridgeDocument)
     }
 
     func setPanelHovered(_ hovering: Bool) {
@@ -258,6 +263,23 @@ final class AppModel: ObservableObject {
             show("Add an xAI API key in Settings to start.")
             return
         }
+        guard let app = frontApps.target() else {
+            show("Nothing is in front to read.")
+            return
+        }
+        // The page highlight does not need Accessibility. The extension returns
+        // the document string, and the Mac player speaks it.
+        if BrowserBridge.isChromium(bundleID: app.bundleIdentifier ?? ""),
+           let page = await ChromeBridgeClient.shared.prepare() {
+            beginReading(
+                text: page.text,
+                title: page.title.isEmpty ? (app.localizedName ?? "Chrome") : page.title,
+                sourceApp: app.localizedName ?? "Chrome",
+                prepare: false
+            )
+            return
+        }
+        setBridgeDocument(false)
         let trusted = AccessibilityExtractor.isTrusted()
         accessibilityTrusted = trusted
         guard trusted else {
@@ -267,10 +289,6 @@ final class AppModel: ObservableObject {
             panel.showAccessPrompt()
             show("Allow Read Aloud in System Settings → Privacy & Security → Accessibility, then try again.")
             publish()
-            return
-        }
-        guard let app = frontApps.target() else {
-            show("Nothing is in front to read.")
             return
         }
         let extracted = await AccessibilityExtractor.extract(app: app)
@@ -285,17 +303,28 @@ final class AppModel: ObservableObject {
         show("Nothing to read in the frontmost window.")
     }
 
-    private func beginReading(text: String, title: String, sourceApp: String) {
+    private func beginReading(text: String, title: String, sourceApp: String, prepare: Bool = true) {
         guard credential() != nil else {
             show("Add an xAI API key in Settings to start.")
             return
         }
+        if prepare {
+            setBridgeDocument(false)
+        } else {
+            setBridgeDocument(true)
+        }
         let spoken: String
-        do {
-            spoken = try ReadingEngine.shared.prepareText(text)
-        } catch {
-            show("The reading engine failed.")
-            return
+        if prepare {
+            do {
+                spoken = try ReadingEngine.shared.prepareText(text)
+            } catch {
+                show("The reading engine failed.")
+                return
+            }
+        } else {
+            // The extension already produced the document string. Preparing it
+            // again would move the indexes the highlight paints.
+            spoken = text
         }
         notice = ""
         cancelFetches()
@@ -463,6 +492,9 @@ final class AppModel: ObservableObject {
         } else {
             message = queue.errorMessage.isEmpty ? notice : queue.errorMessage
         }
+        if bridgeDocument && queue.status == .idle {
+            setBridgeDocument(false)
+        }
         showsReadAgain = panel.showsReadAgain && !queue.sourceText.isEmpty
         isFinished = panel.mode == .finished
         accessNotice = panel.mode == .accessPrompt
@@ -483,6 +515,7 @@ final class AppModel: ObservableObject {
         guard status == .playing else { return }
         let fraction = player.fraction
         excerpt = followExcerpt(fraction: fraction)
+        forwardHighlight(fraction: fraction)
         progress = queue.progress(fraction: fraction)
         timeLeft = queue.timeLeft(fraction: fraction)
         let sourceDuration = queue.durations[queue.index] ?? 0
@@ -498,15 +531,53 @@ final class AppModel: ObservableObject {
 
     /// The sentence the shared timings say is being spoken. Before those
     /// timings exist, the chunk's own sentences stand in.
+    /// Synthesis time for the spoken audio: the playhead as a fraction of the
+    /// track's 1× duration. The panel and the highlight both use this, which
+    /// is the clock `wordAt` and `sentenceAt` expect. Zero is the first spoken
+    /// sample, after the lead-in the player already skipped.
+    private func spokenSynthesisTime(fraction: Double) -> Double? {
+        guard let prepared = audio[queue.index], !prepared.trackJSON.isEmpty, prepared.duration > 0 else {
+            return nil
+        }
+        return fraction * prepared.duration
+    }
+
     private func followExcerpt(fraction: Double) -> String {
-        if let prepared = audio[queue.index], !prepared.trackJSON.isEmpty, prepared.duration > 0 {
-            let time = fraction * prepared.duration
-            if let sentence = try? ReadingEngine.shared.sentenceText(trackJSON: prepared.trackJSON, time: time),
-               !sentence.isEmpty {
-                return sentence
-            }
+        if let prepared = audio[queue.index], let time = spokenSynthesisTime(fraction: fraction),
+           let sentence = try? ReadingEngine.shared.sentenceText(trackJSON: prepared.trackJSON, time: time),
+           !sentence.isEmpty {
+            return sentence
         }
         return queue.excerpt(fraction: fraction)
+    }
+
+    /// Paint the word `wordAt` returns. The span is the engine's. This does
+    /// not estimate one.
+    private func forwardHighlight(fraction: Double) {
+        guard bridgeDocument, let prepared = audio[queue.index],
+              let time = spokenSynthesisTime(fraction: fraction),
+              let word = try? ReadingEngine.shared.wordSpan(trackJSON: prepared.trackJSON, time: time) else {
+            return
+        }
+        if word.start == lastHighlight?.start && word.end == lastHighlight?.end { return }
+        let sentence = try? ReadingEngine.shared.sentenceSpan(trackJSON: prepared.trackJSON, time: time)
+        lastHighlight = word
+        ChromeBridgeClient.shared.highlight(
+            wordStart: word.start,
+            wordEnd: word.end,
+            sentenceStart: sentence?.start ?? word.start,
+            sentenceEnd: sentence?.end ?? word.end
+        )
+    }
+
+    private func setBridgeDocument(_ enabled: Bool) {
+        let restarting = enabled && bridgeDocument
+        let leaving = bridgeDocument && !enabled
+        if restarting || leaving {
+            lastHighlight = nil
+            ChromeBridgeClient.shared.clear()
+        }
+        bridgeDocument = enabled
     }
 
     private func syncClock() {

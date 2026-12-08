@@ -117,7 +117,8 @@ test("an open popup postpones a reload rather than cancelling it", () => {
 test("the production manifest is the one it always was", () => {
   const manifest = manifestFor(chrome, { dev: false });
   assert.equal(manifest.version_name, undefined);
-  assert.deepEqual(manifest.permissions, ["storage", "scripting", "activeTab"]);
+  // nativeMessaging is the menu-bar bridge. It is a production permission.
+  assert.deepEqual(manifest.permissions, ["storage", "scripting", "activeTab", "nativeMessaging"]);
   assert.equal(manifest.background.service_worker, "background/background.js");
 });
 
