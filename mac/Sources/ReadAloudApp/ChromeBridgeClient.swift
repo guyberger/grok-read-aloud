@@ -134,10 +134,11 @@ final class ChromeBridgeClient {
             close(fd)
             return
         }
-        withUnsafeMutableBytes(of: &addr.sun_path) { buffer in
-            buffer.initializeMemory(as: CChar.self, repeating: 0)
-            for (index, byte) in pathBytes.enumerated() {
-                buffer[index] = byte
+        withUnsafeMutableBytes(of: &addr.sun_path) { raw in
+            // sun_path is a tuple of CChar. The raw view is UInt8, so each
+            // byte is copied with its bit pattern rather than assigned as Int8.
+            for (index, byte) in pathBytes.enumerated() where index < raw.count {
+                raw[index] = UInt8(bitPattern: byte)
             }
         }
         let size = socklen_t(MemoryLayout<sockaddr_un>.size)
@@ -174,7 +175,7 @@ final class ChromeBridgeClient {
                 return recv(fd, base, raw.count, 0)
             }
             if count <= 0 { break }
-            buffer.append(chunk.prefix(count))
+            buffer.append(contentsOf: chunk.prefix(count))
             while let payload = NativeFrame.pop(from: &buffer) {
                 deliver(payload)
             }
