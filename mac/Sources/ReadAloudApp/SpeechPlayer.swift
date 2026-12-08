@@ -2,33 +2,43 @@ import AVFoundation
 import Foundation
 import ReadAloudCore
 
-/// Plays mp3 chunks with the pitch held still.
+/// Plays one chunk with the pitch held still.
 ///
-/// `AVAudioPlayer.rate` (the `enableRate` path) speeds the samples up and the
-/// voice rises with them. `AVAudioUnitTimePitch` changes the rate and leaves
-/// `pitch` at 0 cents, so 0.75× and 2.5× are the same voice. The API is always
-/// asked for 1× audio; this unit is the only place speed is applied.
+/// The mp3 is decoded to mono floats and time-stretched by the shared reading
+/// engine, then played at 1×. A playback rate, or a time-pitch unit, would
+/// move the voice. The listener's speed is only the stretch.
 @MainActor
 final class SpeechPlayer {
     var onEnded: (@MainActor () -> Void)?
 
     private let engine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
-    private let timePitch = AVAudioUnitTimePitch()
     private var connectedFormat: AVAudioFormat?
-    private var files: [URL] = []
+    private var source: PCM?
+    private var synthesisLead = 0.0
+    private var rate = 1.0
     private var epoch = 0
-    private var spokenFrames: AVAudioFramePosition = 0
+    private var originFrames: Int64 = 0
+    private var spokenFrames: Int64 = 0
     private var lastFraction = 0.0
 
-    init() {
-        timePitch.pitch = 0
-        timePitch.rate = 1
+    private struct PCM {
+        var samples: [Float]
+        var sampleRate: Double
     }
 
     func setRate(_ rate: Double) {
-        timePitch.rate = Float(PlaybackQueue.clampRate(rate))
-        timePitch.pitch = 0
+        let next = PlaybackQueue.clampRate(rate)
+        let position = fraction
+        let playing = playerNode.isPlaying
+        self.rate = next
+        guard let source else { return }
+        guard let rendered = try? ReadingEngine.shared.stretch(
+            samples: source.samples,
+            rate: next,
+            sampleRate: source.sampleRate
+        ) else { return }
+        try? schedule(rendered, sampleRate: source.sampleRate, fromFraction: position, play: playing)
     }
 
     var fraction: Double {
@@ -37,53 +47,23 @@ final class SpeechPlayer {
               let playerTime = playerNode.playerTime(forNodeTime: nodeTime) else {
             return lastFraction
         }
-        let samples = Double(max(0, playerTime.sampleTime))
-        lastFraction = min(1, samples / Double(spokenFrames))
+        let played = Double(originFrames) + Double(max(0, playerTime.sampleTime))
+        lastFraction = min(1, played / Double(spokenFrames))
         return lastFraction
     }
 
     func play(data: Data, lead: Double) throws {
         epoch += 1
-        let token = epoch
-        playerNode.stop()
+        let decoded = try decode(data)
+        source = decoded
+        synthesisLead = max(0, lead)
         lastFraction = 0
-        let stale = files
-        files = []
-        for url in stale {
-            try? FileManager.default.removeItem(at: url)
-        }
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("read-aloud-\(UUID().uuidString).mp3")
-        try data.write(to: url, options: .atomic)
-        files.append(url)
-        let file = try AVAudioFile(forReading: url)
-        try connect(format: file.processingFormat)
-        let sampleRate = file.processingFormat.sampleRate
-        guard sampleRate > 0, file.length > 0 else { throw PlayerError.undecodable }
-        let leadFrames = AVAudioFramePosition(max(0, lead) * sampleRate)
-        let startFrame = min(max(0, leadFrames), file.length)
-        let remaining = file.length - startFrame
-        let playFrom = remaining > 0 ? startFrame : 0
-        let frames = file.length - playFrom
-        guard frames > 0, frames <= AVAudioFramePosition(Int64(UInt32.max)) else { throw PlayerError.undecodable }
-        spokenFrames = frames
-        let frameCount = AVAudioFrameCount(UInt32(frames))
-        if !engine.isRunning {
-            try engine.start()
-        }
-        timePitch.pitch = 0
-        playerNode.scheduleSegment(
-            file,
-            startingFrame: playFrom,
-            frameCount: frameCount,
-            at: nil
-        ) { [weak self] in
-            Task { @MainActor in
-                guard let self, self.epoch == token else { return }
-                self.onEnded?()
-            }
-        }
-        playerNode.play()
+        let rendered = try ReadingEngine.shared.stretch(
+            samples: decoded.samples,
+            rate: rate,
+            sampleRate: decoded.sampleRate
+        )
+        try schedule(rendered, sampleRate: decoded.sampleRate, fromFraction: 0, play: true)
     }
 
     func pause() {
@@ -94,37 +74,111 @@ final class SpeechPlayer {
         if !engine.isRunning {
             try? engine.start()
         }
-        timePitch.pitch = 0
         playerNode.play()
     }
 
     func stop() {
         epoch += 1
         playerNode.stop()
+        source = nil
+        synthesisLead = 0
+        originFrames = 0
         spokenFrames = 0
         lastFraction = 0
         if engine.isRunning { engine.stop() }
-        let stale = files
-        files = []
-        for url in stale {
-            try? FileManager.default.removeItem(at: url)
+    }
+
+    private func schedule(_ samples: [Float], sampleRate: Double, fromFraction: Double, play: Bool) throws {
+        let leadFrames = Int((synthesisLead / max(rate, 0.01) * sampleRate).rounded())
+        let spokenStart = leadFrames > 0 && leadFrames < samples.count ? leadFrames : 0
+        let spokenCount = samples.count - spokenStart
+        guard spokenCount > 0, sampleRate > 0 else { throw PlayerError.undecodable }
+        let clamped = min(0.999, max(0, fromFraction))
+        let skip = min(spokenCount - 1, Int((Double(spokenCount) * clamped).rounded(.down)))
+        let slice = Array(samples[(spokenStart + skip)...])
+        guard !slice.isEmpty else { throw PlayerError.undecodable }
+        let format = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: sampleRate,
+            channels: 1,
+            interleaved: false
+        )
+        guard let format,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(slice.count)) else {
+            throw PlayerError.undecodable
+        }
+        buffer.frameLength = AVAudioFrameCount(slice.count)
+        guard let channel = buffer.floatChannelData?[0] else { throw PlayerError.undecodable }
+        for index in 0..<slice.count {
+            channel[index] = slice[index]
+        }
+
+        epoch += 1
+        let token = epoch
+        playerNode.stop()
+        originFrames = Int64(skip)
+        spokenFrames = Int64(spokenCount)
+        lastFraction = clamped
+        try connect(format: format)
+        if !engine.isRunning {
+            try engine.start()
+        }
+        playerNode.scheduleBuffer(buffer, at: nil, options: []) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.epoch == token else { return }
+                self.onEnded?()
+            }
+        }
+        if play {
+            playerNode.play()
         }
     }
 
     private func connect(format: AVAudioFormat) throws {
-        if connectedFormat == format { return }
+        if connectedFormat?.sampleRate == format.sampleRate && connectedFormat?.channelCount == format.channelCount {
+            return
+        }
         if engine.isRunning { engine.stop() }
         if connectedFormat == nil {
             engine.attach(playerNode)
-            engine.attach(timePitch)
         } else {
             engine.disconnectNodeOutput(playerNode)
-            engine.disconnectNodeOutput(timePitch)
         }
-        engine.connect(playerNode, to: timePitch, format: format)
-        engine.connect(timePitch, to: engine.mainMixerNode, format: format)
-        timePitch.pitch = 0
+        engine.connect(playerNode, to: engine.mainMixerNode, format: format)
         connectedFormat = format
+    }
+
+    private func decode(_ data: Data) throws -> PCM {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("read-aloud-\(UUID().uuidString).mp3")
+        try data.write(to: url, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let file = try AVAudioFile(forReading: url)
+        let format = file.processingFormat
+        guard file.length > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(file.length)) else {
+            throw PlayerError.undecodable
+        }
+        try file.read(into: buffer)
+        let frames = Int(buffer.frameLength)
+        let channels = Int(format.channelCount)
+        guard frames > 0, channels > 0, let channelData = buffer.floatChannelData else {
+            throw PlayerError.undecodable
+        }
+        var mono = [Float](repeating: 0, count: frames)
+        for channel in 0..<channels {
+            let samples = channelData[channel]
+            for index in 0..<frames {
+                mono[index] += samples[index]
+            }
+        }
+        if channels > 1 {
+            let scale = Float(channels)
+            for index in 0..<frames {
+                mono[index] /= scale
+            }
+        }
+        return PCM(samples: mono, sampleRate: format.sampleRate)
     }
 }
 

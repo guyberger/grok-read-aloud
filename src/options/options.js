@@ -302,9 +302,9 @@ for (const [button, permission, request] of [
 let previewUrl = "";
 
 /**
- * The preview at the chosen speed, stretched the way a read is (see
- * `content/stretch.js`, loaded beside this page) rather than sped up by the
- * element, which would warble — or, played faster, raise the voice.
+ * The preview at the chosen speed, stretched the way a read is (the shared
+ * engine and `content/stretch.js`, loaded beside this page) rather than sped
+ * up by the element, which would warble — or, played faster, raise the voice.
  */
 async function previewSource(response, rate) {
   const { stretch } = globalThis.__readAloud;

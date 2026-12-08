@@ -117,6 +117,18 @@ for (const file of walk(resolve(SRC, "content"))) {
   const relative = `content/${file.split("/").pop()}`;
   if (!listed.includes(relative)) failures.push(`${relative} is never injected`);
 }
+const engineAt = background.indexOf('"engine/reading-engine.js"');
+const alignAt = background.indexOf('"content/align.js"');
+const stretchAt = background.indexOf('"content/stretch.js"');
+if (engineAt < 0 || alignAt < 0 || stretchAt < 0 || engineAt > alignAt || engineAt > stretchAt) {
+  failures.push("the reading engine must be injected before align.js and stretch.js");
+}
+const optionsHtml = readFileSync(resolve(SRC, "options/options.html"), "utf8");
+const optionsEngine = optionsHtml.indexOf("../engine/reading-engine.js");
+const optionsStretch = optionsHtml.indexOf("../content/stretch.js");
+if (optionsEngine < 0 || optionsStretch < 0 || optionsEngine > optionsStretch) {
+  failures.push("the options page must load the reading engine before stretch.js");
+}
 
 // 4. One shortcut, and only that one. `commands` needs no permission.
 // Alt+Shift+S on every platform, including Mac (Option+Shift+S). Alt+Shift+R

@@ -120,9 +120,10 @@ public enum TtsErrorInterpreter {
 
 /// Client for `POST /v1/tts` and `GET /v1/tts/voices`.
 ///
-/// The request body matches `synthesize` in `src/common/tts-client.js`:
-/// `voice_id`, `language`, speed 1, timestamps on, text normalization off,
-/// and mp3 at 24 kHz / 64 kbps. There is no model field; the voice id is the voice.
+/// The request body comes from the shared reading engine, the same body the
+/// extension posts: `voice_id`, language, speed 1, timestamps on, text
+/// normalization off, and mp3 at 24 kHz / 64 kbps. There is no model field;
+/// the voice id is the voice. Speed is not taken from the caller.
 public struct TtsClient: Sendable {
     public init() {}
 
@@ -159,19 +160,13 @@ public struct TtsClient: Sendable {
             )
         }
 
-        let payload: [String: Any] = [
-            "text": text,
-            "voice_id": voiceId,
-            "language": language.isEmpty ? "en" : language,
-            "speed": SpeechFormat.speed,
-            "with_timestamps": true,
-            "text_normalization": false,
-            "output_format": [
-                "codec": SpeechFormat.codec,
-                "sample_rate": sampleRate,
-                "bit_rate": bitRate,
-            ],
-        ]
+        let payload = try ReadingEngine.shared.speechRequest(
+            text: text,
+            voiceId: voiceId,
+            language: language.isEmpty ? "en" : language,
+            sampleRate: sampleRate,
+            bitRate: bitRate
+        )
         let body = try JSONSerialization.data(withJSONObject: payload)
         let data = try await send(url: endpoint("tts"), method: "POST", apiKey: key, body: body)
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {

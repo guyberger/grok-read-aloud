@@ -7,7 +7,9 @@ known limits.
 
 One source tree builds an unpacked extension for both Chrome (Manifest V3) and
 Firefox (Manifest V3). There is no backend, no build toolchain, and no runtime
-dependencies, just the files in `src/` and a small copy script.
+dependencies, just the files in `src/` and a small copy script. The Mac app
+reads with the same engine as the extension. That contract is
+[the shared reading engine](shared-reading-engine.md).
 
 ![The extension reading an article: the spoken word is highlighted in solid amber and the current sentence carries a lighter tint](reading.png)
 

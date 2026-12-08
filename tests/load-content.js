@@ -9,18 +9,28 @@ import vm from "node:vm";
 import { graphCharsFor } from "../tools/graph-chars.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../src/content");
+const ENGINE = resolve(dirname(fileURLToPath(import.meta.url)), "../src/engine/reading-engine.js");
 
 /**
  * `globals` stands in for the parts of a browser a module reaches for through
  * `globalThis` — `navigator`, `location` — so a test can hand it a fake one.
  */
-export function loadContentNamespace(files = ["util.js", "align.js"], globals = {}) {
+export function loadContentContext(files = ["util.js", "align.js"], globals = {}) {
   const context = vm.createContext({ globalThis: null, console, ...globals });
   context.globalThis = context;
+  // align.js and stretch.js are adapters over the shared engine, which has
+  // to be evaluated first, the same way the background injects it.
+  if (files.some((file) => file === "align.js" || file === "stretch.js")) {
+    vm.runInContext(readFileSync(ENGINE, "utf8"), context, { filename: "reading-engine.js" });
+  }
   for (const file of files) {
     vm.runInContext(readFileSync(resolve(SRC, file), "utf8"), context, { filename: file });
   }
-  return context.__readAloud;
+  return context;
+}
+
+export function loadContentNamespace(files = ["util.js", "align.js"], globals = {}) {
+  return loadContentContext(files, globals).__readAloud;
 }
 
 /**
