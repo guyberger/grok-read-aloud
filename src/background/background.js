@@ -1,4 +1,5 @@
-import { ext } from "../common/browser.js";
+import { ext, IS_FIREFOX } from "../common/browser.js";
+import { BRIDGE_HOST, bridgeReply } from "../common/bridge-protocol.js";
 import { withCredential } from "../common/credentials.js";
 import { forgetTabState, rememberAuth, rememberTabState } from "../common/panel-cache.js";
 import { publicError } from "../common/redact.js";
@@ -13,6 +14,7 @@ const CONTENT_FILES = [
   "content/docs.js",
   "content/align.js",
   "content/highlight.js",
+  "content/bridge.js",
   "content/pointer.js",
   "content/follow.js",
   "content/positions.js",
@@ -334,6 +336,21 @@ async function handleMessage(message, sender) {
     case "getShortcut":
       return { ok: true, shortcut: await assignedShortcut() };
 
+    // The menu-bar app, or a test, asking the page to prepare text or paint
+    // an engine span. Failure here is "not reachable": the caller reads
+    // without a highlight.
+    case "bridge": {
+      try {
+        const tabId = message.tabId ?? (await activeTabId());
+        const reply = await sendToTab(tabId, message);
+        const fields = reply && typeof reply === "object" ? reply : { ok: false };
+        if (message.action === "prepare") return bridgeReply(message.id, { type: "prepared", ...fields });
+        return bridgeReply(message.id, fields);
+      } catch (error) {
+        return bridgeReply(message.id, { ok: false, error: publicError(error) });
+      }
+    }
+
     // Content scripts broadcast progress so an open popup can follow along.
     case "stateChanged":
       // And so the next popup to open has something to paint before it has
@@ -397,6 +414,61 @@ ext.tabs.onRemoved.addListener((tabId) => forgetTabState(tabId));
 ext.tabs.onUpdated.addListener((tabId, changes) => {
   if (changes.status === "loading") forgetTabState(tabId);
 });
+
+/**
+ * Chrome launches the native host when this connects. The host relays to the
+ * menu-bar app. Firefox is not on this path. A missing host just disconnects,
+ * and the app then reads without a highlight.
+ */
+let nativePort = null;
+
+function connectBridge() {
+  if (IS_FIREFOX || !ext?.runtime?.connectNative || nativePort) return;
+  try {
+    nativePort = ext.runtime.connectNative(BRIDGE_HOST);
+  } catch {
+    nativePort = null;
+    return;
+  }
+  nativePort.onMessage.addListener((message) => {
+    onNativeMessage(message)
+      .then((reply) => {
+        try {
+          nativePort?.postMessage(reply);
+        } catch {
+          // The host has gone.
+        }
+      })
+      .catch(() => {
+        try {
+          nativePort?.postMessage(bridgeReply(message?.id, { ok: false }));
+        } catch {
+          // The host has gone.
+        }
+      });
+  });
+  nativePort.onDisconnect.addListener(() => {
+    nativePort = null;
+  });
+}
+
+async function onNativeMessage(message) {
+  if (message?.type === "ping") return bridgeReply(message.id, { type: "pong", ok: true });
+  return handleMessage(
+    {
+      type: "bridge",
+      id: message?.id,
+      action: message?.type,
+      start: message?.start,
+      end: message?.end,
+      sentenceStart: message?.sentenceStart,
+      sentenceEnd: message?.sentenceEnd,
+    },
+    {},
+  );
+}
+
+connectBridge();
 
 ext.runtime.onInstalled.addListener(async (details) => {
   if (details.reason !== "install") return;

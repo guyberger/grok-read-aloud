@@ -76,6 +76,25 @@ final class ReadingEngineTests: XCTestCase {
         XCTAssertLessThan(out.count, samples.count)
     }
 
+    func testWordSpanIsTheEngineTrackAtThatTime() throws {
+        let text = "The mill keeps its wheel."
+        let prepared = try ReadingEngine.shared.prepare(
+            submission: text,
+            context: "",
+            graphChars: nil,
+            graphTimes: nil,
+            duration: 2,
+            globalStart: 0
+        )
+        let word = try ReadingEngine.shared.wordSpan(trackJSON: prepared.trackJSON, time: 0)
+        XCTAssertEqual(word?.text, "The")
+        XCTAssertEqual(word?.start, 0)
+        XCTAssertEqual(word?.end, 3)
+        let sentence = try ReadingEngine.shared.sentenceSpan(trackJSON: prepared.trackJSON, time: 0)
+        XCTAssertEqual(sentence?.start, 0)
+        XCTAssertTrue(sentence?.text.contains("wheel") == true)
+    }
+
     func testQueuePlansTheFourBulletsThroughTheEngine() throws {
         var queue = PlaybackQueue()
         let text = try ReadingEngine.shared.prepareText(try fixture("four-bullets.txt"))

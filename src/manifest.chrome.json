@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "description": "Reads the current page or selection aloud with xAI Grok text-to-speech, highlighting each word as it is spoken.",
   "minimum_chrome_version": "116",
-  "permissions": ["storage", "scripting", "activeTab"],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAukBU2xb8CuuXqUZUwpeh41I6/dBnUQcSQM4/AV//rYZOA4P2k6YuAl9YBnI9cyz7I/KwnCdT272eEyRYH9CynyOrAlHIq+LvX8XrL9YSEQM7BgARTbea9egOOKfWcT/TM/7cBwQS+DG1gN+lNpT1uWpdYlTN5/5U0OYUSWEszYHK5fs+OY0IaxBTbhAdVcHj4fh0KG8PrbJLKRvlNr/F5OGAiDjK5xl7WOU27WqzcAUBxu6u2OianIUKoWTl9qqsPd9xkoMbetN+z01lE/nwgvnFCKBySbXppeZhTWskANj4rqoZAi865ir8ldR2ry+7pGg82P6ii5/F7qyXWIAqXwIDAQAB",
+  "permissions": ["storage", "scripting", "activeTab", "nativeMessaging"],
   "host_permissions": ["https://api.x.ai/*", "https://auth.x.ai/*"],
   "optional_host_permissions": ["<all_urls>"],
   "background": {

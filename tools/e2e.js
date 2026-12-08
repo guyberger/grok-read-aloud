@@ -469,6 +469,56 @@ async function main() {
   `, world);
   check("2x plays faster than 1x", fast > normal * 1.4, `${fast.toFixed(4)} vs ${normal.toFixed(4)} per 1.2s`);
 
+  // The highlight is a DOM range, so scrolling the page moves it with the
+  // word. A screen-pixel mark would stay put while the text moved.
+  await control("pause");
+  await page.evaluate(`window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight - window.innerHeight))`);
+  const scrollParked = await page.evaluate(`
+    (() => {
+      const set = CSS.highlights?.get("read-aloud-word");
+      let range = null;
+      if (set) for (const item of set) { range = item; break; }
+      const rect = range?.getBoundingClientRect?.();
+      return {
+        word: range ? range.toString() : "",
+        connected: Boolean(range?.startContainer?.isConnected),
+        top: rect ? rect.top : null,
+        scrollY: window.scrollY,
+        overlay: document.querySelectorAll(".read-aloud-overlay-rect.is-word").length,
+      };
+    })()
+  `, world);
+  await page.evaluate(`window.scrollTo(0, 0)`);
+  await sleep(100);
+  const scrolled = await page.evaluate(`
+    (() => {
+      const set = CSS.highlights?.get("read-aloud-word");
+      let range = null;
+      if (set) for (const item of set) { range = item; break; }
+      const rect = range?.getBoundingClientRect?.();
+      return {
+        word: range ? range.toString() : "",
+        connected: Boolean(range?.startContainer?.isConnected),
+        top: rect ? rect.top : null,
+        scrollY: window.scrollY,
+        overlay: document.querySelectorAll(".read-aloud-overlay-rect.is-word").length,
+      };
+    })()
+  `, world);
+  const scrollDelta = scrollParked.scrollY - scrolled.scrollY;
+  const moved = scrolled.top != null && scrollParked.top != null ? scrolled.top - scrollParked.top : 0;
+  check(
+    "the highlight stays on the spoken word after the page scrolls",
+    scrollParked.word.length > 0 &&
+      scrolled.word === scrollParked.word &&
+      scrolled.connected &&
+      scrollParked.overlay === 0 &&
+      scrolled.overlay === 0 &&
+      scrollDelta > 120 &&
+      Math.abs(moved - scrollDelta) < 80,
+    `word ${JSON.stringify(scrollParked.word)} scroll ${scrollDelta} moved ${Math.round(moved)}`,
+  );
+
   const stopped = await control("stop");
   await sleep(400);
   const cleared = await page.evaluate(`
@@ -479,6 +529,110 @@ async function main() {
   `, world);
   check("stop resets the transport", stopped?.state?.status === "idle" && cleared.status === "idle");
   check("stop clears the highlight", cleared.highlight === "cleared");
+
+  // The bridge paints engine word spans into the page. The Mac app plays;
+  // this is the extension half, driven the way the native host delivers a span.
+  await page.evaluate(`window.getSelection().removeAllRanges()`);
+  const prepared = await command({ type: "bridge", action: "prepare" });
+  check(
+    "the bridge returns the page text",
+    prepared?.ok === true && typeof prepared.text === "string" && prepared.text.length > 40,
+    prepared?.error || `${prepared?.text?.length ?? 0} characters`,
+  );
+  const bridged = await page.evaluate(`
+    JSON.parse(globalThis.__readAloudEngine.host.call("timings", JSON.stringify({
+      text: ${JSON.stringify(prepared?.text || "")},
+      duration: 8,
+      globalStart: 0
+    })))
+  `, world);
+  const bridgeWords = (bridged?.track?.words || []).filter((word) => word.text && word.text.trim());
+  check(
+    "the bridge highlight uses the engine track",
+    bridged?.track?.clock === "synthesis" && bridgeWords.length > 3,
+    `${bridgeWords.length} words`,
+  );
+  const bridgePainted = [];
+  for (const word of bridgeWords.slice(0, 3)) {
+    await command({
+      type: "bridge",
+      action: "highlight",
+      start: word.start,
+      end: word.end,
+      sentenceStart: word.start,
+      sentenceEnd: word.end,
+    });
+    const shown = await page.evaluate(`
+      (() => {
+        const set = CSS.highlights?.get("read-aloud-word");
+        let range = null;
+        if (set) for (const item of set) { range = item; break; }
+        return range ? range.toString() : "";
+      })()
+    `, world);
+    bridgePainted.push(shown);
+  }
+  check(
+    "highlights advance across engine words in the DOM",
+    bridgePainted.length === 3 && bridgePainted.every((shown, index) => shown.trim() === bridgeWords[index].text.trim()),
+    bridgePainted.join(" | "),
+  );
+  await page.evaluate(`window.scrollTo(0, 0)`);
+  const bridgeBefore = await page.evaluate(`
+    (() => {
+      const set = CSS.highlights?.get("read-aloud-word");
+      let range = null;
+      if (set) for (const item of set) { range = item; break; }
+      const rect = range?.getBoundingClientRect?.();
+      return {
+        word: range ? range.toString() : "",
+        connected: Boolean(range?.startContainer?.isConnected),
+        top: rect ? rect.top : null,
+        overlay: document.querySelectorAll(".read-aloud-overlay-rect.is-word").length,
+      };
+    })()
+  `, world);
+  try {
+    await page.send("Page.enable");
+    const shot = await page.send("Page.captureScreenshot", { format: "png" });
+    const shotPath = "/cursor/stores/bc-462fc6d3-7108-5b63-a538-0c543454df16/media/chrome-highlight-bridge.png";
+    mkdirSync("/cursor/stores/bc-462fc6d3-7108-5b63-a538-0c543454df16/media", { recursive: true });
+    writeFileSync(shotPath, Buffer.from(shot.data, "base64"));
+    mkdirSync("/opt/cursor/artifacts", { recursive: true });
+    writeFileSync("/opt/cursor/artifacts/chrome-highlight-bridge.png", Buffer.from(shot.data, "base64"));
+  } catch (error) {
+    console.log(`could not save the highlight screenshot: ${error.message}`);
+  }
+  await page.evaluate(`window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight - window.innerHeight))`);
+  await sleep(100);
+  const bridgeAfter = await page.evaluate(`
+    (() => {
+      const set = CSS.highlights?.get("read-aloud-word");
+      let range = null;
+      if (set) for (const item of set) { range = item; break; }
+      const rect = range?.getBoundingClientRect?.();
+      return {
+        word: range ? range.toString() : "",
+        connected: Boolean(range?.startContainer?.isConnected),
+        top: rect ? rect.top : null,
+        overlay: document.querySelectorAll(".read-aloud-overlay-rect.is-word").length,
+      };
+    })()
+  `, world);
+  check(
+    "an engine word stays highlighted after the page scrolls",
+    bridgeBefore.word.trim() === bridgeWords[2].text.trim() &&
+      bridgeAfter.word === bridgeBefore.word &&
+      bridgeAfter.connected &&
+      bridgeBefore.overlay === 0 &&
+      bridgeAfter.overlay === 0 &&
+      bridgeBefore.top != null &&
+      bridgeAfter.top != null &&
+      bridgeBefore.top - bridgeAfter.top > 120,
+    `${JSON.stringify(bridgeBefore.word)} top ${bridgeBefore.top} -> ${bridgeAfter.top}`,
+  );
+  await command({ type: "bridge", action: "clear" });
+  await page.evaluate(`window.scrollTo(0, 0)`);
 
   // 8. Selection scope.
   await page.evaluate(`

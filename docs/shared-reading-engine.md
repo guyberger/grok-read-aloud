@@ -112,6 +112,11 @@ shift: either of those moves the voice.
 at or before `time`, or `null` when the clock is still before the first. `time`
 is on the synthesis clock below. This is what the floating panel shows.
 
+`wordAt` — `{ "track", "time" }`. The word whose `t0` is the last one at or
+before `time`, or `null` before the first word. Same clock as `sentenceAt`.
+The Chrome highlight bridge paints that word's `start` and `end` into the
+page. It does not build another timing track.
+
 `playback` — no input. `{ "pitchPreserving": true, "requestSpeed": 1,
 "clock": "synthesis", "interface": 1 }`.
 
@@ -146,7 +151,9 @@ are not scaled by the listener's speed.
 
 `aligned` is false when the timestamps were missing, empty, not finite,
 all zero, reversed, or shifted past the clip. The spans are then spread
-across `duration`. Paint those spans. Do not invent another clock.
+across `duration`. Paint those spans. Do not invent another clock. The
+highlight bridge asks `wordAt` for the span at the playhead and paints
+`start` and `end`.
 
 `lead` is seconds of leading context on that same 1× clock. Skip it before
 the spoken chunk. The extension player reports time with `getTime()`, which

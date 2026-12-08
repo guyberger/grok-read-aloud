@@ -154,8 +154,10 @@ for (const name of ["manifest.chrome.json", "manifest.firefox.json"]) {
   if (JSON.stringify(suggested).includes("Alt+Shift+R") || JSON.stringify(suggested).includes("Alt+Shift+P")) {
     failures.push(`${name} shortcut collides with a reserved chord`);
   }
-  if ((manifest.permissions ?? []).some((permission) => permission !== "storage" && permission !== "scripting" && permission !== "activeTab")) {
-    failures.push(`${name} declares a permission other than storage, scripting and activeTab`);
+  const allowed = new Set(["storage", "scripting", "activeTab"]);
+  if (name === "manifest.chrome.json") allowed.add("nativeMessaging");
+  if ((manifest.permissions ?? []).some((permission) => !allowed.has(permission))) {
+    failures.push(`${name} declares a permission other than storage, scripting, activeTab, and nativeMessaging on Chrome`);
   }
 }
 for (const file of walk(SRC)) {
