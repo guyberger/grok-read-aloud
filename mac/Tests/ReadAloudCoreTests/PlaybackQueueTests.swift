@@ -232,4 +232,49 @@ final class PlaybackQueueTests: XCTestCase {
         XCTAssertFalse(queue.nextChunk().accepted)
         XCTAssertFalse(queue.previousChunk().accepted)
     }
+
+    func testSpeedPresetsSitInsideTheSliderAndHighlightOnlyTheCurrentOne() {
+        XCTAssertEqual(PlaybackQueue.speedPresets, [1, 1.25, 1.5, 1.75, 2])
+        for preset in PlaybackQueue.speedPresets {
+            XCTAssertEqual(PlaybackQueue.clampRate(preset), preset)
+            XCTAssertTrue(PlaybackQueue.presetIsCurrent(preset, rate: preset))
+        }
+        XCTAssertFalse(PlaybackQueue.presetIsCurrent(1.25, rate: 1.3))
+        XCTAssertFalse(PlaybackQueue.presetIsCurrent(1, rate: 1.25))
+    }
+
+    func testPresetRateMidReadDoesNotMoveThePlayhead() {
+        var queue = PlaybackQueue()
+        _ = queue.start(text: page, title: "Notes", sourceApp: "Pages")
+        let session = queue.session
+        _ = queue.supply(index: 0, requestSession: session, duration: 8)
+        let index = queue.index
+        let chunks = queue.chunks
+        for preset in PlaybackQueue.speedPresets {
+            let effect = queue.setRate(preset)
+            XCTAssertEqual(effect.engine, .none)
+            XCTAssertEqual(queue.rate, preset)
+            XCTAssertEqual(queue.status, .playing)
+            XCTAssertEqual(queue.index, index)
+            XCTAssertEqual(queue.session, session)
+            XCTAssertEqual(queue.chunks, chunks)
+        }
+    }
+
+    func testFinishKeepsTheSourceTextAndStopClearsIt() {
+        var queue = PlaybackQueue()
+        let text = "One short sentence is the whole read."
+        _ = queue.start(text: text, title: "Note", sourceApp: "Notes")
+        let session = queue.session
+        _ = queue.supply(index: 0, requestSession: session, duration: 2)
+        let done = queue.finishedCurrent()
+        XCTAssertEqual(queue.status, .idle)
+        XCTAssertTrue(done.accepted)
+        XCTAssertEqual(queue.sourceText, text)
+        XCTAssertEqual(queue.title, "Note")
+        XCTAssertFalse(queue.chunks.isEmpty)
+        _ = queue.stop()
+        XCTAssertEqual(queue.sourceText, "")
+        XCTAssertTrue(queue.chunks.isEmpty)
+    }
 }

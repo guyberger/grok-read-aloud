@@ -31,8 +31,13 @@ final class AppModel: ObservableObject {
     @Published var hasAPIKey = false
     @Published var usingEnvironmentKey = false
     @Published var hotkey: Hotkey
+    @Published var showsReadAgain = false
+    @Published var isFinished = false
+    @Published var accessNotice = false
 
     private var queue: PlaybackQueue
+    private var panel = PanelClock()
+    private var lingerTimer: Timer?
     private let client = TtsClient()
     private let player = SpeechPlayer()
     private let nowPlaying = NowPlayingController()
@@ -97,6 +102,20 @@ final class AppModel: ObservableObject {
         beginReading(text: text, title: "Clipboard", sourceApp: app?.localizedName ?? "")
     }
 
+    /// Replays the text the finished read just spoke, from the first word.
+    func readAgain() {
+        let text = queue.sourceText
+        guard !text.isEmpty else { return }
+        let replayTitle = queue.title.isEmpty ? title : queue.title
+        let replayApp = queue.sourceApp.isEmpty ? sourceApp : queue.sourceApp
+        beginReading(text: text, title: replayTitle, sourceApp: replayApp)
+    }
+
+    func setPanelHovered(_ hovering: Bool) {
+        panel.setHovering(hovering, now: Date())
+        publish()
+    }
+
     func togglePlayPause() {
         switch status {
         case .playing, .loading:
@@ -121,6 +140,7 @@ final class AppModel: ObservableObject {
     }
 
     func stop() {
+        panel.stopped()
         cancelFetches()
         audio.removeAll()
         apply(queue.stop())
@@ -240,7 +260,12 @@ final class AppModel: ObservableObject {
         let trusted = AccessibilityExtractor.isTrusted()
         accessibilityTrusted = trusted
         guard trusted else {
+            // The menu is closed when the shortcut fires, so a stored string
+            // never reaches the listener. The panel is the surface they can see.
+            AccessibilityExtractor.promptForAccess()
+            panel.showAccessPrompt()
             show("Allow Read Aloud in System Settings → Privacy & Security → Accessibility, then try again.")
+            publish()
             return
         }
         guard let app = frontApps.target() else {
@@ -417,8 +442,17 @@ final class AppModel: ObservableObject {
         excerpt = queue.excerpt(fraction: fraction)
         progress = queue.progress(fraction: fraction)
         timeLeft = queue.timeLeft(fraction: fraction)
-        message = queue.errorMessage.isEmpty ? notice : queue.errorMessage
-        miniPlayer.setVisible(status != .idle, model: self)
+        notePanel()
+        if panel.mode == .accessPrompt && !notice.isEmpty {
+            message = notice
+        } else {
+            message = queue.errorMessage.isEmpty ? notice : queue.errorMessage
+        }
+        showsReadAgain = panel.showsReadAgain && !queue.sourceText.isEmpty
+        isFinished = panel.mode == .finished
+        accessNotice = panel.mode == .accessPrompt
+        miniPlayer.setVisible(panel.isVisible, model: self)
+        syncLingerTimer()
         let sourceDuration = queue.durations[queue.index] ?? 0
         let wall = sourceDuration > 0 ? sourceDuration / max(queue.rate, 0.01) : 0
         nowPlaying.update(
@@ -461,6 +495,48 @@ final class AppModel: ObservableObject {
             clock?.invalidate()
             clock = nil
         }
+    }
+
+    private func notePanel() {
+        switch status {
+        case .loading, .playing, .paused:
+            panel.readingStarted()
+        case .error:
+            // An access prompt stays up until a read starts or the listener dismisses it.
+            if panel.mode != .accessPrompt {
+                panel.readingStarted()
+            }
+        case .idle:
+            switch panel.mode {
+            case .hidden, .finished, .accessPrompt:
+                break
+            case .live:
+                if !queue.chunks.isEmpty && !queue.sourceText.isEmpty {
+                    panel.readingFinished(now: Date())
+                } else {
+                    panel.stopped()
+                }
+            }
+        }
+    }
+
+    private func syncLingerTimer() {
+        lingerTimer?.invalidate()
+        lingerTimer = nil
+        guard panel.mode == .finished, !panel.hovering, let deadline = panel.deadline else { return }
+        let delay = max(deadline.timeIntervalSinceNow, 0.01)
+        let timer = Timer(timeInterval: delay, repeats: false) { _ in
+            Task { @MainActor in
+                AppModel.shared?.lingerFired()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        lingerTimer = timer
+    }
+
+    private func lingerFired() {
+        guard panel.tick(now: Date()) else { return }
+        publish()
     }
 
     private func show(_ text: String) {

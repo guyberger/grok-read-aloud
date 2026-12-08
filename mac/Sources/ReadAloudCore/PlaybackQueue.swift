@@ -35,12 +35,17 @@ public struct PlaybackQueue: Equatable, Sendable {
     public static let prefetchAhead = 2
     public static let minimumRate = 0.75
     public static let maximumRate = 2.5
+    /// Tappable speeds on the floating panel. The slider still covers the full range.
+    public static let speedPresets: [Double] = [1, 1.25, 1.5, 1.75, 2]
 
     public private(set) var transport = PlaybackTransport()
     public private(set) var session = 0
     public private(set) var title = ""
     public private(set) var sourceApp = ""
     public private(set) var chunks: [SpeechChunk] = []
+    /// The text this read started from. A finished read keeps it so Read again
+    /// can replay the same words. Stop clears it.
+    public private(set) var sourceText = ""
     public private(set) var index = 0
     public private(set) var rate = 1.0
     public private(set) var voiceId = VoiceCatalog.default
@@ -89,12 +94,19 @@ public struct PlaybackQueue: Equatable, Sendable {
         return (clamped * 20).rounded() / 20
     }
 
+    /// Whether a preset chip should draw as the current speed.
+    /// A slider value between presets matches none of them.
+    public static func presetIsCurrent(_ preset: Double, rate: Double) -> Bool {
+        abs(preset - rate) < 0.001
+    }
+
     public mutating func start(text: String, title: String, sourceApp: String, chunkChars: Int = Chunker.defaultChunkChars) -> QueueEffect {
         session += 1
         _ = transport.dispatch(.stop)
         _ = transport.dispatch(.commit)
         self.title = title
         self.sourceApp = sourceApp
+        sourceText = text
         errorMessage = ""
         available = []
         durations = [:]
@@ -137,6 +149,7 @@ public struct PlaybackQueue: Equatable, Sendable {
         errorMessage = ""
         title = ""
         sourceApp = ""
+        sourceText = ""
         return QueueEffect(accepted: outcome.accepted, engine: .stop, fetchIndexes: [])
     }
 
