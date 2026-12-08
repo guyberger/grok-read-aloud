@@ -1466,9 +1466,12 @@
     const href = link.getAttribute("href") || "";
     // A bare number that points at a note is a mark. The same number pointing
     // at a section — "see section 2" — is a word of the sentence. A superscript
-    // exists to carry a mark either way; a bare superscript digit with nowhere
-    // to go is an exponent and is kept by the checks above never matching it.
+    // digit with nowhere to go is an exponent, and so is one that links off
+    // the page: `mc²` written as a link to the definition is the exponent, not
+    // a note. A same-page fragment that is not a note stays a mark only when
+    // a superscript is what carries it.
     if (linksToNote(href)) return true;
+    if (href && !href.startsWith("#")) return false;
     if (element.tagName === "SUP" || element.tagName === "SUB") return true;
     const parent = link.parentElement?.tagName;
     return parent === "SUP" || parent === "SUB";
@@ -2909,6 +2912,15 @@
       return true;
     };
 
+    const literalAlt = (img, text) => ({
+      node: null,
+      literal: text,
+      box: img,
+      start: 0,
+      end: text.length,
+      gap: false,
+    });
+
     const altSliceFor = (img) => {
       const widget = formulas.owningWidget(img);
       if (!widget) return null;
@@ -2916,14 +2928,28 @@
       if (source.kind !== "alt" || source.box !== img || !source.text) return null;
       if (!rangeIntersects(range, img)) return null;
       if (skippedAncestor(img) || heldBack(img)) return null;
-      return {
-        node: null,
-        literal: source.text,
-        box: img,
-        start: 0,
-        end: source.text.length,
-        gap: false,
-      };
+      return literalAlt(img, source.text);
+    };
+
+    /**
+     * The alt a broken image is painting in its own box.
+     *
+     * An ordinary image keeps its alt to itself: the alt is read only where
+     * it is the formula. The exception is an image that failed (`complete`
+     * and `naturalWidth === 0`) and still has a box big enough to show the
+     * text. That text is on the screen, where the picture would have been.
+     * A loaded image, and one that has not finished trying, stays silent.
+     */
+    const brokenAltFor = (img) => {
+      if (formulas.owningWidget(img)) return null;
+      const text = String(img.alt || "").trim();
+      if (!text) return null;
+      if (!img.complete || img.naturalWidth !== 0) return null;
+      if (!rangeIntersects(range, img)) return null;
+      if (skippedAncestor(img) || heldBack(img) || !visible(img, cache)) return null;
+      const rect = img.getBoundingClientRect();
+      if (rect.width <= 8 || rect.height <= 8) return null;
+      return literalAlt(img, text);
     };
 
     const slices = [];
@@ -3010,7 +3036,7 @@
     // The root itself is not a descendant. An image asked for by name — a
     // selection of just the equation — is still the formula.
     if (isElementNode(root) && tagOf(root) === "IMG") {
-      const alt = altSliceFor(root);
+      const alt = altSliceFor(root) || brokenAltFor(root);
       if (alt) slices.push(alt);
     }
 
@@ -3036,7 +3062,7 @@
         continue;
       }
       if (isElementNode(node) && tagOf(node) === "IMG") {
-        const alt = altSliceFor(node);
+        const alt = altSliceFor(node) || brokenAltFor(node);
         if (alt) slices.push(alt);
       }
       if (isElementNode(node)) noteBefore(node);

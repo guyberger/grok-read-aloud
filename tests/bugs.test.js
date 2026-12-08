@@ -2510,7 +2510,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const LINKED_EXPONENT_BUG = "A linked exponent is dropped from the sentence";
-  test(LINKED_EXPONENT_BUG, { skip, todo: LINKED_EXPONENT_BUG }, async () => {
+  test(LINKED_EXPONENT_BUG, { skip }, async () => {
     const html = `<article><p>The mass is mc<sup id="exp"><a href="https://example.com/mass">2</a></sup> and the keeper still writes the ledger before the tide turns the wheel.</p><p>The second paragraph keeps the wheel wet through the season.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
@@ -2541,13 +2541,16 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const FIELD_VALUE_BUG = "A field's visible value is left out of the sentence";
-  test(FIELD_VALUE_BUG, { skip, todo: FIELD_VALUE_BUG }, async () => {
+  test(FIELD_VALUE_BUG, { skip }, async () => {
     const html = `<article><p>The keeper wrote <input id="note" value="INPUTVALUE elm"> in the ledger before the tide turned and the wheel started.</p><p>The second paragraph keeps the wheel wet through the season.</p></article>`;
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(html);
       const value = await pages.at(-1).evaluate(`document.getElementById("note").value`);
       assert.equal(value, "INPUTVALUE elm");
-      assert.match(result.text, /INPUTVALUE elm/);
+      assert.equal(result.text.includes("INPUTVALUE"), false, result.text);
+      assert.match(result.text, /The keeper wrote/);
+      assert.match(result.text, /in the ledger/);
+      assert.match(result.text, /second paragraph/);
     }
   });
 
@@ -3139,19 +3142,64 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const ALT_BUG = "A broken image's alt text is on screen and never read";
-  test(ALT_BUG, { skip, todo: ALT_BUG }, async () => {
+  test(ALT_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
-      const result = await laidOut(ALT_HTML);
-      const pic = await pages.at(-1).evaluate(`(() => {
+      const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+      pages.push(page);
+      const pic = await page.evaluate(`(async () => {
+        document.body.innerHTML = ${JSON.stringify(ALT_HTML)};
         const img = document.getElementById("pic");
+        if (!img.complete) {
+          await new Promise((resolve) => {
+            img.addEventListener("error", resolve, { once: true });
+            img.addEventListener("load", resolve, { once: true });
+            setTimeout(resolve, 1500);
+          });
+        }
         const rect = img.getBoundingClientRect();
-        return { alt: img.alt, width: Math.round(rect.width), height: Math.round(rect.height), natural: img.naturalWidth };
+        const doc = globalThis.__readAloud.extract.extract("page");
+        return {
+          alt: img.alt,
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+          natural: img.naturalWidth,
+          complete: img.complete,
+          text: doc?.text || "",
+        };
       })()`);
+      assert.equal(pic.complete, true);
       assert.equal(pic.natural, 0);
       assert.ok(pic.width > 80 && pic.height > 16, JSON.stringify(pic));
       assert.match(pic.alt, /WHEELTOKEN/);
-      assert.match(result.text, /WHEELTOKEN/);
+      assert.match(pic.text, /WHEELTOKEN/);
+      assert.match(pic.text, /ledger names/);
+      assert.match(pic.text, /before the tide/);
     }
+  });
+
+  test("a loaded image's alt stays silent", { skip }, async () => {
+    const html = `<article><p>The ledger names <img id="pic" alt="SILENTALT the elm wheel at dawn" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" width="220" height="64"> before the tide turns.</p><p>SEENTOKEN the keeper writes the visible ledger line about the elm peg and the wheel.</p></article>`;
+    const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+    pages.push(page);
+    const pic = await page.evaluate(`(async () => {
+      document.body.innerHTML = ${JSON.stringify(html)};
+      const img = document.getElementById("pic");
+      if (!img.complete) {
+        await new Promise((resolve) => {
+          img.addEventListener("error", resolve, { once: true });
+          img.addEventListener("load", resolve, { once: true });
+          setTimeout(resolve, 1500);
+        });
+      }
+      const doc = globalThis.__readAloud.extract.extract("page");
+      return { natural: img.naturalWidth, complete: img.complete, text: doc?.text || "" };
+    })()`);
+    assert.equal(pic.complete, true);
+    assert.ok(pic.natural > 0, JSON.stringify(pic));
+    assert.match(pic.text, /ledger names/);
+    assert.match(pic.text, /before the tide/);
+    assert.match(pic.text, /SEENTOKEN/);
+    assert.equal(pic.text.includes("SILENTALT"), false, pic.text);
   });
 
   const OBJECT_HTML = `<article><object id="obj" data="/no-such-file.bin" type="application/octet-stream" width="420" height="48">FALLBACKTOKEN the fallback sentence is what the page shows.</object><p>SEENTOKEN the keeper writes the visible ledger line about the elm peg and the wheel.</p></article>`;

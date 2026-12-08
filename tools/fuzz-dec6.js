@@ -195,27 +195,35 @@ export function dec6Scenarios(ctx) {
     },
     {
       name: "broken-alt-unread",
-      bug: "A broken image's alt text is on screen and never read",
       async run(repeat) {
         const { playing, text } = await readPage("broken-alt.html", repeat);
         const pic = await evaluate(`(() => {
           const img = document.getElementById("pic");
           const rect = img.getBoundingClientRect();
-          return { alt: img.alt, width: Math.round(rect.width), height: Math.round(rect.height), natural: img.naturalWidth };
+          return {
+            alt: img.alt,
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+            natural: img.naturalWidth,
+            complete: img.complete,
+          };
         })()`);
-        const unread =
+        const read =
           playing.status === "playing" &&
+          pic.complete === true &&
           pic.natural === 0 &&
           pic.width > 80 &&
           pic.height > 16 &&
           pic.alt.includes("WHEELTOKEN") &&
           text.includes("ledger names") &&
-          !text.includes("WHEELTOKEN");
-        const path = save(`bug-broken-alt-${repeat}.json`, { pic, status: playing.status, text, unread });
-        if (unread) await screenshot("bug-broken-alt.png");
+          text.includes("WHEELTOKEN");
+        const path = save(`bug-broken-alt-${repeat}.json`, { pic, status: playing.status, text, read });
+        if (read) await screenshot("bug-broken-alt.png");
         return {
-          ok: unread,
-          detail: unread ? `skipped the visible alt in a ${pic.width}×${pic.height} broken image` : `pic ${JSON.stringify(pic)} text ${text.slice(0, 180)}`,
+          ok: read,
+          detail: read
+            ? `spoke the alt of a ${pic.width}×${pic.height} broken image`
+            : `pic ${JSON.stringify(pic)} text ${text.slice(0, 180)}`,
           evidence: path,
         };
       },
