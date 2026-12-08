@@ -998,6 +998,9 @@ glyphs, and `quotes: auto` follows the element's language. Every other
 glyph-only generated string stays silent. A label that is the only thing
 in its block is its own sentence, even when the block has no text node:
 an empty line that reads "KICKER" does not glue onto the paragraph under it.
+A selection speaks the label of a block it includes — a selected step still
+says its own number — and leaves the label of a block outside it unspoken.
+That is the step above the selection, and a `::before` on an earlier paragraph.
 
 What the page shows inside a replaced element is read when that is the
 thing on the screen. An `<object>` whose resource failed lays its fallback
@@ -1006,8 +1009,11 @@ plugin — replaces the fallback, and the fallback stays skipped. Words in
 an SVG `<text>` (and HTML inside a `<foreignObject>`) are read and
 highlighted on those words. An SVG `<title>` or `<desc>`, and a drawing
 made of paths, is not a sentence. A visible same-origin `<iframe>` is
-read with the page, including the article inside it. The spoken word is
-highlighted in the frame. A click inside the frame does not move the
+read with the page, including the article inside it. A selection inside that
+frame is that selection: the top document's selection is empty while the
+frame holds the range, so the read looks in visible same-origin frames, to
+the same depth as a page read, instead of falling back to the whole page.
+The spoken word is highlighted in the frame. A click inside the frame does not move the
 read: the gesture stays in the frame's document, and the hand cursor is
 not offered there. A cross-origin frame stays skipped.
 

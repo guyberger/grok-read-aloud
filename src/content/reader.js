@@ -755,7 +755,7 @@
     // walk of the document; neither needs the other, so they overlap.
     const settingsReady = refreshSettings();
 
-    const wanted = scope === "auto" ? (window.getSelection()?.isCollapsed === false ? "selection" : "page") : scope;
+    const wanted = scope === "auto" ? (extract.hasDomSelection() ? "selection" : "page") : scope;
     const walk = (how) =>
       extract.extract(wanted, how) || (wanted === "selection" ? extract.extract("page", how) : null);
 

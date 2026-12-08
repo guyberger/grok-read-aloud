@@ -110,15 +110,12 @@ export function dec8Scenarios(ctx) {
     return (await requests()).map((entry) => entry.text).join("\n");
   }
 
-  const LIST_BUG = "A selection read speaks labels from the blocks above it";
-  const FRAME_BUG = "A selection inside a frame is read as the whole page";
   const SCROLL_BUG = "Following the voice leaves the word outside the box that scrolls";
   const BELOW_WINDOW_BUG = "Text below the window inside a scrolling box is never read";
 
   return [
     {
       name: "selection-speaks-earlier-step",
-      bug: LIST_BUG,
       async run(repeat) {
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: false, clickToJump: true });
         await navigate(`dec8-list.html?seed=${SEED}&r=${repeat}`);
@@ -136,27 +133,29 @@ export function dec8Scenarios(ctx) {
         await control("start", { scope: "selection", from: "start" });
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 10000);
         const text = await spokenText();
-        const reproduced =
+        const kept =
           playing.status === "playing" &&
           picked.includes("BETA") &&
           picked.includes("GAMMA") &&
           !picked.includes("ALPHA") &&
           text.includes("BETA") &&
           text.includes("GAMMA") &&
+          text.includes("2.") &&
+          text.includes("3.") &&
           !text.includes("ALPHA") &&
-          /(^|\n)1\./.test(text);
+          !/(^|\n)1\./.test(text);
         const path = save(`dec8-selection-steps-${repeat}.json`, {
           seed: SEED,
           picked,
           status: playing.status,
           text,
-          reproduced,
+          kept,
         });
-        if (reproduced && repeat === 1) await screenshot("dec8-selection-steps.png").catch(() => {});
+        if (kept && repeat === 1) await screenshot("dec8-selection-steps.png").catch(() => {});
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "spoke step 1, which was not part of the selection"
+          ok: kept,
+          detail: kept
+            ? "spoke the selected steps with their own numbers"
             : `status ${playing.status} picked ${picked.slice(0, 80)} text ${text.slice(0, 180)}`,
           evidence: path,
         };
@@ -164,7 +163,6 @@ export function dec8Scenarios(ctx) {
     },
     {
       name: "frame-selection-reads-page",
-      bug: FRAME_BUG,
       async run(repeat) {
         await applySettings({ chunkChars: 4000, rate: 1, autoScroll: false });
         await navigate(`dec8-frame.html?seed=${SEED}&r=${repeat}`);
@@ -190,25 +188,26 @@ export function dec8Scenarios(ctx) {
         await control("start", { scope: "selection", from: "start" });
         const playing = await until((sample) => sample.status === "playing" || sample.status === "error", 10000);
         const text = await spokenText();
-        const reproduced =
+        const kept =
           playing.status === "playing" &&
           picked.frame === "KEEPTOKEN" &&
           picked.parent === "" &&
           text.includes("KEEPTOKEN") &&
-          text.includes("RESTTOKEN") &&
-          text.includes("CAPTIONTOKEN");
+          text.split("KEEPTOKEN").length - 1 === 1 &&
+          !text.includes("RESTTOKEN") &&
+          !text.includes("CAPTIONTOKEN");
         const path = save(`dec8-frame-selection-${repeat}.json`, {
           seed: SEED,
           picked,
           status: playing.status,
           text,
-          reproduced,
+          kept,
         });
-        if (reproduced && repeat === 1) await screenshot("dec8-frame-selection.png").catch(() => {});
+        if (kept && repeat === 1) await screenshot("dec8-frame-selection.png").catch(() => {});
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "a one-word selection inside the frame spoke the caption and the rest of the frame"
+          ok: kept,
+          detail: kept
+            ? "spoke only the word selected inside the frame"
             : `status ${playing.status} picked ${JSON.stringify(picked)} text ${text.slice(0, 180)}`,
           evidence: path,
         };
