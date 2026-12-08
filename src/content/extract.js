@@ -485,6 +485,9 @@
   // Whether a box clips to nothing. Reset on every extract: opening a panel
   // changes the answer, and a cached rect would keep the panel shut.
   let clipCache = new WeakMap();
+  // Off-page answers. Reset with the clip cache: scrolling and opening a
+  // panel move the boxes, and a cached rect would keep a line unread.
+  let parkedCache = new WeakMap();
 
   // DETAILS and SUMMARY are blocks so a folded question does not run on into
   // the next one, and an open answer does not run on from its summary.
@@ -952,29 +955,37 @@
     return null;
   }
 
+  /** Whether overflow on an axis is a scrollport the reader can move. */
+  function scrollsOverflow(value) {
+    return value === "auto" || value === "scroll" || value === "overlay";
+  }
+
   /**
-   * Whether a positioned box lies entirely off the page.
+   * The nearest ancestor that scrolls, or null when only the document does.
    *
-   * Fixed boxes are compared with the viewport, which is what they are
-   * positioned against. Everything else is compared with the document: a
-   * paragraph scrolled out of the window is still the page, and a box that
-   * lies entirely where nothing scrolls — negative overflow, or past the
-   * end of the scrollable overflow — is not. A transform moves the border
-   * box the same way a relative offset does, and `getBoundingClientRect`
-   * already includes it. A few pixels of overlap is a design hanging off
-   * its container and stays.
+   * `overflow: hidden` and `clip` are not scrollports. They cut the text
+   * off, and a line they have cut away stays out. A scrolling box can bring
+   * its own text back, including a line that currently sits below the window.
    */
-  function parkedOutside(element, style) {
-    const rect = element.getBoundingClientRect();
-    const slop = 8;
-    if (style.position === "fixed") {
-      return (
-        rect.bottom < -slop ||
-        rect.right < -slop ||
-        rect.top > window.innerHeight + slop ||
-        rect.left > window.innerWidth + slop
-      );
+  function nearestScrollport(element) {
+    for (let current = flatParent(element); current; current = flatParent(current)) {
+      if (!isElementNode(current)) continue;
+      const style = getComputedStyle(current);
+      if (scrollsOverflow(style.overflowX) || scrollsOverflow(style.overflowY)) return current;
     }
+    return null;
+  }
+
+  function outsideViewport(rect, slop) {
+    return (
+      rect.bottom < -slop ||
+      rect.right < -slop ||
+      rect.top > window.innerHeight + slop ||
+      rect.left > window.innerWidth + slop
+    );
+  }
+
+  function outsideDocument(rect, slop) {
     const top = rect.top + window.scrollY;
     const left = rect.left + window.scrollX;
     const docWidth = Math.max(
@@ -993,6 +1004,74 @@
       top > docHeight + slop ||
       left > docWidth + slop
     );
+  }
+
+  /**
+   * Whether `rect` lies outside the scrollable overflow of `port`.
+   *
+   * Content the port can scroll to is still the page, even when that content
+   * is below the window. A transform or a relative offset that parks the box
+   * outside the overflow cannot be scrolled back, and that stays out. An
+   * axis the port does not scroll is compared with the border box: clipping
+   * on that axis is not a scroll.
+   */
+  function outsideScrollContent(rect, port, slop) {
+    const style = getComputedStyle(port);
+    const box = port.getBoundingClientRect();
+    const scrollY = scrollsOverflow(style.overflowY);
+    const scrollX = scrollsOverflow(style.overflowX);
+    if (scrollY) {
+      const top = rect.top - box.top + port.scrollTop;
+      const limit = Math.max(port.scrollHeight, port.clientHeight);
+      if (top + rect.height < -slop || top > limit + slop) return true;
+    } else if (rect.bottom < box.top - slop || rect.top > box.bottom + slop) {
+      return true;
+    }
+    if (scrollX) {
+      const left = rect.left - box.left + port.scrollLeft;
+      const limit = Math.max(port.scrollWidth, port.clientWidth);
+      if (left + rect.width < -slop || left > limit + slop) return true;
+    } else if (rect.right < box.left - slop || rect.left > box.right + slop) {
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether a positioned box lies entirely off the page.
+   *
+   * Fixed boxes are compared with the viewport, which is what they are
+   * positioned against. Everything else is compared with the document: a
+   * paragraph scrolled out of the window is still the page, and a box that
+   * lies entirely where nothing scrolls — negative overflow, or past the
+   * end of the scrollable overflow — is not. A line inside a scrolling box
+   * is compared with that box's overflow instead, so text the box has
+   * scrolled below the window is still read, while a transform that parks
+   * it outside the overflow is not. A transform moves the border box the
+   * same way a relative offset does, and `getBoundingClientRect` already
+   * includes it. A few pixels of overlap is a design hanging off its
+   * container and stays.
+   */
+  function parkedOutside(element, style) {
+    const known = parkedCache.get(element);
+    if (known !== undefined) return known;
+    const rect = element.getBoundingClientRect();
+    const slop = 8;
+    let result;
+    if (style.position === "fixed") {
+      result = outsideViewport(rect, slop);
+    } else {
+      const port = nearestScrollport(element);
+      if (port) {
+        // A scrollport that is itself parked off the page does not rescue
+        // the text inside it. One on the page does, for text it can scroll to.
+        result = parkedOutside(port, getComputedStyle(port)) || outsideScrollContent(rect, port, slop);
+      } else {
+        result = outsideDocument(rect, slop);
+      }
+    }
+    parkedCache.set(element, result);
+    return result;
   }
 
   /**
@@ -2578,6 +2657,7 @@
    */
   function findMainContent(cache = new Map()) {
     clipCache = new WeakMap();
+    parkedCache = new WeakMap();
     shadowCache = new WeakMap();
     const inert = new Map();
     const rows = [];
@@ -3782,6 +3862,7 @@
    */
   function extract(scope, { readCodeBlocks = false, root: given = null } = {}) {
     clipCache = new WeakMap();
+    parkedCache = new WeakMap();
     shadowCache = new WeakMap();
     blockOf = new WeakMap();
     indentOf = new WeakMap();
