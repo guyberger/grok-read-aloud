@@ -30,6 +30,12 @@ Run the unit tests from `mac/`:
 cd mac && swift test
 ```
 
+The front-page cases (two tabs or two windows, only the one in front is read) do not need a Mac with Notion open. On a machine without Swift they can be checked with:
+
+```bash
+node mac/tools/check-front-document.mjs
+```
+
 ## API key
 
 Open the menu bar item and choose Settings. Paste an API key from the xAI console and click Save key. The key is stored in the Keychain under `com.grok.read-aloud` and is not shown again.
@@ -51,7 +57,7 @@ The shortcut is registered with Carbon's `RegisterEventHotKey`, so it does not n
 ## What gets read
 
 1. Selected text, when Accessibility reports a selection.
-2. Otherwise the frontmost window. For Notion, editor chrome (`Add icon`, `Add cover`, `Add verification`, `Add comment`), the sidebar, and the breadcrumb line are left out. Paragraph breaks stay.
+2. Otherwise the page in front inside the focused window — the focused or selected document, not a background tab or another window. The tree is read again on every start. For Notion, editor chrome (`Add icon`, `Add cover`, `Add verification`, `Add comment`), the sidebar, and the breadcrumb line are left out. Paragraph breaks stay.
 3. If that comes back empty and **If Accessibility returns nothing, copy the selection** is on in Settings, the app sends Command-C, reads the text, and puts the clipboard back. That setting is off until you turn it on.
 
 **Read Clipboard** reads whatever is already on the clipboard and does not change it.

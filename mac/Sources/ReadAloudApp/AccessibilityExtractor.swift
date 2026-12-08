@@ -99,10 +99,15 @@ enum AccessibilityExtractor {
         }
 
         guard let window = focusedWindow(application) else { return nil }
-        var nodes: [AccessibilityNode] = []
-        collect(window, depth: 0, into: &nodes)
+        // Re-read on every start. The focused element decides which page in this
+        // window is in front; background tabs and other pages stay in the tree
+        // and must not be concatenated in front of it.
+        let focused = copyElement(application, kAXFocusedUIElementAttribute)
+        let chain = focused.map { ancestors(from: $0, upTo: window) } ?? []
+        var count = 0
+        let tree = snapshot(window, chain: chain, chainHasPage: chain.contains(where: pageSurface), depth: 0, count: &count)
         let notion = isNotion(bundleID: bundleID, appName: appName)
-        let text = NotionTextCleaner.text(from: nodes, notionShaped: notion)
+        let text = FrontDocument.text(in: tree, notionShaped: notion)
         guard !text.isEmpty else { return nil }
         return ExtractedDocument(
             text: text,
@@ -118,10 +123,6 @@ enum AccessibilityExtractor {
         return appName.compare("Notion", options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
     }
 
-    private static let textRoles: Set<String> = [
-        "AXStaticText", "AXHeading", "AXTextArea", "AXTextField", "AXLink",
-    ]
-
     private static let skippedRoles: Set<String> = [
         "AXButton", "AXPopUpButton", "AXMenuButton", "AXCheckBox", "AXRadioButton",
         "AXSlider", "AXImage", "AXMenu", "AXMenuBar", "AXMenuItem", "AXToolbar",
@@ -129,25 +130,63 @@ enum AccessibilityExtractor {
         "AXDisclosureTriangle", "AXValueIndicator",
     ]
 
-    private static func collect(_ element: AXUIElement, depth: Int, into nodes: inout [AccessibilityNode]) {
-        if depth > 30 || nodes.count >= 4000 { return }
+    /// A fresh tree for this call. Page surfaces that are not on the focus chain
+    /// are kept as shells so the chooser can see them, without reading their text.
+    private static func snapshot(
+        _ element: AXUIElement,
+        chain: [AXUIElement],
+        chainHasPage: Bool,
+        depth: Int,
+        count: inout Int
+    ) -> AXNode {
+        count += 1
         let role = copyString(element, kAXRoleAttribute)
-        if skippedRoles.contains(role) { return }
-        let kids = copyChildren(element)
-        let before = nodes.count
-        if !kids.isEmpty {
-            for child in kids {
-                collect(child, depth: depth + 1, into: &nodes)
-                if nodes.count >= 4000 { return }
+        let subrole = copyString(element, kAXSubroleAttribute)
+        let description = copyString(element, kAXRoleDescriptionAttribute)
+        let title = copyString(element, kAXTitleAttribute)
+        let value = copyString(element, kAXValueAttribute)
+        let onChain = chain.contains { CFEqual($0, element) }
+        let surface = FrontDocument.isPageSurface(role: role, subrole: subrole, roleDescription: description)
+        let prune = surface && chainHasPage && !onChain
+        var children: [AXNode] = []
+        if !prune && depth < 30 && count < 8000 && !skippedRoles.contains(role) {
+            for child in copyChildren(element) {
+                children.append(snapshot(child, chain: chain, chainHasPage: chainHasPage, depth: depth + 1, count: &count))
+                if count >= 8000 { break }
             }
         }
-        if nodes.count == before {
-            let text = bestText(element)
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty && (textRoles.contains(role) || kids.isEmpty) {
-                nodes.append(AccessibilityNode(role: role, text: text, originX: copyOriginX(element)))
-            }
+        return AXNode(
+            role: role,
+            title: title,
+            value: value,
+            focused: onChain && (chain.first.map { CFEqual($0, element) } ?? false) || copyBool(element, kAXFocusedAttribute),
+            selected: copyBool(element, kAXSelectedAttribute),
+            subrole: subrole,
+            roleDescription: description,
+            originX: copyOriginX(element),
+            children: children
+        )
+    }
+
+    private static func ancestors(from element: AXUIElement, upTo window: AXUIElement) -> [AXUIElement] {
+        var chain: [AXUIElement] = []
+        var current: AXUIElement? = element
+        var hops = 0
+        while let element = current, hops < 40 {
+            chain.append(element)
+            if CFEqual(element, window) { break }
+            current = copyElement(element, kAXParentAttribute)
+            hops += 1
         }
+        return chain
+    }
+
+    private static func pageSurface(_ element: AXUIElement) -> Bool {
+        FrontDocument.isPageSurface(
+            role: copyString(element, kAXRoleAttribute),
+            subrole: copyString(element, kAXSubroleAttribute),
+            roleDescription: copyString(element, kAXRoleDescriptionAttribute)
+        )
     }
 
     private static func selectedText(startingAt element: AXUIElement) -> String {
@@ -175,13 +214,11 @@ enum AccessibilityExtractor {
         return title.isEmpty ? nil : title
     }
 
-    private static func bestText(_ element: AXUIElement) -> String {
-        let candidates = [
-            copyString(element, kAXValueAttribute),
-            copyString(element, kAXTitleAttribute),
-            copyString(element, kAXDescriptionAttribute),
-        ]
-        return candidates.max { $0.count < $1.count } ?? ""
+    private static func copyBool(_ element: AXUIElement, _ attribute: String) -> Bool {
+        guard let value = copyValue(element, attribute) else { return false }
+        if let flag = value as? Bool { return flag }
+        if let number = value as? NSNumber { return number.boolValue }
+        return false
     }
 
     private static func copyString(_ element: AXUIElement, _ attribute: String) -> String {
