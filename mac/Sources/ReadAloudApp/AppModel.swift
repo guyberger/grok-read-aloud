@@ -1,0 +1,497 @@
+import AppKit
+import Foundation
+import ReadAloudCore
+
+private struct PreparedAudio {
+    var data: Data
+    var lead: Double
+    var duration: Double
+}
+
+/// Menu-bar state. The popover paints from these fields; synthesis, the
+/// accessibility walk, and playback all happen off the path that opens it.
+@MainActor
+final class AppModel: ObservableObject {
+    static weak var shared: AppModel?
+
+    @Published var status: PlaybackStatus = .idle
+    @Published var title = ""
+    @Published var sourceApp = ""
+    @Published var excerpt = ""
+    @Published var progress = 0.0
+    @Published var chunkLabel = "No audio loaded"
+    @Published var timeLeft = ""
+    @Published var rate: Double
+    @Published var voiceId: String
+    @Published var language: String
+    @Published var voices: [Voice] = VoiceCatalog.fallback
+    @Published var message = ""
+    @Published var accessibilityTrusted = false
+    @Published var clipboardFallback: Bool
+    @Published var hasAPIKey = false
+    @Published var usingEnvironmentKey = false
+    @Published var hotkey: Hotkey
+
+    private var queue: PlaybackQueue
+    private let client = TtsClient()
+    private let player = SpeechPlayer()
+    private let nowPlaying = NowPlayingController()
+    private let miniPlayer = MiniPlayerController()
+    let frontApps = FrontAppTracker()
+    private var tasks: [Int: Task<Void, Never>] = [:]
+    private var audio: [Int: PreparedAudio] = [:]
+    private var loadedIndex: Int?
+    private var notice = ""
+    private var clock: Timer?
+    private var started = false
+
+    init() {
+        let rate = Preferences.rate
+        let voiceId = Preferences.voiceId
+        let language = Preferences.language
+        self.rate = rate
+        self.voiceId = voiceId
+        self.language = language
+        self.clipboardFallback = Preferences.clipboardFallback
+        self.hotkey = Preferences.hotkey
+        queue = PlaybackQueue(rate: rate, voiceId: voiceId, language: language)
+        voices = VoiceCatalog.names(for: VoiceCatalog.fallback, ensuring: voiceId)
+        Self.shared = self
+        refreshCredentialFlag()
+        accessibilityTrusted = AccessibilityExtractor.isTrusted()
+    }
+
+    func activateServices() {
+        guard !started else { return }
+        started = true
+        frontApps.start()
+        player.onEnded = { [weak self] in
+            self?.chunkEnded()
+        }
+        player.setRate(rate)
+        let press: @Sendable () -> Void = {
+            Task { @MainActor in
+                AppModel.shared?.hotkeyPressed()
+            }
+        }
+        HotkeyMonitor.shared.start(hotkey: hotkey, onPress: press)
+        nowPlaying.install()
+        refreshVoices(reportError: false)
+    }
+
+    func popoverOpened() {
+        accessibilityTrusted = AccessibilityExtractor.isTrusted()
+        refreshCredentialFlag()
+    }
+
+    func readActiveWindow() {
+        Task { await readFrontmost() }
+    }
+
+    func readClipboard() {
+        guard let text = ClipboardFallback.read() else {
+            show("The clipboard has no text.")
+            return
+        }
+        let app = frontApps.target()
+        beginReading(text: text, title: "Clipboard", sourceApp: app?.localizedName ?? "")
+    }
+
+    func togglePlayPause() {
+        switch status {
+        case .playing, .loading:
+            pause()
+        case .paused:
+            resume()
+        case .idle, .error:
+            readActiveWindow()
+        }
+    }
+
+    func pause() {
+        apply(queue.pause())
+    }
+
+    func resume() {
+        apply(queue.resume())
+    }
+
+    func resumeFromRemote() {
+        if status == .paused { resume() }
+    }
+
+    func stop() {
+        cancelFetches()
+        audio.removeAll()
+        apply(queue.stop())
+    }
+
+    func next() {
+        apply(queue.nextChunk())
+    }
+
+    func previous() {
+        apply(queue.previousChunk())
+    }
+
+    func setRate(_ value: Double) {
+        let effect = queue.setRate(value)
+        rate = queue.rate
+        Preferences.rate = queue.rate
+        player.setRate(queue.rate)
+        apply(effect)
+    }
+
+    func setVoice(_ value: String) {
+        cancelPrefetch()
+        let effect = queue.setVoice(value)
+        voiceId = queue.voiceId
+        Preferences.voiceId = queue.voiceId
+        audio = audio.filter { $0.key == queue.index }
+        apply(effect)
+    }
+
+    func setLanguage(_ value: String) {
+        cancelPrefetch()
+        let effect = queue.setLanguage(value)
+        language = queue.language
+        Preferences.language = queue.language
+        audio = audio.filter { $0.key == queue.index }
+        apply(effect)
+    }
+
+    func setClipboardFallback(_ enabled: Bool) {
+        clipboardFallback = enabled
+        Preferences.clipboardFallback = enabled
+    }
+
+    func setHotkey(_ value: Hotkey) {
+        if value.isOptionSpace {
+            show("Option+Space is left unused. Pick another shortcut.")
+            return
+        }
+        hotkey = value
+        Preferences.hotkey = value
+        HotkeyMonitor.shared.update(value)
+    }
+
+    func saveAPIKey(_ value: String) {
+        do {
+            try KeychainStore.save(value)
+            notice = ""
+            refreshCredentialFlag()
+            publish()
+            refreshVoices(reportError: false)
+        } catch {
+            show(error.localizedDescription)
+        }
+    }
+
+    func removeAPIKey() {
+        KeychainStore.delete()
+        refreshCredentialFlag()
+        publish()
+    }
+
+    func openSettings() {
+        SettingsWindow.show(model: self)
+    }
+
+    func requestAccessibility() {
+        AccessibilityExtractor.promptForAccess()
+        accessibilityTrusted = AccessibilityExtractor.isTrusted()
+    }
+
+    func refreshVoices(reportError: Bool) {
+        guard let secret = credential() else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let live = try await self.client.listVoices(apiKey: secret)
+                if !live.isEmpty {
+                    self.voices = VoiceCatalog.names(for: live, ensuring: self.voiceId)
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                let text = Redactor.publicError(error, secrets: [secret])
+                if reportError { self.show(text) }
+                SafeLog.error(text, secrets: [secret])
+            }
+        }
+    }
+
+    func hotkeyPressed() {
+        switch status {
+        case .idle, .error:
+            readActiveWindow()
+        case .playing, .loading:
+            pause()
+        case .paused:
+            resume()
+        }
+    }
+
+    private func readFrontmost() async {
+        guard credential() != nil else {
+            show("Add an xAI API key in Settings to start.")
+            return
+        }
+        let trusted = AccessibilityExtractor.isTrusted()
+        accessibilityTrusted = trusted
+        guard trusted else {
+            show("Allow Read Aloud in System Settings → Privacy & Security → Accessibility, then try again.")
+            return
+        }
+        guard let app = frontApps.target() else {
+            show("Nothing is in front to read.")
+            return
+        }
+        let extracted = await AccessibilityExtractor.extract(app: app)
+        if let extracted, !extracted.text.isEmpty {
+            beginReading(text: extracted.text, title: extracted.title, sourceApp: extracted.appName)
+            return
+        }
+        if clipboardFallback, let copied = await ClipboardFallback.copySelection() {
+            beginReading(text: copied, title: extracted?.title ?? "Selection", sourceApp: app.localizedName ?? "")
+            return
+        }
+        show("Nothing to read in the frontmost window.")
+    }
+
+    private func beginReading(text: String, title: String, sourceApp: String) {
+        guard credential() != nil else {
+            show("Add an xAI API key in Settings to start.")
+            return
+        }
+        notice = ""
+        cancelFetches()
+        audio.removeAll()
+        loadedIndex = nil
+        let effect = queue.start(text: text, title: title, sourceApp: sourceApp)
+        apply(effect)
+    }
+
+    private func apply(_ effect: QueueEffect) {
+        switch effect.engine {
+        case .stop:
+            player.stop()
+            loadedIndex = nil
+        case .pause:
+            player.pause()
+        case .play(let index, let fromStart):
+            if fromStart || loadedIndex != index {
+                startAudio(index)
+            } else {
+                player.resume()
+            }
+        case .none:
+            break
+        }
+        publish()
+        if queue.status != .error {
+            fetch(effect.fetchIndexes)
+        }
+        syncClock()
+    }
+
+    private func startAudio(_ index: Int) {
+        guard let prepared = audio[index] else { return }
+        do {
+            try player.play(data: prepared.data, lead: prepared.lead)
+            loadedIndex = index
+        } catch {
+            let secret = credential() ?? ""
+            let effect = queue.fail(
+                index: index,
+                requestSession: queue.session,
+                message: error.localizedDescription,
+                secrets: [secret]
+            )
+            player.pause()
+            publish()
+            if effect.accepted {
+                message = queue.errorMessage
+            }
+            SafeLog.error(queue.errorMessage, secrets: [secret])
+        }
+    }
+
+    private func fetch(_ indexes: [Int]) {
+        for index in indexes {
+            guard tasks[index] == nil, queue.chunks.indices.contains(index) else { continue }
+            let chunk = queue.chunks[index]
+            let session = queue.session
+            let voice = queue.voiceId
+            let language = queue.language
+            let secret = credential() ?? ""
+            guard !secret.isEmpty else {
+                show("Add an xAI API key in Settings to start.")
+                return
+            }
+            tasks[index] = Task { [weak self] in
+                guard let self else { return }
+                do {
+                    let synthesis = try await self.client.synthesizeWithRetry(
+                        apiKey: secret,
+                        text: chunk.submission,
+                        voiceId: voice,
+                        language: language
+                    )
+                    let lead = Chunker.leadSeconds(
+                        submission: chunk.submission,
+                        contextUTF16Length: chunk.contextUTF16,
+                        duration: synthesis.duration,
+                        graphTimes: synthesis.graphTimes
+                    )
+                    let spoken = synthesis.duration > lead ? synthesis.duration - lead : synthesis.duration
+                    self.receive(
+                        index: index,
+                        session: session,
+                        voice: voice,
+                        language: language,
+                        audio: PreparedAudio(data: synthesis.audio, lead: lead, duration: spoken)
+                    )
+                } catch is CancellationError {
+                    return
+                } catch {
+                    self.receiveFailure(index: index, session: session, error: error, secret: secret)
+                }
+            }
+        }
+    }
+
+    private func receive(index: Int, session: Int, voice: String, language: String, audio prepared: PreparedAudio) {
+        tasks[index] = nil
+        guard session == queue.session else { return }
+        let sameVoice = voice == queue.voiceId && language == queue.language
+        if !sameVoice && index != queue.index {
+            fetch(queue.fetchIndexes)
+            return
+        }
+        audio[index] = prepared
+        let effect = queue.supply(index: index, requestSession: session, duration: prepared.duration)
+        apply(effect)
+    }
+
+    private func receiveFailure(index: Int, session: Int, error: Error, secret: String) {
+        tasks[index] = nil
+        guard session == queue.session else { return }
+        let text = Redactor.publicError(error, secrets: [secret])
+        let effect = queue.fail(index: index, requestSession: session, message: text, secrets: [secret])
+        if effect.accepted {
+            SafeLog.error(queue.errorMessage, secrets: [secret])
+        }
+        apply(effect)
+        if !effect.accepted {
+            fetch(queue.fetchIndexes)
+        }
+    }
+
+    private func chunkEnded() {
+        let effect = queue.finishedCurrent()
+        apply(effect)
+    }
+
+    private func cancelFetches() {
+        for task in tasks.values { task.cancel() }
+        tasks.removeAll()
+    }
+
+    private func cancelPrefetch() {
+        for (index, task) in tasks where index != queue.index {
+            task.cancel()
+            tasks[index] = nil
+        }
+    }
+
+    private func publish() {
+        status = queue.status
+        title = queue.title
+        sourceApp = queue.sourceApp
+        rate = queue.rate
+        voiceId = queue.voiceId
+        language = queue.language
+        chunkLabel = queue.chunkLabel
+        let fraction = loadedIndex == queue.index ? player.fraction : 0
+        excerpt = queue.excerpt(fraction: fraction)
+        progress = queue.progress(fraction: fraction)
+        timeLeft = queue.timeLeft(fraction: fraction)
+        message = queue.errorMessage.isEmpty ? notice : queue.errorMessage
+        miniPlayer.setVisible(status != .idle, model: self)
+        let sourceDuration = queue.durations[queue.index] ?? 0
+        let wall = sourceDuration > 0 ? sourceDuration / max(queue.rate, 0.01) : 0
+        nowPlaying.update(
+            title: title,
+            appName: sourceApp,
+            status: status,
+            fraction: fraction,
+            duration: wall > 0 ? wall : nil
+        )
+    }
+
+    private func refreshClock() {
+        guard status == .playing else { return }
+        let fraction = player.fraction
+        excerpt = queue.excerpt(fraction: fraction)
+        progress = queue.progress(fraction: fraction)
+        timeLeft = queue.timeLeft(fraction: fraction)
+        let sourceDuration = queue.durations[queue.index] ?? 0
+        let wall = sourceDuration > 0 ? sourceDuration / max(queue.rate, 0.01) : 0
+        nowPlaying.update(
+            title: title,
+            appName: sourceApp,
+            status: status,
+            fraction: fraction,
+            duration: wall > 0 ? wall : nil
+        )
+    }
+
+    private func syncClock() {
+        if status == .playing {
+            guard clock == nil else { return }
+            let timer = Timer(timeInterval: 0.1, repeats: true) { _ in
+                Task { @MainActor in
+                    AppModel.shared?.refreshClock()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            clock = timer
+        } else {
+            clock?.invalidate()
+            clock = nil
+        }
+    }
+
+    private func show(_ text: String) {
+        notice = text
+        message = text
+    }
+
+    private func credential() -> String? {
+        if let key = KeychainStore.read() { return key }
+        let environment = ProcessInfo.processInfo.environment["XAI_API_KEY"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let environment, !environment.isEmpty { return environment }
+        return nil
+    }
+
+    private func refreshCredentialFlag() {
+        let keychain = KeychainStore.read() != nil
+        let environment = ProcessInfo.processInfo.environment["XAI_API_KEY"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasEnvironment = environment?.isEmpty == false
+        hasAPIKey = keychain || hasEnvironment
+        usingEnvironmentKey = !keychain && hasEnvironment
+    }
+}
+
+enum RateLabel {
+    static func text(_ rate: Double) -> String {
+        var value = String(format: "%.2f", rate)
+        while value.contains(".") && (value.hasSuffix("0") || value.hasSuffix(".")) {
+            value.removeLast()
+        }
+        return value + "×"
+    }
+}
