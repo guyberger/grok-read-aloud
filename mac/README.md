@@ -14,7 +14,7 @@ macOS 14 or newer, and Xcode 15 or newer (Swift 5.9).
 mac/build.sh
 ```
 
-That runs `swift build -c release`, writes `mac/dist/Read Aloud.app` (`LSUIElement` so there is no Dock icon), and ad-hoc signs it.
+That runs `swift build -c release`, writes `mac/dist/Read Aloud.app` (`LSUIElement` so there is no Dock icon), and signs it.
 
 ```bash
 mac/build.sh --install
@@ -22,7 +22,9 @@ mac/build.sh --install
 
 copies the app to `/Applications/Read Aloud.app`.
 
-The signature is ad-hoc. The first time you open the app, macOS may refuse it until you right-click `Read Aloud.app` and choose Open. Rebuilding changes the signature, and macOS may ask for Accessibility access again after that.
+Signing uses a self-signed code-signing certificate named **Read Aloud Local Codesign** in the login keychain. The first build creates it when it is missing. Later builds reuse that same certificate, so the signature stays stable and the Accessibility grant survives a rebuild. macOS matches the grant to the signing identity. An ad-hoc signature is a different identity every build, and macOS then ignores the grant while System Settings still shows the switch on.
+
+If the certificate cannot be created or used, the script signs ad-hoc and prints a warning. The first time you open an ad-hoc build, macOS may refuse it until you right-click `Read Aloud.app` and choose Open, and a rebuild will need Accessibility allowed again. The first time the certificate is created, macOS may ask for the login keychain password so the build can use the key.
 
 Run the unit tests from `mac/`:
 
@@ -54,6 +56,8 @@ Reading the frontmost window needs Accessibility access.
 
 The shortcut is registered with Carbon's `RegisterEventHotKey`, so it does not need Input Monitoring and it does not take Option+Space. Change it in Settings.
 
+If the shortcut is pressed before Accessibility is allowed, the floating panel shows that message and macOS asks for access.
+
 ## What gets read
 
 1. Selected text, when Accessibility reports a selection.
@@ -66,6 +70,8 @@ The shortcut is registered with Carbon's `RegisterEventHotKey`, so it does not n
 
 Speech is requested from `POST https://api.x.ai/v1/tts` with the same body as the extension: `voice_id`, language, speed `1`, timestamps on, text normalization off, mp3 at 24 kHz and 64 kbps. Text is split on sentence and paragraph boundaries, the first chunk is short so audio starts quickly, and the next two chunks are fetched while the current one plays.
 
-Speed on the slider (0.75×–2.5×) does not change the pitch. The API audio stays at 1×, and `AVAudioUnitTimePitch` does the stretch with pitch held at zero. Headphones' play, pause, next, and previous keys control the same read.
+Speed on the slider (0.75×–2.5×) and the presets 1×, 1.25×, 1.5×, 1.75×, and 2× does not change the pitch, and it does not restart the read or skip ahead. The API audio stays at 1×, and `AVAudioUnitTimePitch` does the stretch with pitch held at zero. The preset that matches the current speed is highlighted. Headphones' play, pause, next, and previous keys control the same read.
+
+When a read finishes, the floating panel stays for about 8 seconds. **Read again** replays that same text from the start. Resting the pointer on the panel keeps it from closing.
 
 There is no auto-update.
