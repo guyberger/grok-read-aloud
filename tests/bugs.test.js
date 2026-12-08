@@ -3555,7 +3555,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const SELECTION_LABEL_BUG = "A selection read speaks labels from the blocks above it";
-  test(SELECTION_LABEL_BUG, { skip, todo: SELECTION_LABEL_BUG }, async () => {
+  test(SELECTION_LABEL_BUG, { skip }, async () => {
     const pagesToRead = [
       LIST_HTML,
       LIST_HTML.replace("<article", "<article contenteditable=\"true\""),
@@ -3598,7 +3598,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const FRAME_SELECTION_BUG = "A selection inside a frame is read as the whole page";
-  test(FRAME_SELECTION_BUG, { skip, todo: FRAME_SELECTION_BUG }, async () => {
+  test(FRAME_SELECTION_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const page = await openReader();
       const spoken = await page.evaluate(`
@@ -3640,6 +3640,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.equal(spoken.status, "playing");
       assert.equal(spoken.frame, "KEEPTOKEN");
       assert.match(spoken.text, /KEEPTOKEN/);
+      assert.equal(spoken.text.split("KEEPTOKEN").length - 1, 1, spoken.text);
       assert.equal(spoken.text.includes("RESTTOKEN"), false, spoken.text);
       assert.equal(spoken.text.includes("CAPTIONTOKEN"), false, spoken.text);
       assert.equal(spoken.text.includes("NAVTOKEN"), false, spoken.text);

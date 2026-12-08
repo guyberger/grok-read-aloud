@@ -2967,10 +2967,39 @@
       gap: false,
       block: piece.block,
     });
+    const blockOfNode = (node) => {
+      if (!node) return null;
+      const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement ?? flatParent(node);
+      return element && isElementNode(element) ? owningBlock(element) : null;
+    };
+
+    /**
+     * Whether a generated label's block is part of what is being read.
+     *
+     * A step the listener picked speaks its own number. The step above the
+     * selection does not, and neither does a `::before` on a paragraph the
+     * selection does not touch. A container that merely holds the selection
+     * is not one of those blocks. A page read has no range, so every block is.
+     */
+    const generatedInSelection = (block) => {
+      if (!range || !block) return true;
+      if (!rangeIntersects(range, block)) return false;
+      const startBlock = blockOfNode(range.startContainer);
+      const endBlock = blockOfNode(range.endContainer);
+      if (block === startBlock || block === endBlock) return true;
+      try {
+        if (block.contains(range.startContainer) && block.contains(range.endContainer)) return false;
+      } catch {
+        return false;
+      }
+      return true;
+    };
+
     const takePending = (wordBlock, attachSame) => {
       let prelude = "";
       const keep = [];
       for (const piece of pendingBefore) {
+        if (!generatedInSelection(piece.block)) continue;
         if (piece.block !== wordBlock) {
           slices.push(generatedSlice(piece));
           continue;
@@ -3012,14 +3041,18 @@
     const noteBefore = (element) => {
       if (!visible(element, cache) || skippedAncestor(element)) return;
       const before = readPseudo(element, "::before");
+      const block = owningBlock(element);
+      if (!generatedInSelection(block)) return;
       if (before.citation) slices.push({ node: null, gap: true, start: 0, end: 0 });
       const label = `${markerLabel(element)}${before.text}`;
-      if (label) pendingBefore.push({ text: label, block: owningBlock(element) });
+      if (label) pendingBefore.push({ text: label, block });
     };
 
     const noteAfter = (element) => {
       if (!visible(element, cache) || skippedAncestor(element)) return;
       const after = readPseudo(element, "::after");
+      const block = owningBlock(element);
+      if (!generatedInSelection(block)) return;
       if (after.citation) slices.push({ node: null, gap: true, start: 0, end: 0 });
       if (!after.text) return;
       for (let i = slices.length - 1; i >= 0; i -= 1) {
@@ -3077,7 +3110,9 @@
       const nested = body ? composedKids(body) : composedKids(node);
       for (let i = nested.length - 1; i >= 0; i -= 1) stack.push({ node: nested[i], phase: "enter" });
     }
-    for (const piece of pendingBefore) slices.push(generatedSlice(piece));
+    for (const piece of pendingBefore) {
+      if (generatedInSelection(piece.block)) slices.push(generatedSlice(piece));
+    }
     return slices;
   }
 
@@ -3557,8 +3592,14 @@
    * field's text on `Selection.toString`. That collapsed range is not the
    * selection — the field's own offsets are, and they are read separately.
    */
-  function domSelectionRange() {
-    const selection = window.getSelection();
+  /** A non-collapsed selection in `view`, or null. A focused field is not one. */
+  function selectionFromView(view) {
+    let selection = null;
+    try {
+      selection = view?.getSelection?.();
+    } catch {
+      return null;
+    }
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
     const range = selection.getRangeAt(0);
     try {
@@ -3566,6 +3607,46 @@
     } catch {
       return null;
     }
+  }
+
+  /**
+   * The selection in `view`, or in a same-origin frame it shows.
+   *
+   * Selecting inside a frame leaves the top document's selection empty. The
+   * range lives on the frame's document, up to the same depth a page read
+   * will enter. A cross-origin frame has no document and is skipped.
+   */
+  function selectionInDocument(view, depth) {
+    const own = selectionFromView(view);
+    if (own) return own;
+    if (!view || depth >= MAX_FRAME_DEPTH) return null;
+    let frames = [];
+    try {
+      frames = view.document?.querySelectorAll?.("iframe, frame") ?? [];
+    } catch {
+      return null;
+    }
+    for (const frame of frames) {
+      let child = null;
+      try {
+        child = frame.contentDocument?.defaultView;
+      } catch {
+        child = null;
+      }
+      if (!child || child === view) continue;
+      const found = selectionInDocument(child, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function domSelectionRange() {
+    return selectionInDocument(window, 0);
+  }
+
+  /** Whether a document — or a same-origin frame — has text selected. */
+  function hasDomSelection() {
+    return Boolean(domSelectionRange());
   }
 
   function rangeAlive(range) {
@@ -4088,5 +4169,6 @@
     isCodeBlock,
     charIndexAt,
     charIndexFromPoint,
+    hasDomSelection,
   };
 })(globalThis.__readAloud);
