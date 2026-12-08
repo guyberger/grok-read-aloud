@@ -1,7 +1,10 @@
+import { readingEngine } from "./engine-bridge.js";
 import { redactSecrets } from "./redact.js";
 
+const speech = readingEngine().speech;
+
 export const API_BASE = "https://api.x.ai/v1";
-export const MAX_REQUEST_CHARS = 60000;
+export const MAX_REQUEST_CHARS = speech.MAX_REQUEST_CHARS;
 
 /**
  * The API accepts cross-origin calls from any origin (it answers preflights
@@ -102,12 +105,7 @@ export async function listVoices(apiKey) {
  * player assume 24 kHz, and a chunk that came back at another rate would play
  * at another pitch.
  */
-export const SPEECH_FORMAT = {
-  codec: "mp3",
-  sampleRate: 24000,
-  bitRate: 64000,
-  speed: 1,
-};
+export const SPEECH_FORMAT = speech.SPEECH_FORMAT;
 
 /**
  * Synthesise one chunk and return the audio plus per-character timings.
@@ -136,28 +134,20 @@ export async function synthesize({
     method: "POST",
     headers: authHeaders(apiKey),
     signal,
-    body: JSON.stringify({
-      text,
-      voice_id: voiceId,
-      language: language || "en",
-      speed: SPEECH_FORMAT.speed,
-      with_timestamps: true,
-      text_normalization: false,
-      output_format: { codec: SPEECH_FORMAT.codec, sample_rate: sampleRate, bit_rate: bitRate },
-    }),
+    body: JSON.stringify(speech.requestBody({ text, voiceId, language, sampleRate, bitRate })),
   });
 
   if (!response.ok) throw await readError(response, [apiKey]);
 
-  const body = await response.json();
-  if (!body?.audio) throw new TtsError("API response contained no audio.");
+  const parsed = speech.parseResponse(await response.json());
+  if (!parsed.ok) throw new TtsError(parsed.error);
 
   return {
-    audio: body.audio,
-    contentType: body.content_type || "audio/mpeg",
-    duration: typeof body.duration === "number" ? body.duration : 0,
-    graphChars: body.audio_timestamps?.graph_chars ?? null,
-    graphTimes: body.audio_timestamps?.graph_times ?? null,
+    audio: parsed.audio,
+    contentType: parsed.contentType,
+    duration: parsed.duration,
+    graphChars: parsed.graphChars,
+    graphTimes: parsed.graphTimes,
   };
 }
 

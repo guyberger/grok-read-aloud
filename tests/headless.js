@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CONTENT_DIR = resolve(HERE, "../src/content");
+const ENGINE = resolve(HERE, "../src/engine/reading-engine.js");
 
 const CANDIDATES = [
   process.env.CHROME_PATH,
@@ -32,7 +33,12 @@ const sleep = (ms) => new Promise((resolve_) => setTimeout(resolve_, ms));
 
 /** The content scripts, concatenated the way the browser injects them. */
 export function contentBundle(files = ["util.js", "extract.js"]) {
-  return files.map((file) => readFileSync(resolve(CONTENT_DIR, file), "utf8")).join("\n;\n");
+  const sources = [];
+  if (files.some((file) => file === "align.js" || file === "stretch.js")) {
+    sources.push(readFileSync(ENGINE, "utf8"));
+  }
+  sources.push(...files.map((file) => readFileSync(resolve(CONTENT_DIR, file), "utf8")));
+  return sources.join("\n;\n");
 }
 
 class Connection {

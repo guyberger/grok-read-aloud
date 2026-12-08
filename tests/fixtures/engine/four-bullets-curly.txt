@@ -1,0 +1,5 @@
+A few things it can handle for you:
+- Ask it to send a bottle of wine to your friend’s holiday party and it’ll pull the date and address from the invite
+- Tell it you’re sick and it’ll order soup, cold medicine, tissues, and offer to move your afternoon meetings
+- Send it a screenshot of your grocery list or a saved recipe and it’ll fill the cart for you
+- In a group chat, everyone can text what they want and it’ll place one order for the group

@@ -7,6 +7,7 @@ import { API_BASE, listVoices, synthesizeWithRetry } from "../common/tts-client.
 import * as xaiAuth from "../common/xai-auth.js";
 
 const CONTENT_FILES = [
+  "engine/reading-engine.js",
   "content/util.js",
   "content/extract.js",
   "content/docs.js",

@@ -16,7 +16,7 @@ ReadAloud.util = {
     return bytes;
   },
 
-  /** Index of the last entry whose `start` is <= value, or -1. */
+  /** Index of the last entry whose `start` is <= value, or -1. The reading engine has the same search. */
   lastAtOrBefore(items, value, key = "t0") {
     let low = 0;
     let high = items.length - 1;
@@ -42,6 +42,8 @@ ReadAloud.util = {
    * in scripts that do not write a space of their own, so it counts as one
    * here too. A newline, a tab and the other ASCII whitespace collapse the
    * way HTML whitespace does.
+   *
+   * The reading engine keeps this same test for splitting. Change both.
    */
   isWhitespace(char) {
     return (
