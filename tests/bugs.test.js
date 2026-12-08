@@ -109,7 +109,7 @@ const HARNESS = `
         language: "en",
         rate: 1,
         chunkChars: globalThis.__chunkChars || 4000,
-        autoScroll: false,
+        autoScroll: globalThis.__autoScroll === true,
         highlightColor: "#ffd34d",
         sentenceTint: true,
         clickToJump: globalThis.__clickToJump === true,
@@ -3459,6 +3459,224 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.equal(box.after, "close-quote");
       assert.ok(box.boxW > box.textW + 4, JSON.stringify(box));
       assert.match(result.text, /[“”„«»"]\s*QUOTETOKEN/);
+    }
+  });
+
+  async function readSelection(html, choose) {
+    const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+    pages.push(page);
+    return page.evaluate(`
+      (async () => {
+        document.body.innerHTML = ${JSON.stringify(html)};
+        ${choose}
+        const doc = globalThis.__readAloud.extract.extract("selection");
+        return { text: doc?.text || "", selected: String(getSelection()) };
+      })()
+    `);
+  }
+
+  const LIST_HTML = `<article id="editor"><ol>
+      <li id="a">ALPHA the sluice was shut before dawn and the pond stayed low.</li>
+      <li id="b">BETA the brake was checked after the wheel turned twice.</li>
+      <li id="c">GAMMA the ledger was closed for the night by the keeper.</li>
+    </ol></article>`;
+
+  const SELECT_ONE = `
+    const node = document.querySelector("#b").firstChild;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  `;
+
+  const SELECT_REST = `
+    const start = document.querySelector("#b").firstChild;
+    const end = document.querySelector("#c").firstChild;
+    const range = document.createRange();
+    range.setStart(start, 0);
+    range.setEnd(end, end.data.length);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  `;
+
+  test("a selection inside one step does not borrow the step above it", { skip }, async () => {
+    const result = await readSelection(LIST_HTML, SELECT_ONE);
+    assert.match(result.text, /BETA/);
+    assert.equal(result.text.includes("ALPHA"), false, result.text);
+    assert.equal(/(^|\n)1\./.test(result.text), false, result.text);
+  });
+
+  const SELECTION_LABEL_BUG = "A selection read speaks labels from the blocks above it";
+  test(SELECTION_LABEL_BUG, { skip, todo: SELECTION_LABEL_BUG }, async () => {
+    const pagesToRead = [
+      LIST_HTML,
+      LIST_HTML.replace("<article", "<article contenteditable=\"true\""),
+    ];
+    for (const html of pagesToRead) {
+      const result = await readSelection(html, SELECT_REST);
+      assert.match(result.selected, /BETA/);
+      assert.match(result.selected, /GAMMA/);
+      assert.equal(result.selected.includes("ALPHA"), false, result.selected);
+      assert.match(result.text, /BETA/);
+      assert.match(result.text, /GAMMA/);
+      assert.equal(result.text.includes("ALPHA"), false, result.text);
+      assert.equal(/(^|\n)1\./.test(result.text), false, result.text);
+    }
+    const labelled = await readSelection(
+      `<article><p id="a">ALPHA the sluice was shut before dawn.</p><p id="b">BETA the brake was checked after the wheel.</p><p id="c">GAMMA the ledger was closed for the night.</p></article><style>#a::before{content:"WARNINGLABEL "}</style>`,
+      SELECT_REST,
+    );
+    assert.match(labelled.text, /BETA/);
+    assert.equal(labelled.text.includes("WARNINGLABEL"), false, labelled.text);
+    assert.equal(labelled.text.includes("ALPHA"), false, labelled.text);
+  });
+
+  test("a same-origin frame is part of the page read", { skip }, async () => {
+    const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+    pages.push(page);
+    const result = await page.evaluate(`
+      (async () => {
+        document.body.innerHTML = '<p id="caption">CAPTIONTOKEN outside.</p><iframe id="frame" srcdoc="<p id=\\'keep\\'>KEEPTOKEN inside the frame.</p>"></iframe>';
+        const frame = document.querySelector("#frame");
+        for (let i = 0; i < 40 && !frame.contentDocument?.getElementById("keep"); i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        const doc = globalThis.__readAloud.extract.extract("page");
+        return doc?.text || "";
+      })()
+    `);
+    assert.match(result, /KEEPTOKEN/);
+    assert.match(result, /CAPTIONTOKEN/);
+  });
+
+  const FRAME_SELECTION_BUG = "A selection inside a frame is read as the whole page";
+  test(FRAME_SELECTION_BUG, { skip, todo: FRAME_SELECTION_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openReader();
+      const spoken = await page.evaluate(`
+        (async () => {
+          document.body.innerHTML = '<nav>NAVTOKEN the navigation must stay quiet.</nav><p id="caption">CAPTIONTOKEN the caption outside the frame should stay quiet.</p><iframe id="frame" srcdoc="<!DOCTYPE html><html><body><article><p id=\\'keep\\'>KEEPTOKEN the selected sentence inside the frame is the only one that should be spoken.</p><p id=\\'rest\\'>RESTTOKEN the rest of the frame must stay quiet.</p></article></body></html>"></iframe>';
+          const frame = document.querySelector("#frame");
+          for (let i = 0; i < 40 && !frame.contentDocument?.getElementById("keep"); i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+          const doc = frame.contentDocument;
+          const node = doc.getElementById("keep").firstChild;
+          const range = doc.createRange();
+          range.setStart(node, 0);
+          range.setEnd(node, "KEEPTOKEN".length);
+          doc.getSelection().removeAllRanges();
+          doc.getSelection().addRange(range);
+          const texts = [];
+          const orig = chrome.runtime.sendMessage.bind(chrome.runtime);
+          chrome.runtime.sendMessage = (message, ...rest) => {
+            if (message?.type === "synthesize") texts.push(message.text);
+            return orig(message, ...rest);
+          };
+          await globalThis.__send({ type: "start", scope: "selection", from: "start" });
+          let status = "";
+          for (let i = 0; i < 40; i += 1) {
+            status = globalThis.__readAloud.reader.snapshot().status;
+            if (status === "playing" || status === "error") break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          return {
+            text: texts.join("\\n"),
+            status,
+            frame: doc.getSelection().toString(),
+            errors: globalThis.__errors.slice(),
+          };
+        })()
+      `);
+      assert.equal(spoken.errors.length, 0, spoken.errors.join(" | "));
+      assert.equal(spoken.status, "playing");
+      assert.equal(spoken.frame, "KEEPTOKEN");
+      assert.match(spoken.text, /KEEPTOKEN/);
+      assert.equal(spoken.text.includes("RESTTOKEN"), false, spoken.text);
+      assert.equal(spoken.text.includes("CAPTIONTOKEN"), false, spoken.text);
+      assert.equal(spoken.text.includes("NAVTOKEN"), false, spoken.text);
+    }
+  });
+
+  test("the low line of a scrolling article is still extracted", { skip }, async () => {
+    const result = await laidOut(
+      `<div id="scroller" style="height:80px;overflow:auto"><p>TOPTOKEN the first line.</p><div style="height:400px"></div><p>LOWTOKEN the brake was checked.</p></div>`,
+    );
+    assert.match(result.text, /TOPTOKEN/);
+    assert.match(result.text, /LOWTOKEN/);
+  });
+
+  const BELOW_WINDOW_BUG = "Text below the window inside a scrolling box is never read";
+  test(BELOW_WINDOW_BUG, { skip, todo: BELOW_WINDOW_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+      pages.push(page);
+      const result = await page.evaluate(`(() => {
+        document.documentElement.style.height = "100%";
+        document.body.style.cssText = "margin:0;height:100%;overflow:hidden";
+        document.body.innerHTML = '<div id="scroller" style="height:160px;overflow:auto;font:18px/1.5 Georgia,serif"><p id="top">TOPTOKEN the first line is inside the box.</p><div style="height:8000px"></div><p id="low">LOWTOKEN the brake was checked after the wheel turned.</p></div>';
+        const low = document.getElementById("low");
+        const rect = low.getBoundingClientRect();
+        const doc = globalThis.__readAloud.extract.extract("page");
+        return {
+          text: doc?.text || "",
+          lowTop: Math.round(rect.top),
+          inner: window.innerHeight,
+          height: Math.round(rect.height),
+        };
+      })()`);
+      assert.ok(result.height > 10, JSON.stringify(result));
+      assert.ok(result.lowTop > result.inner, JSON.stringify(result));
+      assert.match(result.text, /TOPTOKEN/);
+      assert.match(result.text, /LOWTOKEN/);
+    }
+  });
+
+  const SCROLL_BUG = "Following the voice leaves the word outside the box that scrolls";
+  test(SCROLL_BUG, { skip, todo: SCROLL_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openReader();
+      const observed = await page.evaluate(`
+        (async () => {
+          globalThis.__autoScroll = true;
+          document.documentElement.style.height = "100%";
+          document.body.style.cssText = "margin:0;height:100%;overflow:hidden";
+          document.body.innerHTML = '<div id="scroller" style="height:160px;overflow:auto;font:18px/1.5 Georgia,serif"><p id="top">Top.</p><div style="height:420px"></div><p id="low">LOWTOKEN the brake was checked after the wheel turned twice today.</p></div>';
+          await globalThis.__send({ type: "start", scope: "page", from: "start" });
+          const wanted = new Set(["LOWTOKEN", "brake", "checked", "wheel", "turned", "today"]);
+          let hit = null;
+          let lastWord = "";
+          for (let i = 0; i < 40; i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 40));
+            const highlight = CSS.highlights?.get?.("read-aloud-word");
+            let word = "";
+            if (highlight) for (const range of highlight) word = range.toString();
+            if (word) lastWord = word;
+            if (!wanted.has(word)) continue;
+            const low = document.getElementById("low");
+            const scroller = document.getElementById("scroller");
+            const rect = low.getBoundingClientRect();
+            const box = scroller.getBoundingClientRect();
+            hit = {
+              word,
+              scrollTop: scroller.scrollTop,
+              lowTop: rect.top,
+              lowBottom: rect.bottom,
+              boxTop: box.top,
+              boxBottom: box.bottom,
+              status: globalThis.__readAloud.reader.snapshot().status,
+              errors: globalThis.__errors.slice(),
+            };
+            break;
+          }
+          return hit || { word: lastWord, errors: globalThis.__errors.slice(), status: globalThis.__readAloud.reader.snapshot().status };
+        })()
+      `);
+      assert.equal(observed.errors?.length || 0, 0, (observed.errors || []).join(" | "));
+      assert.equal(observed.status, "playing", JSON.stringify(observed));
+      assert.ok(observed.word, JSON.stringify(observed));
+      const visible = observed.lowTop >= observed.boxTop - 2 && observed.lowBottom <= observed.boxBottom + 2;
+      assert.equal(visible, true, JSON.stringify(observed));
     }
   });
 });
