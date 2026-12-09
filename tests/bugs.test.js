@@ -3847,7 +3847,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const ROTATE_BUG = "Text turned edge-on is still read aloud";
-  test(ROTATE_BUG, { skip, todo: ROTATE_BUG }, async () => {
+  test(ROTATE_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(ROTATE_HTML);
       const flat = await pages.at(-1).evaluate(`(() => { const line = document.getElementById("flat"); const rect = line.getBoundingClientRect(); const range = document.createRange(); range.selectNodeContents(line); const boxes = [...range.getClientRects()]; return { h: Math.round(rect.height), rotate: getComputedStyle(line).rotate, ink: boxes.some((box) => box.height > 0.5) }; })()`);

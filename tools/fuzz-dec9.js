@@ -305,7 +305,6 @@ export function dec9Scenarios(ctx) {
     },
     {
       name: "rotate-edge-read",
-      bug: "Text turned edge-on is still read aloud",
       async run(repeat) {
         const { playing, text } = await play("dec9-rotate.html", repeat);
         const flat = await evaluate(`(() => {
@@ -317,13 +316,14 @@ export function dec9Scenarios(ctx) {
           return { w: Math.round(rect.width), h: Math.round(rect.height), rotate: getComputedStyle(line).rotate, transform: getComputedStyle(line).transform, boxes };
         })()`);
         const noInk = flat.h === 0 && flat.boxes.every((box) => box.h === 0) && flat.rotate === "x 90deg";
-        const reproduced = playing.status === "playing" && noInk && text.includes("FLATTOKEN") && text.includes("SEENTOKEN");
+        const spoken =
+          playing.status === "playing" && noInk && !text.includes("FLATTOKEN") && text.includes("SEENTOKEN");
         const path = save(`dec9-rotate-${repeat}.json`, { seed: SEED, flat, status: playing.status, text });
-        if (reproduced && repeat === 1) await screenshot("dec9-rotate.png");
+        if (spoken && repeat === 1) await screenshot("dec9-rotate.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `the line is ${flat.w} by ${flat.h} at ${flat.rotate} and is still spoken`
+          ok: spoken,
+          detail: spoken
+            ? `left the ${flat.w} by ${flat.h} line at ${flat.rotate} unspoken`
             : `status ${playing.status} flat ${JSON.stringify(flat)} spoken ${text.slice(0, 160)}`,
           evidence: path,
         };
