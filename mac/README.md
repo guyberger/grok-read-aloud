@@ -2,7 +2,7 @@
 
 A menu-bar app that reads the frontmost window — Notion desktop included — with the same xAI Grok voices as the Chrome extension.
 
-The popover opens immediately. Fetching speech, walking Accessibility, and playing audio all happen after that. While a read is going, a small pill shows the title, speed, and progress. Resting the pointer on it opens the full panel: the sentence, transport, speed, and voice. Notion's page cannot be highlighted from outside the app, so the sentence is shown there.
+The popover opens immediately. Fetching speech, walking Accessibility, and playing audio all happen after that. While a read is going, a pill shows the title, speed, and progress. Resting the pointer on it opens the full panel at the same width: the sentence, transport, speed, and voice. Notion's page cannot be highlighted from outside the app, so the sentence is shown there.
 
 ## Requirements
 
@@ -58,9 +58,10 @@ Reading the frontmost window needs Accessibility access.
 
 1. Open the menu and click **Open Accessibility Settings**, or go there yourself: System Settings → Privacy & Security → Accessibility.
 2. Turn on **Read Aloud**.
-3. Press **⌥⇧R** (Option+Shift+R), or choose **Read Active Window**.
+3. Press **⌥⇧R** (Option+Shift+R) to read the selection or the frontmost window. It always starts that read, even when one is already playing or paused.
+4. Press **⌥⇧P** (Option+Shift+P) to pause or resume.
 
-The shortcut is registered with Carbon's `RegisterEventHotKey`, so it does not need Input Monitoring and it does not take Option+Space. Change it in Settings.
+Both shortcuts are registered with Carbon's `RegisterEventHotKey`, so they do not need Input Monitoring and they do not take Option+Space. The read shortcut can be changed in Settings. Pause and resume stay on ⌥⇧P.
 
 If the shortcut is pressed before Accessibility is allowed, the floating panel shows that message and macOS asks for access.
 

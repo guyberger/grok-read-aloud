@@ -79,12 +79,17 @@ final class AppModel: ObservableObject {
             self?.chunkEnded()
         }
         player.setRate(rate)
-        let press: @Sendable () -> Void = {
+        let readPress: @Sendable () -> Void = {
             Task { @MainActor in
-                AppModel.shared?.hotkeyPressed()
+                AppModel.shared?.readHotkeyPressed()
             }
         }
-        HotkeyMonitor.shared.start(hotkey: hotkey, onPress: press)
+        let pausePress: @Sendable () -> Void = {
+            Task { @MainActor in
+                AppModel.shared?.pauseHotkeyPressed()
+            }
+        }
+        HotkeyMonitor.shared.start(readHotkey: hotkey, onRead: readPress, onPause: pausePress)
         nowPlaying.install()
         ChromeBridgeClient.shared.start()
         refreshVoices(reportError: false)
@@ -197,6 +202,10 @@ final class AppModel: ObservableObject {
             show("Option+Space is left unused. Pick another shortcut.")
             return
         }
+        if value == .pause {
+            show("Option+Shift+P pauses and resumes. Pick another shortcut to start a read.")
+            return
+        }
         hotkey = value
         Preferences.hotkey = value
         HotkeyMonitor.shared.update(value)
@@ -248,14 +257,25 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func hotkeyPressed() {
-        switch status {
-        case .idle, .error:
+    /// Option+Shift+R. Always reads the current selection or focus, replacing a read already going.
+    func readHotkeyPressed() {
+        switch HotkeyRouting.route(.read, status: status) {
+        case .startRead:
             readActiveWindow()
-        case .playing, .loading:
+        case .pause, .resume, .none:
+            break
+        }
+    }
+
+    /// Option+Shift+P. Pauses or resumes. It does not start a read.
+    func pauseHotkeyPressed() {
+        switch HotkeyRouting.route(.pauseResume, status: status) {
+        case .pause:
             pause()
-        case .paused:
+        case .resume:
             resume()
+        case .startRead, .none:
+            break
         }
     }
 
