@@ -2013,13 +2013,16 @@
   function resolveContent(raw, element, { applyQuotes = true, pseudo = null } = {}) {
     let text = "";
     let fromQuote = false;
-    if (!raw || raw === "none" || raw === "normal") return { text, fromQuote };
+    let sawCounter = false;
+    let literalInk = false;
+    if (!raw || raw === "none" || raw === "normal") return { text, fromQuote, fromCounter: false };
     let i = 0;
     while (i < raw.length) {
       while (i < raw.length && /\s/.test(raw[i])) i += 1;
       if (i >= raw.length) break;
       if (raw[i] === '"' || raw[i] === "'") {
         const parsed = readCssString(raw, i);
+        if (parsed.value.trim()) literalInk = true;
         text += parsed.value;
         i = parsed.next;
         continue;
@@ -2035,6 +2038,7 @@
         const args = readArgs(raw, i);
         i = args.next;
         const counterName = args.parts[0] || "";
+        sawCounter = true;
         if (name === "counters") {
           const sep = args.parts[1] ?? "";
           const style = args.parts[2] || "decimal";
@@ -2051,7 +2055,9 @@
       if (name === "open-quote" || name === "close-quote" || name === "no-open-quote" || name === "no-close-quote") {
         if (!applyQuotes) continue;
         if (name === "open-quote" || name === "close-quote") fromQuote = true;
-        text += quoteGlyph(element, name);
+        const glyph = quoteGlyph(element, name);
+        if (glyph.trim()) literalInk = true;
+        text += glyph;
         continue;
       }
       if (raw[i] === "(") {
@@ -2059,7 +2065,7 @@
         i = args.next;
       }
     }
-    return { text, fromQuote };
+    return { text, fromQuote, fromCounter: sawCounter && !literalInk };
   }
 
   /**
@@ -2071,9 +2077,12 @@
    * they wrap, with no word of their own, and every other glyph-only string
    * stays silent.
    */
-  function speaksGenerated(text, { quote = false } = {}) {
+  function speaksGenerated(text, { quote = false, fromCounter = false } = {}) {
     const compact = text.replace(/\s+/gu, "");
-    if (!compact || isCitationMark(compact)) return false;
+    if (!compact) return false;
+    // Resolved first, then the citation check. A counter that is only digits
+    // is a step label ("1", "1.1"). A literal "1" or "[1]" is still a mark.
+    if (isCitationMark(compact)) return fromCounter && WORD_CHAR.test(compact);
     if (WORD_CHAR.test(compact)) return true;
     return quote && QUOTE_ONLY.test(compact);
   }
@@ -2103,8 +2112,11 @@
     }
     const resolved = resolveContent(raw, element, { applyQuotes: !inkless, pseudo });
     const compact = resolved.text.replace(/\s+/gu, "");
-    const citation = Boolean(compact) && isCitationMark(compact);
-    if (inkless || citation || !speaksGenerated(resolved.text, { quote: resolved.fromQuote })) {
+    const spoken =
+      !inkless &&
+      speaksGenerated(resolved.text, { quote: resolved.fromQuote, fromCounter: resolved.fromCounter });
+    if (!spoken) {
+      const citation = Boolean(compact) && isCitationMark(compact) && !resolved.fromCounter;
       return { text: "", citation };
     }
     return { text: resolved.text, citation: false };
@@ -2187,7 +2199,7 @@
     if (raw && raw !== "normal") {
       if (raw === "none") return "";
       const resolved = resolveContent(raw, element);
-      if (!speaksGenerated(resolved.text, { quote: resolved.fromQuote })) return "";
+      if (!speaksGenerated(resolved.text, { quote: resolved.fromQuote, fromCounter: resolved.fromCounter })) return "";
       return resolved.text;
     }
     const type = style.listStyleType || "";

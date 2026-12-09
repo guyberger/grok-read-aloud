@@ -3761,7 +3761,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const BARE_COUNTER_BUG = "A step number made of only digits is left unspoken";
-  test(BARE_COUNTER_BUG, { skip, todo: BARE_COUNTER_BUG }, async () => {
+  test(BARE_COUNTER_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(BARE_COUNTER_HTML);
       assert.match(result.text, /1\s+ALPHA/);
