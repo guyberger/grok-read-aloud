@@ -159,6 +159,8 @@ struct MenuBarView: View {
             }
             .buttonStyle(.plain)
             .disabled(model.status != .playing && model.status != .paused && model.status != .loading)
+            Button("Close panel") { model.closePanel() }
+                .buttonStyle(.plain)
             Button("Read Clipboard") { model.readClipboard() }
                 .buttonStyle(.plain)
         }
