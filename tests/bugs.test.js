@@ -3728,6 +3728,135 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.equal(visible, true, JSON.stringify(observed));
     }
   });
+
+  const COUNTER_LABEL_HTML = `<style>article{counter-reset:step 0}.step::before{counter-increment:step;content:counter(step) ". ";font-weight:700}</style><article><p class="step" id="a">ALPHA the sluice was shut before dawn and the pond stayed low.</p><p class="step" id="b">BETA the brake was checked after the wheel turned twice.</p><p>SEENTOKEN the keeper writes the visible ledger line while the wheel turns and the pond holds the tide.</p></article>`;
+
+  test("words beside a counter on the label are still read", { skip }, async () => {
+    const result = await laidOut(COUNTER_LABEL_HTML);
+    assert.match(result.text, /ALPHA/);
+    assert.match(result.text, /BETA/);
+    assert.match(result.text, /SEENTOKEN/);
+  });
+
+  const COUNTER_LABEL_BUG = "A number drawn on its own label is spoken as zero";
+  test(COUNTER_LABEL_BUG, { skip, todo: COUNTER_LABEL_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(COUNTER_LABEL_HTML);
+      const before = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("a"), "::before").content`);
+      assert.match(before, /counter\(step\)/);
+      assert.match(result.text, /1\.\s*ALPHA/);
+      assert.match(result.text, /2\.\s*BETA/);
+      assert.equal(/0\./.test(result.text), false, result.text);
+    }
+  });
+
+  const BARE_COUNTER_HTML = `<style>ol.steps,ol.nest{list-style:none;padding-left:1.2em}ol.steps{counter-reset:step}ol.steps li{counter-increment:step}ol.steps li::before{content:counter(step) " "}ol.nest{counter-reset:item}ol.nest li{counter-increment:item}ol.nest li::before{content:counters(item, ".") " "}</style><article><ol class="steps"><li id="a">ALPHA the sluice was shut before dawn and the pond stayed low.</li><li id="b">BETA the brake was checked after the wheel turned twice.</li></ol><ol class="nest"><li id="g">GAMMA the ledger was closed for the night by the keeper.<ol class="nest"><li id="d">DELTA the elm peg was driven home before the pond filled.</li></ol></li></ol><p>SEENTOKEN the keeper writes the visible ledger line while the wheel turns and the pond holds the tide.</p></article>`;
+
+  test("a bare counter's items are still read", { skip }, async () => {
+    const result = await laidOut(BARE_COUNTER_HTML);
+    assert.match(result.text, /ALPHA/);
+    assert.match(result.text, /BETA/);
+    assert.match(result.text, /GAMMA/);
+    assert.match(result.text, /DELTA/);
+  });
+
+  const BARE_COUNTER_BUG = "A step number made of only digits is left unspoken";
+  test(BARE_COUNTER_BUG, { skip, todo: BARE_COUNTER_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(BARE_COUNTER_HTML);
+      assert.match(result.text, /1\s+ALPHA/);
+      assert.match(result.text, /2\s+BETA/);
+      assert.match(result.text, /(^|\n)1\s+GAMMA/);
+      assert.match(result.text, /1\.1\s+DELTA/);
+    }
+  });
+
+  const HIDDEN_LI_HTML = `<article><ol><li id="a">ALPHA the sluice was shut before dawn and the pond stayed low.</li><li id="h" style="display:none">HIDDEN the folded item must not take a number.</li><li id="b">BETA the brake was checked after the wheel turned twice.</li></ol><p>SEENTOKEN the keeper writes the visible ledger line while the wheel turns and the pond holds the tide.</p></article>`;
+
+  test("a hidden list item's words stay unread", { skip }, async () => {
+    const result = await laidOut(HIDDEN_LI_HTML);
+    assert.match(result.text, /ALPHA/);
+    assert.match(result.text, /BETA/);
+    assert.equal(result.text.includes("HIDDEN"), false, result.text);
+  });
+
+  const HIDDEN_LI_BUG = "A hidden list item still takes the next number";
+  test(HIDDEN_LI_BUG, { skip, todo: HIDDEN_LI_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(HIDDEN_LI_HTML);
+      const box = await pages.at(-1).evaluate(`(() => { const item = document.getElementById("h"); const rect = item.getBoundingClientRect(); return { h: rect.height, display: getComputedStyle(item).display }; })()`);
+      assert.equal(box.display, "none");
+      assert.equal(box.h, 0);
+      assert.match(result.text, /1\.\s*ALPHA/);
+      assert.match(result.text, /2\.\s*BETA/);
+      assert.equal(/3\./.test(result.text), false, result.text);
+    }
+  });
+
+  const HIDDEN_COUNTER_HTML = `<style>article{counter-reset:n 0}p.n{counter-increment:n}p.n::before{content:counter(n) ". ";font-weight:700}</style><article><p class="n" id="a">ALPHA the sluice was shut before dawn and the pond stayed low.</p><p class="n" id="h" style="display:none">HIDDEN this paragraph is not on the page.</p><p class="n" id="b">BETA the brake was checked after the wheel turned twice.</p><p>SEENTOKEN the keeper writes the visible ledger line while the wheel turns and the pond holds the tide.</p></article>`;
+
+  test("a hidden counted paragraph stays unread", { skip }, async () => {
+    const result = await laidOut(HIDDEN_COUNTER_HTML);
+    assert.match(result.text, /ALPHA/);
+    assert.match(result.text, /BETA/);
+    assert.equal(result.text.includes("HIDDEN"), false, result.text);
+  });
+
+  const HIDDEN_COUNTER_BUG = "A hidden paragraph still advances the next step number";
+  test(HIDDEN_COUNTER_BUG, { skip, todo: HIDDEN_COUNTER_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(HIDDEN_COUNTER_HTML);
+      assert.match(result.text, /1\.\s*ALPHA/);
+      assert.match(result.text, /2\.\s*BETA/);
+      assert.equal(/3\./.test(result.text), false, result.text);
+    }
+  });
+
+  const SHADOW_COUNTER_INNER = `<style>:host{counter-reset:step 0;display:block}p{counter-increment:step;margin:0 0 12px}p::before{content:counter(step) ". ";font-weight:700}</style><p id="a">ALPHA the sluice was shut before dawn and the pond stayed low inside the shadow.</p><p id="b">BETA the brake was checked after the wheel turned twice inside the shadow.</p><p>SEENTOKEN the keeper writes the visible ledger line while the wheel turns and the pond holds the tide.</p>`;
+
+  async function readShadowCounter() {
+    return laidOut(
+      `<article id="host"></article>`,
+      `(() => { const root = document.getElementById("host").attachShadow({ mode: "open" }); root.innerHTML = ${JSON.stringify(SHADOW_COUNTER_INNER)}; })();`,
+    );
+  }
+
+  test("words inside a counted shadow root are still read", { skip }, async () => {
+    const result = await readShadowCounter();
+    assert.match(result.text, /ALPHA/);
+    assert.match(result.text, /BETA/);
+  });
+
+  const SHADOW_COUNTER_BUG = "A number drawn inside a shadow root is spoken as zero";
+  test(SHADOW_COUNTER_BUG, { skip, todo: SHADOW_COUNTER_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await readShadowCounter();
+      const shown = await pages.at(-1).evaluate(`(() => { const line = document.getElementById("host").shadowRoot.querySelector("p"); return getComputedStyle(line, "::before").content; })()`);
+      assert.match(shown, /counter\(step\)/);
+      assert.match(result.text, /1\.\s*ALPHA/);
+      assert.match(result.text, /2\.\s*BETA/);
+      assert.equal(/0\./.test(result.text), false, result.text);
+    }
+  });
+
+  const ROTATE_HTML = `<article><p id="flat" style="rotate: x 90deg; margin: 0">FLATTOKEN this edge-on line has no ink on the page at all.</p><p>SEENTOKEN the keeper writes the visible ledger line while the wheel turns and the pond holds the tide.</p></article>`;
+
+  test("the visible line under an edge-on paragraph is still read", { skip }, async () => {
+    const result = await laidOut(ROTATE_HTML);
+    assert.match(result.text, /SEENTOKEN/);
+  });
+
+  const ROTATE_BUG = "Text turned edge-on is still read aloud";
+  test(ROTATE_BUG, { skip, todo: ROTATE_BUG }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await laidOut(ROTATE_HTML);
+      const flat = await pages.at(-1).evaluate(`(() => { const line = document.getElementById("flat"); const rect = line.getBoundingClientRect(); const range = document.createRange(); range.selectNodeContents(line); const boxes = [...range.getClientRects()]; return { h: Math.round(rect.height), rotate: getComputedStyle(line).rotate, ink: boxes.some((box) => box.height > 0.5) }; })()`);
+      assert.equal(flat.rotate, "x 90deg");
+      assert.equal(flat.h, 0);
+      assert.equal(flat.ink, false);
+      assert.equal(result.text.includes("FLATTOKEN"), false, result.text);
+    }
+  });
 });
 
 const POPUP_STUB = `
