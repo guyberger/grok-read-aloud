@@ -196,27 +196,22 @@ export function dec9Scenarios(ctx) {
     },
     {
       name: "bare-counter-silent",
-      bug: "A step number made of only digits is left unspoken",
       async run(repeat) {
         const { playing, text } = await play("dec9-bare-counter.html", repeat);
         const shown = await evaluate(`getComputedStyle(document.getElementById("a"), "::before").content`);
-        const reproduced =
+        const spoken =
           playing.status === "playing" &&
           shown.includes("counter(step)") &&
-          text.includes("ALPHA") &&
-          text.includes("BETA") &&
-          text.includes("GAMMA") &&
-          text.includes("DELTA") &&
-          text.includes("1.1") &&
-          !/1\s+ALPHA/.test(text) &&
-          !/2\s+BETA/.test(text) &&
-          !/(^|\n)1\s+GAMMA/.test(text);
+          /1\s+ALPHA/.test(text) &&
+          /2\s+BETA/.test(text) &&
+          /(^|\n)1\s+GAMMA/.test(text) &&
+          /1\.1\s+DELTA/.test(text);
         const path = save(`dec9-bare-counter-${repeat}.json`, { seed: SEED, shown, status: playing.status, text });
-        if (reproduced && repeat === 1) await screenshot("dec9-bare-counter.png");
+        if (spoken && repeat === 1) await screenshot("dec9-bare-counter.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "digits drawn as 1, 2 and 1 are missing, while 1.1 is spoken"
+          ok: spoken,
+          detail: spoken
+            ? "spoke 1 ALPHA, 2 BETA, 1 GAMMA, and 1.1 DELTA"
             : `status ${playing.status} spoken ${text.slice(0, 220)}`,
           evidence: path,
         };
