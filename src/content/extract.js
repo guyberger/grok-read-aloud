@@ -1193,8 +1193,10 @@
   let indentOf = new WeakMap();
   let blockBreakOf = new WeakMap();
   // CSS counters for one document. Reset with the other per-extract caches:
-  // an author can change `counter-reset` between reads.
+  // an author can change `counter-reset` between reads. `pseudoFull` is the
+  // value a `::before` or `::after` reads, after that pseudo's own increment.
   let counterFull = new WeakMap();
+  let pseudoFull = new WeakMap();
   let countedDocs = new WeakSet();
   // Whether a failed <object> is showing its fallback. Reset per extract:
   // the resource can finish loading between reads.
@@ -1732,14 +1734,121 @@
     return list;
   }
 
+  function pushCounter(stacks, undo, name, value) {
+    let stack = stacks.get(name);
+    let created = false;
+    if (!stack) {
+      stack = [];
+      stacks.set(name, stack);
+      created = true;
+    }
+    stack.push(value);
+    undo.push({ name, created });
+  }
+
+  /** Reset, then set, then increment, the same order the rest of the walk uses. */
+  function applyCounterStyle(style, stacks, undo) {
+    for (const { name, amount } of parseCounterList(style.counterReset, 0)) pushCounter(stacks, undo, name, amount);
+    for (const { name, amount } of parseCounterList(style.counterSet, 0)) {
+      const stack = stacks.get(name);
+      if (!stack || stack.length === 0) pushCounter(stacks, undo, name, amount);
+      else stack[stack.length - 1] = amount;
+    }
+    for (const { name, amount } of parseCounterList(style.counterIncrement, 1)) {
+      const stack = stacks.get(name);
+      if (!stack || stack.length === 0) pushCounter(stacks, undo, name, amount);
+      else stack[stack.length - 1] += amount;
+    }
+  }
+
+  function popCounterUndo(stacks, undo) {
+    for (let i = undo.length - 1; i >= 0; i -= 1) {
+      const { name, created } = undo[i];
+      const stack = stacks.get(name);
+      stack.pop();
+      if (created && stack.length === 0) stacks.delete(name);
+    }
+  }
+
+  function snapshotCounters(stacks) {
+    const snapshot = new Map();
+    for (const [name, values] of stacks) {
+      if (values.length) snapshot.set(name, values.slice());
+    }
+    return snapshot;
+  }
+
+  /**
+   * Whether a pseudo-element generates a box counters can touch.
+   *
+   * `content: none` and `content: normal` do not. An author increment on
+   * such a pseudo must not move the next number. `display: none` is the
+   * same rule as for an element.
+   */
+  function pseudoGeneratesBox(style) {
+    if (!style || style.display === "none") return false;
+    const content = style.content;
+    return Boolean(content) && content !== "none" && content !== "normal";
+  }
+
+  /**
+   * Apply `pseudo`'s own counters and remember the value its `content` reads.
+   *
+   * `::before` is the element's first child and `::after` its last. An
+   * increment of a counter already in scope stays for the children and the
+   * next sibling. A reset on the pseudo ends when the pseudo does: the
+   * snapshot is taken first, then the reset is popped.
+   */
+  function rememberPseudo(element, pseudo, stacks) {
+    const style = getComputedStyle(element, pseudo);
+    if (!pseudoGeneratesBox(style)) return;
+    const undo = [];
+    applyCounterStyle(style, stacks, undo);
+    let saved = pseudoFull.get(element);
+    if (!saved) {
+      saved = new Map();
+      pseudoFull.set(element, saved);
+    }
+    saved.set(pseudo, snapshotCounters(stacks));
+    popCounterUndo(stacks, undo);
+  }
+
+  /**
+   * Elements whose counters run at `element`, in flat-tree order.
+   *
+   * A shadow root replaces the host's light children. A slot contributes
+   * what it shows. Light children a shadow never slots are not rendered, so
+   * they do not take a number.
+   */
+  function counterKids(element) {
+    if (tagOf(element) === "SLOT" && typeof element.assignedNodes === "function") {
+      const assigned = [];
+      for (const node of element.assignedNodes()) {
+        if (isElementNode(node)) assigned.push(node);
+      }
+      if (assigned.length) return assigned;
+    }
+    const shadow = hostedShadow(element);
+    if (shadow) return [...shadow.children];
+    return [...element.children];
+  }
+
   /**
    * Innermost-last values of every counter in scope at `element`.
    *
    * A reset nests a new counter for the element and its descendants. An
    * increment changes the counter already in scope, which is why the next
    * sibling sees it. A counter named for the first time is created here and
-   * does not leak to the next sibling. `::before` is not an element: it
-   * reads the value after this element's own increment.
+   * does not leak to the next sibling. `::before` and `::after` are their
+   * own steps: a number drawn on the label is the value after the pseudo's
+   * increment, not the value the element had before it.
+   *
+   * An element that generates no box does not reset, set, or increment, and
+   * neither do its descendants. `display: none` is that case. `visibility:
+   * hidden` still has a box, so it still takes a number.
+   *
+   * The walk is the flat tree. A shadow root is part of it, so a counter
+   * reset on the host is the one the shadow's children increment.
    */
   function buildCounters(doc) {
     if (!doc?.documentElement || countedDocs.has(doc)) return;
@@ -1748,41 +1857,14 @@
     const visit = (element) => {
       if (!isElementNode(element)) return;
       const style = getComputedStyle(element);
+      if (style.display === "none") return;
       const undo = [];
-      const pushScope = (name, value) => {
-        let stack = stacks.get(name);
-        let created = false;
-        if (!stack) {
-          stack = [];
-          stacks.set(name, stack);
-          created = true;
-        }
-        stack.push(value);
-        undo.push({ name, created });
-      };
-      for (const { name, amount } of parseCounterList(style.counterReset, 0)) pushScope(name, amount);
-      for (const { name, amount } of parseCounterList(style.counterSet, 0)) {
-        const stack = stacks.get(name);
-        if (!stack || stack.length === 0) pushScope(name, amount);
-        else stack[stack.length - 1] = amount;
-      }
-      for (const { name, amount } of parseCounterList(style.counterIncrement, 1)) {
-        const stack = stacks.get(name);
-        if (!stack || stack.length === 0) pushScope(name, amount);
-        else stack[stack.length - 1] += amount;
-      }
-      const snapshot = new Map();
-      for (const [name, values] of stacks) {
-        if (values.length) snapshot.set(name, values.slice());
-      }
-      counterFull.set(element, snapshot);
-      for (const child of element.children) visit(child);
-      for (let i = undo.length - 1; i >= 0; i -= 1) {
-        const { name, created } = undo[i];
-        const stack = stacks.get(name);
-        stack.pop();
-        if (created && stack.length === 0) stacks.delete(name);
-      }
+      applyCounterStyle(style, stacks, undo);
+      counterFull.set(element, snapshotCounters(stacks));
+      rememberPseudo(element, "::before", stacks);
+      for (const child of counterKids(element)) visit(child);
+      rememberPseudo(element, "::after", stacks);
+      popCounterUndo(stacks, undo);
     };
     visit(doc.documentElement);
   }
@@ -1794,10 +1876,11 @@
    * off `counter-reset`, so a `counter(list-item)` falls back to the ordinal
    * the item is showing, including `start`, `reversed` and `value`.
    */
-  function counterValues(element, name) {
+  function counterValues(element, name, pseudo) {
     const doc = element?.ownerDocument;
     if (doc) buildCounters(doc);
-    const values = counterFull.get(element)?.get(name);
+    const scoped = pseudo ? pseudoFull.get(element)?.get(pseudo) : null;
+    const values = (scoped || counterFull.get(element))?.get(name);
     if (values && values.length) return values;
     if (name === "list-item") {
       const implied = [];
@@ -1927,7 +2010,7 @@
    * Quote keywords move the nesting depth only when `applyQuotes` is set,
    * so a hidden mark does not change the quotes of the sentence after it.
    */
-  function resolveContent(raw, element, { applyQuotes = true } = {}) {
+  function resolveContent(raw, element, { applyQuotes = true, pseudo = null } = {}) {
     let text = "";
     let fromQuote = false;
     if (!raw || raw === "none" || raw === "normal") return { text, fromQuote };
@@ -1955,12 +2038,12 @@
         if (name === "counters") {
           const sep = args.parts[1] ?? "";
           const style = args.parts[2] || "decimal";
-          text += counterValues(element, counterName)
+          text += counterValues(element, counterName, pseudo)
             .map((value) => formatCounter(value, style))
             .join(sep);
         } else {
           const style = args.parts[1] || "decimal";
-          const values = counterValues(element, counterName);
+          const values = counterValues(element, counterName, pseudo);
           text += formatCounter(values[values.length - 1], style);
         }
         continue;
@@ -2018,7 +2101,7 @@
       const stroke = Number.parseFloat(style.webkitTextStrokeWidth || "0") > 0;
       inkless = (colorAlpha(paint) ?? 1) <= 0 && !(gradientText || shadow || stroke);
     }
-    const resolved = resolveContent(raw, element, { applyQuotes: !inkless });
+    const resolved = resolveContent(raw, element, { applyQuotes: !inkless, pseudo });
     const compact = resolved.text.replace(/\s+/gu, "");
     const citation = Boolean(compact) && isCitationMark(compact);
     if (inkless || citation || !speaksGenerated(resolved.text, { quote: resolved.fromQuote })) {
@@ -2061,7 +2144,10 @@
     if (!parent) return null;
     const siblings = [];
     for (const child of parent.children) {
-      if (child.tagName === "LI") siblings.push(child);
+      // A list item that generates no box does not take the next number.
+      // `display: none` is not `list-item`. `display: block` is not either.
+      if (tagOf(child) !== "LI" || getComputedStyle(child).display !== "list-item") continue;
+      siblings.push(child);
     }
     const reversed = parent.tagName === "OL" && parent.hasAttribute("reversed");
     let next = 1;
@@ -3870,6 +3956,7 @@
     paintOrderCache = new WeakMap();
     whiteSpaceOf = new WeakMap();
     counterFull = new WeakMap();
+    pseudoFull = new WeakMap();
     countedDocs = new WeakSet();
     objectFallbackOf = new WeakMap();
     quoteDepth = 0;

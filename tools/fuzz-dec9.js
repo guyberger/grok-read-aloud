@@ -169,7 +169,6 @@ export function dec9Scenarios(ctx) {
   return [
     {
       name: "counter-label-zero",
-      bug: "A number drawn on its own label is spoken as zero",
       async run(repeat) {
         const { playing, text } = await play("dec9-counter-label.html", repeat);
         const shown = await evaluate(`(() => {
@@ -177,19 +176,19 @@ export function dec9Scenarios(ctx) {
           const rect = line.getBoundingClientRect();
           return { before: getComputedStyle(line, "::before").content, h: Math.round(rect.height) };
         })()`);
-        const reproduced =
+        const spoken =
           playing.status === "playing" &&
           shown.before.includes("counter(step)") &&
-          text.includes("0. ALPHA") &&
-          text.includes("0. BETA") &&
-          !text.includes("1. ALPHA") &&
-          !text.includes("2. BETA");
+          text.includes("1. ALPHA") &&
+          text.includes("2. BETA") &&
+          !text.includes("0. ALPHA") &&
+          !text.includes("0. BETA");
         const path = save(`dec9-counter-label-${repeat}.json`, { seed: SEED, shown, status: playing.status, text });
-        if (reproduced && repeat === 1) await screenshot("dec9-counter-label.png");
+        if (spoken && repeat === 1) await screenshot("dec9-counter-label.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "the page draws 1 and 2, the read says 0 and 0"
+          ok: spoken,
+          detail: spoken
+            ? "spoke the labels as 1. ALPHA and 2. BETA"
             : `status ${playing.status} before ${shown.before} spoken ${text.slice(0, 180)}`,
           evidence: path,
         };
@@ -225,7 +224,6 @@ export function dec9Scenarios(ctx) {
     },
     {
       name: "hidden-li-number",
-      bug: "A hidden list item still takes the next number",
       async run(repeat) {
         const { playing, text } = await play("dec9-hidden-li.html", repeat);
         const hidden = await evaluate(`(() => {
@@ -233,20 +231,20 @@ export function dec9Scenarios(ctx) {
           const rect = item.getBoundingClientRect();
           return { w: rect.width, h: rect.height, display: getComputedStyle(item).display };
         })()`);
-        const reproduced =
+        const spoken =
           playing.status === "playing" &&
           hidden.display === "none" &&
           hidden.h === 0 &&
           text.includes("1. ALPHA") &&
-          text.includes("3. BETA") &&
-          !text.includes("2. BETA") &&
+          text.includes("2. BETA") &&
+          !text.includes("3. BETA") &&
           !text.includes("HIDDEN");
         const path = save(`dec9-hidden-li-${repeat}.json`, { seed: SEED, hidden, status: playing.status, text });
-        if (reproduced && repeat === 1) await screenshot("dec9-hidden-li.png");
+        if (spoken && repeat === 1) await screenshot("dec9-hidden-li.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "the page shows 1 and 2, the read says 1 and 3"
+          ok: spoken,
+          detail: spoken
+            ? "the hidden item stayed silent and the next number was 2"
             : `status ${playing.status} hidden ${JSON.stringify(hidden)} spoken ${text.slice(0, 180)}`,
           evidence: path,
         };
@@ -254,7 +252,6 @@ export function dec9Scenarios(ctx) {
     },
     {
       name: "hidden-counter-number",
-      bug: "A hidden paragraph still advances the next step number",
       async run(repeat) {
         const { playing, text } = await play("dec9-hidden-counter.html", repeat);
         const hidden = await evaluate(`(() => {
@@ -262,20 +259,20 @@ export function dec9Scenarios(ctx) {
           const rect = item.getBoundingClientRect();
           return { h: rect.height, display: getComputedStyle(item).display, before: getComputedStyle(item, "::before").content };
         })()`);
-        const reproduced =
+        const spoken =
           playing.status === "playing" &&
           hidden.display === "none" &&
           hidden.h === 0 &&
           text.includes("1. ALPHA") &&
-          text.includes("3. BETA") &&
-          !text.includes("2. BETA") &&
+          text.includes("2. BETA") &&
+          !text.includes("3. BETA") &&
           !text.includes("HIDDEN");
         const path = save(`dec9-hidden-counter-${repeat}.json`, { seed: SEED, hidden, status: playing.status, text });
-        if (reproduced && repeat === 1) await screenshot("dec9-hidden-counter.png");
+        if (spoken && repeat === 1) await screenshot("dec9-hidden-counter.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "the hidden paragraph is silent and the next number is 3, not 2"
+          ok: spoken,
+          detail: spoken
+            ? "the hidden paragraph stayed silent and the next number was 2"
             : `status ${playing.status} hidden ${JSON.stringify(hidden)} spoken ${text.slice(0, 180)}`,
           evidence: path,
         };
@@ -283,7 +280,6 @@ export function dec9Scenarios(ctx) {
     },
     {
       name: "shadow-counter-zero",
-      bug: "A number drawn inside a shadow root is spoken as zero",
       async run(repeat) {
         const { playing, text } = await play("dec9-shadow-counter.html", repeat);
         const shown = await evaluate(`(() => {
@@ -294,20 +290,19 @@ export function dec9Scenarios(ctx) {
             before: line ? getComputedStyle(line, "::before").content : "",
           };
         })()`);
-        const reproduced =
+        const spoken =
           playing.status === "playing" &&
           shown.attached &&
           shown.before.includes("counter(step)") &&
-          text.includes("0. ALPHA") &&
-          text.includes("0. BETA") &&
-          !text.includes("1. ALPHA") &&
-          !text.includes("2. BETA");
+          text.includes("1. ALPHA") &&
+          text.includes("2. BETA") &&
+          !/0\./.test(text);
         const path = save(`dec9-shadow-counter-${repeat}.json`, { seed: SEED, shown, status: playing.status, text });
-        if (reproduced && repeat === 1) await screenshot("dec9-shadow-counter.png");
+        if (spoken && repeat === 1) await screenshot("dec9-shadow-counter.png");
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "the shadow draws 1 and 2, the read says 0 and 0"
+          ok: spoken,
+          detail: spoken
+            ? "spoke the shadow labels as 1. ALPHA and 2. BETA"
             : `status ${playing.status} shadow ${JSON.stringify(shown)} spoken ${text.slice(0, 180)}`,
           evidence: path,
         };

@@ -3739,7 +3739,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const COUNTER_LABEL_BUG = "A number drawn on its own label is spoken as zero";
-  test(COUNTER_LABEL_BUG, { skip, todo: COUNTER_LABEL_BUG }, async () => {
+  test(COUNTER_LABEL_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(COUNTER_LABEL_HTML);
       const before = await pages.at(-1).evaluate(`getComputedStyle(document.getElementById("a"), "::before").content`);
@@ -3781,7 +3781,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const HIDDEN_LI_BUG = "A hidden list item still takes the next number";
-  test(HIDDEN_LI_BUG, { skip, todo: HIDDEN_LI_BUG }, async () => {
+  test(HIDDEN_LI_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(HIDDEN_LI_HTML);
       const box = await pages.at(-1).evaluate(`(() => { const item = document.getElementById("h"); const rect = item.getBoundingClientRect(); return { h: rect.height, display: getComputedStyle(item).display }; })()`);
@@ -3803,7 +3803,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const HIDDEN_COUNTER_BUG = "A hidden paragraph still advances the next step number";
-  test(HIDDEN_COUNTER_BUG, { skip, todo: HIDDEN_COUNTER_BUG }, async () => {
+  test(HIDDEN_COUNTER_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await laidOut(HIDDEN_COUNTER_HTML);
       assert.match(result.text, /1\.\s*ALPHA/);
@@ -3828,7 +3828,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
   });
 
   const SHADOW_COUNTER_BUG = "A number drawn inside a shadow root is spoken as zero";
-  test(SHADOW_COUNTER_BUG, { skip, todo: SHADOW_COUNTER_BUG }, async () => {
+  test(SHADOW_COUNTER_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await readShadowCounter();
       const shown = await pages.at(-1).evaluate(`(() => { const line = document.getElementById("host").shadowRoot.querySelector("p"); return getComputedStyle(line, "::before").content; })()`);
