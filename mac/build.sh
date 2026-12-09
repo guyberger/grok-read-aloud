@@ -177,14 +177,11 @@ requirement_is_stable() {
     printf '%s\n' "$shown" >&2
     return 1
   fi
-  case "$shown" in
-    *"$hash"*) ;;
-    *)
-      echo "The signature requirement does not name certificate ${hash}." >&2
-      printf '%s\n' "$shown" >&2
-      return 1
-      ;;
-  esac
+  if ! requirement_names_certificate "$shown" "$hash"; then
+    echo "The signature requirement does not name certificate ${hash}." >&2
+    printf '%s\n' "$shown" >&2
+    return 1
+  fi
   case "$shown" in
     *cdhash*)
       echo "The signature requirement is keyed to a cdhash, so a rebuild would drop the Accessibility grant." >&2
