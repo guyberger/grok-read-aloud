@@ -60,7 +60,7 @@ struct SettingsView: View {
                         listening.toggle()
                     }
                 }
-                Text("The default is ⌥⇧R. Option+Space is not used, so it stays free. This shortcut does not need Input Monitoring.")
+                Text("⌥⇧R starts a new read, even if one is already playing. ⌥⇧P pauses and resumes. Option+Space is not used. These shortcuts do not need Input Monitoring.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 HotkeyCapture(listening: $listening) { hotkey in

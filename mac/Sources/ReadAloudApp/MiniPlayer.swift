@@ -1,24 +1,42 @@
 import AppKit
+import QuartzCore
 import ReadAloudCore
 import SwiftUI
 
 struct MiniPlayerView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var cardHeight = CGFloat(PanelMetrics.pillHeight)
 
     var body: some View {
-        Group {
-            if showCard {
-                card
-            } else {
-                pill
+        let width = CGFloat(PanelMetrics.width)
+        let collapsed = CGFloat(PanelMetrics.pillHeight)
+        Color.clear
+            .frame(width: width, height: showCard ? cardHeight : collapsed)
+            .overlay(alignment: .top) {
+                ZStack(alignment: .top) {
+                    card
+                        .frame(width: width, alignment: .top)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .background {
+                            GeometryReader { proxy in
+                                Color.clear.preference(key: PanelCardHeightKey.self, value: proxy.size.height)
+                            }
+                        }
+                        .opacity(showCard ? 1 : 0)
+                        .allowsHitTesting(showCard)
+                    pill
+                        .frame(width: width, height: collapsed)
+                        .opacity(showCard ? 0 : 1)
+                        .allowsHitTesting(!showCard)
+                }
             }
-        }
-        .padding(12)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showCard)
-        .onHover { hovering in
-            model.setPanelHovered(hovering)
-        }
+            .clipped()
+            .animation(reduceMotion ? nil : .easeInOut(duration: PanelMetrics.expandDuration), value: showCard)
+            .onPreferenceChange(PanelCardHeightKey.self) { cardHeight = $0 }
+            .onHover { hovering in
+                model.setPanelHovered(hovering)
+            }
     }
 
     /// The pill is what appears at once. The card opens under the pointer.
@@ -42,7 +60,8 @@ struct MiniPlayerView: View {
             pillTransport
         }
         .padding(.horizontal, 12)
-        .frame(width: 320, height: 44)
+        .frame(maxWidth: .infinity)
+        .frame(height: CGFloat(PanelMetrics.pillHeight))
         .background {
             ZStack {
                 Capsule().fill(.regularMaterial)
@@ -188,7 +207,7 @@ struct MiniPlayerView: View {
             .frame(minHeight: 28)
         }
         .padding(16)
-        .frame(width: 400)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             ZStack {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -272,6 +291,7 @@ struct MiniPlayerView: View {
         if !model.sourceApp.isEmpty { parts.append(model.sourceApp) }
         parts.append(statusLabel)
         parts.append(model.hotkey.plainDisplay)
+        parts.append(Hotkey.pause.plainDisplay)
         return parts.joined(separator: " · ")
     }
 
@@ -285,6 +305,14 @@ struct MiniPlayerView: View {
         case .paused: return "Paused"
         case .error: return "Error"
         }
+    }
+}
+
+private struct PanelCardHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = CGFloat(PanelMetrics.pillHeight)
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
@@ -316,16 +344,16 @@ final class MiniPlayerController {
     func setVisible(_ visible: Bool, model: AppModel) {
         if visible {
             let panel = ensurePanel(model: model)
-            if !positioned {
+            let firstShow = !positioned
+            fit(panel, animated: !firstShow)
+            if firstShow {
                 place(panel)
                 positioned = true
             }
-            fit(panel)
             panel.orderFrontRegardless()
-            // SwiftUI reports the pill or card size after this turn's layout.
             DispatchQueue.main.async { [weak self] in
                 guard let self, let panel = self.panel, panel.isVisible else { return }
-                self.fit(panel)
+                self.fit(panel, animated: true)
             }
         } else {
             panel?.orderOut(nil)
@@ -337,7 +365,12 @@ final class MiniPlayerController {
         let host = NSHostingView(rootView: AnyView(MiniPlayerView().environmentObject(model)))
         host.sizingOptions = [.intrinsicContentSize]
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 320, height: 44),
+            contentRect: NSRect(
+                x: 0,
+                y: 0,
+                width: CGFloat(PanelMetrics.width),
+                height: CGFloat(PanelMetrics.pillHeight)
+            ),
             styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView, .utilityWindow],
             backing: .buffered,
             defer: false
@@ -362,26 +395,33 @@ final class MiniPlayerController {
         return panel
     }
 
-    /// Sizes the window to the pill or the card. Anchored at the top-right so
-    /// the hover open grows down and to the left, and the first show stays a
-    /// layout pass with no other work.
-    private func fit(_ panel: NSPanel) {
+    /// Keeps the left and right edges fixed. Only the height changes, and it
+    /// eases unless Reduce Motion is on.
+    private func fit(_ panel: NSPanel, animated: Bool) {
         guard let host = panel.contentView as? NSHostingView<AnyView> else { return }
         host.layoutSubtreeIfNeeded()
-        var fitted = host.fittingSize
-        if fitted.width < 40 || fitted.height < 20 {
-            host.frame.size.width = 400
-            host.layoutSubtreeIfNeeded()
-            fitted = host.fittingSize
-        }
-        let width = fitted.width > 40 ? fitted.width : 320
-        let height = fitted.height > 20 ? fitted.height : 44
-        let right = panel.frame.maxX
-        let top = panel.frame.maxY
-        panel.setFrame(
-            NSRect(x: right - width, y: top - height, width: width, height: height),
-            display: true
+        let fitted = host.fittingSize
+        let width = CGFloat(PanelMetrics.width)
+        let height = max(CGFloat(PanelMetrics.pillHeight), fitted.height > 20 ? fitted.height : CGFloat(PanelMetrics.pillHeight))
+        let frame = NSRect(
+            x: panel.frame.minX,
+            y: panel.frame.maxY - height,
+            width: width,
+            height: height
         )
+        if abs(panel.frame.width - width) < 1 && abs(panel.frame.height - height) < 1 {
+            return
+        }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if animated && !reduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = PanelMetrics.expandDuration
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel.animator().setFrame(frame, display: true)
+            }
+        } else {
+            panel.setFrame(frame, display: true)
+        }
     }
 
     private func place(_ panel: NSPanel) {

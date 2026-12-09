@@ -15,8 +15,10 @@ struct Hotkey: Equatable, Sendable {
     static let option: UInt32 = 1 << 11
     static let control: UInt32 = 1 << 12
 
-    /// kVK_ANSI_R with Option and Shift.
+    /// kVK_ANSI_R with Option and Shift. Always starts a new read.
     static let `default` = Hotkey(keyCode: 0x0F, modifiers: option | shift)
+    /// kVK_ANSI_P with Option and Shift. Pauses or resumes. Not configurable.
+    static let pause = Hotkey(keyCode: 0x23, modifiers: option | shift)
 
     /// Option+Space is left for the system and for other tools.
     var isOptionSpace: Bool {
@@ -72,34 +74,55 @@ struct Hotkey: Equatable, Sendable {
     ]
 }
 
-/// Installs one Carbon hot-key handler for the life of the process.
+/// Installs the Carbon hot-key handler for the life of the process.
+///
+/// Two shortcuts: id 1 starts a read, id 2 pauses or resumes.
 final class HotkeyMonitor {
     static let shared = HotkeyMonitor()
+    static let readID: UInt32 = 1
+    static let pauseID: UInt32 = 2
 
-    private var hotKey: EventHotKeyRef?
+    private var hotKeys: [UInt32: EventHotKeyRef] = [:]
     private var handler: EventHandlerRef?
     private var installed = false
     private let lock = NSLock()
-    private var onPress: (@Sendable () -> Void)?
+    private var onRead: (@Sendable () -> Void)?
+    private var onPause: (@Sendable () -> Void)?
 
-    func start(hotkey: Hotkey, onPress: @escaping @Sendable () -> Void) {
+    func start(
+        readHotkey: Hotkey,
+        onRead: @escaping @Sendable () -> Void,
+        onPause: @escaping @Sendable () -> Void
+    ) {
         lock.lock()
-        self.onPress = onPress
+        self.onRead = onRead
+        self.onPause = onPause
         lock.unlock()
         installIfNeeded()
-        register(hotkey.isOptionSpace ? .default : hotkey)
+        let read = (readHotkey == .pause || readHotkey.isOptionSpace) ? Hotkey.default : readHotkey
+        register(id: Self.readID, hotkey: read)
+        register(id: Self.pauseID, hotkey: .pause)
     }
 
     func update(_ hotkey: Hotkey) {
-        register(hotkey.isOptionSpace ? .default : hotkey)
+        let read = (hotkey == .pause || hotkey.isOptionSpace) ? Hotkey.default : hotkey
+        register(id: Self.readID, hotkey: read)
     }
 
-    func fire() {
+    func fire(id: UInt32) {
         lock.lock()
-        let handler = onPress
+        let read = onRead
+        let pause = onPause
         lock.unlock()
         DispatchQueue.main.async {
-            handler?()
+            switch id {
+            case HotkeyMonitor.readID:
+                read?()
+            case HotkeyMonitor.pauseID:
+                pause?()
+            default:
+                break
+            }
         }
     }
 
@@ -118,13 +141,13 @@ final class HotkeyMonitor {
         )
     }
 
-    private func register(_ hotkey: Hotkey) {
-        if let hotKey {
-            UnregisterEventHotKey(hotKey)
-            self.hotKey = nil
+    private func register(id: UInt32, hotkey: Hotkey) {
+        if let existing = hotKeys[id] {
+            UnregisterEventHotKey(existing)
+            hotKeys[id] = nil
         }
         var ref: EventHotKeyRef?
-        let identifier = EventHotKeyID(signature: OSType(0x52414C44), id: 1)
+        let identifier = EventHotKeyID(signature: OSType(0x52414C44), id: id)
         let status = RegisterEventHotKey(
             hotkey.keyCode,
             hotkey.modifiers,
@@ -133,8 +156,8 @@ final class HotkeyMonitor {
             0,
             &ref
         )
-        if status == noErr {
-            hotKey = ref
+        if status == noErr, let ref {
+            hotKeys[id] = ref
         }
     }
 }
@@ -142,10 +165,24 @@ final class HotkeyMonitor {
 /// File-level so this can be a C function pointer. A method would capture `self`.
 private func hotKeyEventHandler(
     _: EventHandlerCallRef?,
-    _: EventRef?,
+    _ event: EventRef?,
     _ userData: UnsafeMutableRawPointer?
 ) -> OSStatus {
-    guard let userData else { return noErr }
-    Unmanaged<HotkeyMonitor>.fromOpaque(userData).takeUnretainedValue().fire()
+    guard let userData, let event else { return noErr }
+    var hotKeyID = EventHotKeyID()
+    let status = withUnsafeMutablePointer(to: &hotKeyID) { pointer in
+        GetEventParameter(
+            event,
+            kEventParamDirectObject,
+            typeEventHotKeyID,
+            nil,
+            ByteCount(MemoryLayout<EventHotKeyID>.size),
+            nil,
+            UnsafeMutableRawPointer(pointer)
+        )
+    }
+    if status == noErr {
+        Unmanaged<HotkeyMonitor>.fromOpaque(userData).takeUnretainedValue().fire(id: hotKeyID.id)
+    }
     return noErr
 }

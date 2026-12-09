@@ -147,6 +147,18 @@ struct MenuBarView: View {
                 }
             }
             .buttonStyle(.plain)
+            Button {
+                model.pauseHotkeyPressed()
+            } label: {
+                HStack {
+                    Text(model.status == .paused ? "Resume" : "Pause")
+                    Spacer()
+                    Text(Hotkey.pause.display)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(model.status != .playing && model.status != .paused && model.status != .loading)
             Button("Read Clipboard") { model.readClipboard() }
                 .buttonStyle(.plain)
         }
