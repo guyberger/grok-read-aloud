@@ -36,6 +36,17 @@ struct Hotkey: Equatable, Sendable {
         return parts
     }
 
+    /// Words for the panel subtitle, so the shortcut stays readable in both appearances.
+    var plainDisplay: String {
+        var parts: [String] = []
+        if modifiers & Self.control != 0 { parts.append("Ctrl") }
+        if modifiers & Self.option != 0 { parts.append("Opt") }
+        if modifiers & Self.shift != 0 { parts.append("Shift") }
+        if modifiers & Self.command != 0 { parts.append("Cmd") }
+        parts.append(Self.keyName(keyCode))
+        return parts.joined(separator: "+")
+    }
+
     static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
         var mask: UInt32 = 0
         if flags.contains(.control) { mask |= control }

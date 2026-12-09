@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
     @Published var usingEnvironmentKey = false
     @Published var hotkey: Hotkey
     @Published var showsReadAgain = false
+    @Published var panelHovered = false
     @Published var isFinished = false
     @Published var accessNotice = false
 
@@ -495,7 +496,9 @@ final class AppModel: ObservableObject {
         if bridgeDocument && queue.status == .idle {
             setBridgeDocument(false)
         }
-        showsReadAgain = panel.showsReadAgain && !queue.sourceText.isEmpty
+        let replaying = panel.mode == .live || panel.mode == .finished
+        showsReadAgain = replaying && !queue.sourceText.isEmpty
+        panelHovered = panel.hovering
         isFinished = panel.mode == .finished
         accessNotice = panel.mode == .accessPrompt
         miniPlayer.setVisible(panel.isVisible, model: self)

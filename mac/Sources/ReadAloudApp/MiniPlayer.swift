@@ -4,92 +4,163 @@ import SwiftUI
 
 struct MiniPlayerView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        Group {
+            if showCard {
+                card
+            } else {
+                pill
+            }
+        }
+        .padding(12)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showCard)
+        .onHover { hovering in
+            model.setPanelHovered(hovering)
+        }
+    }
+
+    /// The pill is what appears at once. The card opens under the pointer.
+    /// An access or error message is already expanded so it can be read.
+    private var showCard: Bool {
+        model.panelHovered
+            || model.accessNotice
+            || (model.status == .error && !model.message.isEmpty)
+    }
+
+    private var pill: some View {
+        HStack(spacing: 8) {
+            Text(titleText)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(RateLabel.text(model.rate))
+                .font(.system(size: 13, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(ReadAloudColor.accent)
+            pillTransport
+        }
+        .padding(.horizontal, 12)
+        .frame(width: 320, height: 44)
+        .background {
+            ZStack {
+                Capsule().fill(.regularMaterial)
+                Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            pillProgress
+                .padding(.leading, 14)
+                .padding(.trailing, 108)
+                .padding(.bottom, 6)
+        }
+        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+    }
+
+    private var pillProgress: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.16))
+                Capsule()
+                    .fill(ReadAloudColor.accent)
+                    .frame(width: max(0, proxy.size.width * model.progress))
+            }
+        }
+        .frame(height: 3)
+        .accessibilityHidden(true)
+    }
+
+    private var pillTransport: some View {
+        Button {
+            model.togglePlayPause()
+        } label: {
+            Image(systemName: transportSymbol)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(ReadAloudColor.accent, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.status == .loading)
+        .accessibilityLabel(playLabel)
+        .help(playLabel)
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(model.title.isEmpty ? "Read Aloud" : model.title)
+                    Text(titleText)
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
                     Text(subtitle)
-                        .font(.system(size: 11))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                Spacer()
-                Text(statusLabel)
-                    .font(.system(size: 10, weight: .semibold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(model.status == .playing || model.isFinished ? ReadAloudColor.accent : .secondary)
+                Spacer(minLength: 8)
+                statusPill
             }
             Text(followText)
-                .font(.system(size: 15))
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.primary)
                 .lineLimit(model.accessNotice ? 6 : 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 4) {
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.primary.opacity(0.08))
-                        Capsule()
-                            .fill(ReadAloudColor.accent)
-                            .frame(width: max(0, proxy.size.width * model.progress))
-                    }
-                }
-                .frame(height: 5)
+                progressBar
                 HStack {
                     Text(model.chunkLabel)
                     Spacer()
                     Text(model.timeLeft)
                 }
-                .font(.system(size: 11))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
             }
             HStack(spacing: 8) {
-                Button {
-                    model.previous()
-                } label: {
-                    Image(systemName: "backward.fill")
-                }
-                .help("Previous part")
-                Button {
-                    model.next()
-                } label: {
-                    Image(systemName: "forward.fill")
-                }
-                .help("Next part")
+                iconButton("backward.fill", help: "Previous part") { model.previous() }
+                iconButton("forward.fill", help: "Next part") { model.next() }
                 Button {
                     model.togglePlayPause()
                 } label: {
-                    Text(playLabel)
-                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 6) {
+                        Image(systemName: transportSymbol)
+                        Text(playLabel)
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 32)
+                    .background(ReadAloudColor.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(ReadAloudColor.accent)
+                .buttonStyle(.plain)
                 .disabled(model.status == .loading)
-                Button("Stop") { model.stop() }
+                iconButton("stop.fill", help: "Stop") { model.stop() }
             }
-            .controlSize(.small)
             if model.showsReadAgain {
                 Button {
                     model.readAgain()
                 } label: {
-                    Text("Read again")
-                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.clockwise")
+                        Text("Read again")
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 28)
+                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(ReadAloudColor.accent)
+                .buttonStyle(.plain)
             }
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("Speed")
-                        .font(.system(size: 12))
+                        .font(.system(size: 13, weight: .semibold))
                     Spacer()
                     Text(RateLabel.text(model.rate))
-                        .font(.system(size: 12))
+                        .font(.system(size: 15, weight: .bold))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
                 }
                 HStack(spacing: 4) {
                     ForEach(PlaybackQueue.speedPresets, id: \.self) { preset in
@@ -113,14 +184,71 @@ struct MiniPlayerView: View {
                 }
             }
             .pickerStyle(.menu)
-            .font(.system(size: 12))
+            .font(.system(size: 13, weight: .semibold))
+            .frame(minHeight: 28)
         }
         .padding(16)
         .frame(width: 400)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .onHover { hovering in
-            model.setPanelHovered(hovering)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(.regularMaterial)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+            }
         }
+        .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+    }
+
+    private var statusPill: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(statusIsLive ? ReadAloudColor.accent : Color.secondary)
+                .frame(width: 8, height: 8)
+            Text(statusLabel)
+                .font(.system(size: 12, weight: .semibold))
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .foregroundStyle(statusIsLive ? ReadAloudColor.accent : Color.secondary)
+        .background(Color.primary.opacity(0.08), in: Capsule())
+    }
+
+    private var progressBar: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.12))
+                Capsule()
+                    .fill(ReadAloudColor.accent)
+                    .frame(width: max(0, proxy.size.width * model.progress))
+            }
+        }
+        .frame(height: 5)
+        .accessibilityLabel("Reading progress")
+    }
+
+    private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 28, height: 28)
+                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    private var titleText: String {
+        model.title.isEmpty ? "Read Aloud" : model.title
+    }
+
+    private var transportSymbol: String {
+        model.status == .playing ? "pause.fill" : "play.fill"
+    }
+
+    private var statusIsLive: Bool {
+        model.status == .playing || model.isFinished
     }
 
     private var followText: String {
@@ -140,8 +268,11 @@ struct MiniPlayerView: View {
     }
 
     private var subtitle: String {
-        if model.sourceApp.isEmpty { return statusLabel }
-        return "\(model.sourceApp) · \(statusLabel)"
+        var parts: [String] = []
+        if !model.sourceApp.isEmpty { parts.append(model.sourceApp) }
+        parts.append(statusLabel)
+        parts.append(model.hotkey.plainDisplay)
+        return parts.joined(separator: " · ")
     }
 
     private var statusLabel: String {
@@ -165,12 +296,12 @@ private struct SpeedChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                .font(.system(size: 12, weight: .semibold))
                 .monospacedDigit()
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
+                .frame(height: 28)
                 .foregroundStyle(selected ? Color.white : Color.primary)
-                .background(selected ? ReadAloudColor.accent : Color.primary.opacity(0.06), in: Capsule())
+                .background(selected ? ReadAloudColor.accent : Color.primary.opacity(0.08), in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : .isButton)
@@ -191,6 +322,11 @@ final class MiniPlayerController {
             }
             fit(panel)
             panel.orderFrontRegardless()
+            // SwiftUI reports the pill or card size after this turn's layout.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let panel = self.panel, panel.isVisible else { return }
+                self.fit(panel)
+            }
         } else {
             panel?.orderOut(nil)
         }
@@ -201,7 +337,7 @@ final class MiniPlayerController {
         let host = NSHostingView(rootView: AnyView(MiniPlayerView().environmentObject(model)))
         host.sizingOptions = [.intrinsicContentSize]
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 360),
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 44),
             styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView, .utilityWindow],
             backing: .buffered,
             defer: false
@@ -217,7 +353,7 @@ final class MiniPlayerController {
         panel.acceptsMouseMovedEvents = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.isReleasedWhenClosed = false
         panel.contentView = host
         host.frame = panel.contentView?.bounds ?? host.frame
@@ -226,14 +362,26 @@ final class MiniPlayerController {
         return panel
     }
 
+    /// Sizes the window to the pill or the card. Anchored at the top-right so
+    /// the hover open grows down and to the left, and the first show stays a
+    /// layout pass with no other work.
     private func fit(_ panel: NSPanel) {
         guard let host = panel.contentView as? NSHostingView<AnyView> else { return }
-        host.frame.size.width = 400
         host.layoutSubtreeIfNeeded()
-        let fitted = host.fittingSize
-        let height = fitted.height > 80 ? fitted.height : panel.frame.height
+        var fitted = host.fittingSize
+        if fitted.width < 40 || fitted.height < 20 {
+            host.frame.size.width = 400
+            host.layoutSubtreeIfNeeded()
+            fitted = host.fittingSize
+        }
+        let width = fitted.width > 40 ? fitted.width : 320
+        let height = fitted.height > 20 ? fitted.height : 44
+        let right = panel.frame.maxX
         let top = panel.frame.maxY
-        panel.setFrame(NSRect(x: panel.frame.origin.x, y: top - height, width: 400, height: height), display: true)
+        panel.setFrame(
+            NSRect(x: right - width, y: top - height, width: width, height: height),
+            display: true
+        )
     }
 
     private func place(_ panel: NSPanel) {
