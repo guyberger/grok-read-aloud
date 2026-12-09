@@ -26,6 +26,20 @@ identity_hash_from_find_output() {
   return 1
 }
 
+# codesign -d -r- prints the leaf hash in lowercase. find-identity's SHA-1 is
+# uppercase. Both sides are folded so the requirement check still matches.
+requirement_names_certificate() {
+  local shown="$1"
+  local hash="$2"
+  local shown_fold hash_fold
+  shown_fold="$(printf '%s' "$shown" | tr '[:upper:]' '[:lower:]')"
+  hash_fold="$(printf '%s' "$hash" | tr '[:upper:]' '[:lower:]')"
+  case "$shown_fold" in
+    *"$hash_fold"*) return 0 ;;
+  esac
+  return 1
+}
+
 # Requirement keyed to the certificate. A cdhash changes on every ad-hoc
 # rebuild, so the Accessibility grant must not depend on one.
 designated_requirement() {

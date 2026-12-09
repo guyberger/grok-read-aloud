@@ -60,6 +60,18 @@ test("the designated requirement names the certificate and not a cdhash", () => 
   assert.equal(requirement.includes("cdhash"), false);
 });
 
+test("a lowercase leaf hash still names the uppercase certificate", () => {
+  const hash = "9CDBF7D6AABBCCDDEEFF00112233445566778899";
+  const shown = `designated => identifier "com.grok.read-aloud" and certificate leaf = H"${hash.toLowerCase()}"`;
+  assert.equal(call("requirement_names_certificate", shown, hash), "");
+  const other = spawnSync("bash", ["-c", `
+    set -euo pipefail
+    source '${lib}'
+    requirement_names_certificate '${shown.replace(/'/g, `'\\''`)}' 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+  `], { encoding: "utf8" });
+  assert.notEqual(other.status, 0);
+});
+
 test("the bundle id in the requirement matches the app", () => {
   const info = readFileSync(plist, "utf8");
   assert.match(info, /<key>CFBundleIdentifier<\/key>\s*<string>com\.grok\.read-aloud<\/string>/);
