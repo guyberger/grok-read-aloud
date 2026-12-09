@@ -125,6 +125,7 @@ final class AppModel: ObservableObject {
 
     func setPanelHovered(_ hovering: Bool) {
         panel.setHovering(hovering, now: Date())
+        miniPlayer.noteHover(hovering)
         publish()
     }
 
@@ -152,10 +153,14 @@ final class AppModel: ObservableObject {
     }
 
     func stop() {
-        panel.stopped()
+        closePanel()
+    }
+
+    /// Stops the current read and hides the panel. The next read shows it again.
+    func closePanel() {
         cancelFetches()
         audio.removeAll()
-        apply(queue.stop())
+        apply(PanelClose.apply(clock: &panel, queue: &queue))
     }
 
     func next() {

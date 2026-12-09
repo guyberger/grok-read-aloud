@@ -81,6 +81,8 @@ Speed on the slider (0.75×–2.5×) and the presets 1×, 1.25×, 1.5×, 1.75×,
 
 Splitting, the speech request, and the word timings come from that engine too. A list is read the same way the extension reads it, including every word of a bullet.
 
-**Read again** is on the open panel during the read and after it finishes, and replays that same text from the start. When a read finishes, the pill stays for about 8 seconds. Resting the pointer on it keeps it from closing and opens the full panel. If Reduce Motion is on, that open is instant.
+**Read again** is on the open panel during the read and after it finishes, and replays that same text from the start. When a read finishes, the pill stays for about 8 seconds. Resting the pointer on it keeps it from closing on its own and opens the full panel. If Reduce Motion is on, that open is instant.
+
+The open panel has a Close button at the top right. Close stops the read and hides the panel, the same as Stop. Escape does that while the panel is key or the pointer is on it, and **Close panel** in the menu does too. The next ⌥⇧R shows the panel again.
 
 There is no auto-update.

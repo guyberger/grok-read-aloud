@@ -120,6 +120,7 @@ struct MiniPlayerView: View {
                 }
                 Spacer(minLength: 8)
                 statusPill
+                closeButton
             }
             Text(followText)
                 .font(.system(size: 15, weight: .medium))
@@ -217,6 +218,23 @@ struct MiniPlayerView: View {
             }
         }
         .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+    }
+
+    /// 44pt is the hit target. The glyph stays small so the row still fits the shared width.
+    private var closeButton: some View {
+        Button {
+            model.closePanel()
+        } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 11, weight: .bold))
+                .frame(width: 28, height: 28)
+                .background(Color.primary.opacity(0.08), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close")
+        .help("Close")
     }
 
     private var statusPill: some View {
@@ -340,8 +358,15 @@ private struct SpeedChip: View {
 final class MiniPlayerController {
     private var panel: NSPanel?
     private var positioned = false
+    private let keys = PanelKeyMonitor()
+
+    func noteHover(_ hovering: Bool) {
+        keys.isHovered = hovering
+    }
 
     func setVisible(_ visible: Bool, model: AppModel) {
+        keys.isVisible = visible
+        if !visible { keys.isKey = false }
         if visible {
             let panel = ensurePanel(model: model)
             let firstShow = !positioned
@@ -392,6 +417,13 @@ final class MiniPlayerController {
         host.frame = panel.contentView?.bounds ?? host.frame
         host.autoresizingMask = [.width, .height]
         self.panel = panel
+        keys.close = {
+            Task { @MainActor in
+                AppModel.shared?.closePanel()
+            }
+        }
+        keys.watchKey(panel)
+        keys.install()
         return panel
     }
 
@@ -433,5 +465,83 @@ final class MiniPlayerController {
             x: visible.maxX - size.width - 16,
             y: visible.maxY - size.height - 12
         ))
+    }
+}
+
+/// Escape closes the panel only while it is key or the pointer is on it.
+/// The callback reads plain flags so it does not touch the panel off the main actor.
+private final class PanelKeyMonitor {
+    var isVisible = false
+    var isKey = false
+    var isHovered = false
+    var close: () -> Void = {}
+    private var local: Any?
+    private var global: Any?
+    private var keyObservers: [NSObjectProtocol] = []
+
+    /// kVK_Escape.
+    private static let escape: UInt16 = 53
+
+    func watchKey(_ panel: NSPanel) {
+        let center = NotificationCenter.default
+        let became = center.addObserver(
+            forName: NSWindow.didBecomeKeyNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            self?.isKey = true
+        }
+        let resigned = center.addObserver(
+            forName: NSWindow.didResignKeyNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            self?.isKey = false
+        }
+        keyObservers.append(became)
+        keyObservers.append(resigned)
+    }
+
+    func install() {
+        if local == nil {
+            local = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, event.keyCode == Self.escape, self.wantsClose(includeKey: true) else {
+                    return event
+                }
+                self.close()
+                return nil
+            }
+        }
+        if global == nil {
+            global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, event.keyCode == Self.escape, self.wantsClose(includeKey: true) else { return }
+                self.close()
+            }
+        }
+    }
+
+    private func wantsClose(includeKey: Bool) -> Bool {
+        guard isVisible else { return false }
+        return PanelClose.shouldClose(isKey: includeKey && isKey, isHovered: isHovered)
+    }
+
+    func remove() {
+        let center = NotificationCenter.default
+        for observer in keyObservers {
+            center.removeObserver(observer)
+        }
+        keyObservers = []
+        if let local {
+            NSEvent.removeMonitor(local)
+            self.local = nil
+        }
+        if let global {
+            NSEvent.removeMonitor(global)
+            self.global = nil
+        }
+    }
+
+    deinit {
+        remove()
     }
 }
