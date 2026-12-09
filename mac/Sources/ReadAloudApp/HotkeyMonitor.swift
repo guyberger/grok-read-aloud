@@ -173,10 +173,10 @@ private func hotKeyEventHandler(
     let status = withUnsafeMutablePointer(to: &hotKeyID) { pointer in
         GetEventParameter(
             event,
-            kEventParamDirectObject,
-            typeEventHotKeyID,
+            EventParamName(kEventParamDirectObject),
+            EventParamType(typeEventHotKeyID),
             nil,
-            ByteCount(MemoryLayout<EventHotKeyID>.size),
+            MemoryLayout<EventHotKeyID>.size,
             nil,
             UnsafeMutableRawPointer(pointer)
         )
