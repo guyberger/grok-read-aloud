@@ -2,7 +2,7 @@
 
 A menu-bar app that reads the frontmost window — Notion desktop included — with the same xAI Grok voices as the Chrome extension.
 
-The popover opens immediately. Fetching speech, walking Accessibility, and playing audio all happen after that. While a read is going, a small floating panel shows the sentence being spoken, because Notion's page cannot be highlighted from outside the app.
+The popover opens immediately. Fetching speech, walking Accessibility, and playing audio all happen after that. While a read is going, a small pill shows the title, speed, and progress. Resting the pointer on it opens the full panel: the sentence, transport, speed, and voice. Notion's page cannot be highlighted from outside the app, so the sentence is shown there.
 
 ## Requirements
 
@@ -80,6 +80,6 @@ Speed on the slider (0.75×–2.5×) and the presets 1×, 1.25×, 1.5×, 1.75×,
 
 Splitting, the speech request, and the word timings come from that engine too. A list is read the same way the extension reads it, including every word of a bullet.
 
-When a read finishes, the floating panel stays for about 8 seconds. **Read again** replays that same text from the start. Resting the pointer on the panel keeps it from closing.
+**Read again** is on the open panel during the read and after it finishes, and replays that same text from the start. When a read finishes, the pill stays for about 8 seconds. Resting the pointer on it keeps it from closing and opens the full panel. If Reduce Motion is on, that open is instant.
 
 There is no auto-update.
