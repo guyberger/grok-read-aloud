@@ -565,6 +565,8 @@
     // height, and that stays. A transform, or the `scale` property, that
     // crushes the glyphs to a line is the exception: the border box still
     // has the other axis, and the glyphs do not. See `transformFlattens`.
+    // `rotate: x 90deg` is the same kind of flatten, and it leaves
+    // `transform` as `none`. See `rotateFlattens`.
     return paints(element, style);
   }
 
@@ -609,6 +611,67 @@
     return Math.abs(n[0] * n[5] - n[1] * n[4]) < 1e-3;
   }
 
+  /** Degrees of a CSS angle, or null when `token` is not one. */
+  function angleDegrees(token) {
+    const match = /^(-?(?:\d+\.?\d*|\.\d+))(deg|rad|grad|turn)?$/i.exec(token || "");
+    if (!match) return null;
+    const value = Number(match[1]);
+    if (!Number.isFinite(value)) return null;
+    const unit = (match[2] || "deg").toLowerCase();
+    if (unit === "deg") return value;
+    if (unit === "rad") return (value * 180) / Math.PI;
+    if (unit === "grad") return value * 0.9;
+    return value * 360;
+  }
+
+  /**
+   * Whether the `rotate` property turns the glyphs edge-on.
+   *
+   * `rotate: x 90deg` does not show up in `transform` — that stays `none` —
+   * and it leaves the inline axis of the border box, which is also what a
+   * line of text looks like. The glyphs are a line of height zero. A turn
+   * in the plane (`90deg`, `z 90deg`) keeps its area, and so does a flip
+   * (`x 180deg`).
+   */
+  function rotateFlattens(rotate) {
+    if (!rotate || rotate === "none") return false;
+    const parts = rotate.trim().split(/\s+/);
+    if (parts.length === 1) return false;
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    let angle = null;
+    if (parts.length === 2 && /^[xyz]$/i.test(parts[0])) {
+      const axis = parts[0].toLowerCase();
+      if (axis === "z") return false;
+      if (axis === "x") x = 1;
+      else y = 1;
+      angle = parts[1];
+    } else if (parts.length === 4) {
+      x = Number(parts[0]);
+      y = Number(parts[1]);
+      z = Number(parts[2]);
+      angle = parts[3];
+      if (![x, y, z].every((part) => Number.isFinite(part))) return false;
+    } else {
+      return false;
+    }
+    const deg = angleDegrees(angle);
+    if (deg === null) return false;
+    const rad = (deg * Math.PI) / 180;
+    const s = Math.sin(rad);
+    const c = Math.cos(rad);
+    const len = Math.hypot(x, y, z) || 1;
+    const nx = x / len;
+    const ny = y / len;
+    const nz = z / len;
+    const rxx = c + nx * nx * (1 - c);
+    const rxy = nx * ny * (1 - c) - nz * s;
+    const ryx = ny * nx * (1 - c) + nz * s;
+    const ryy = c + ny * ny * (1 - c);
+    return Math.abs(rxx * ryy - rxy * ryx) < 1e-3;
+  }
+
   /**
    * Whether `element` puts ink on the page.
    *
@@ -616,12 +679,12 @@
    * ink. A border box that still has one axis — a line break, a rule, text
    * spilling out of a zero height — is ink. Both axes gone is nothing,
    * unless the glyphs themselves are drawn outside that empty box. A
-   * transform or `scale` that flattens the glyphs is nothing even when one
-   * axis of the border box remains.
+   * transform, `scale`, or `rotate` that flattens the glyphs is nothing
+   * even when one axis of the border box remains.
    */
   function paints(element, style) {
     if (style.display === "contents") return true;
-    if (transformFlattens(style.transform) || scaleFlattens(style.scale)) return false;
+    if (transformFlattens(style.transform) || scaleFlattens(style.scale) || rotateFlattens(style.rotate)) return false;
     const rect = element.getBoundingClientRect();
     if (rect.width > COLLAPSED_PX || rect.height > COLLAPSED_PX) return true;
     const range = document.createRange();
