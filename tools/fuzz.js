@@ -35,6 +35,7 @@ import { dec5Pages, dec5Scenarios } from "./fuzz-dec5.js";
 import { dec6Pages, dec6Scenarios } from "./fuzz-dec6.js";
 import { dec7Pages, dec7Scenarios } from "./fuzz-dec7.js";
 import { dec8Pages, dec8Scenarios } from "./fuzz-dec8.js";
+import { dec9Pages, dec9Scenarios } from "./fuzz-dec9.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Map();
@@ -188,6 +189,7 @@ for (const [name, body] of dec5Pages) pages.set(name, body);
 for (const [name, body] of dec6Pages) pages.set(name, body);
 for (const [name, body] of dec7Pages) pages.set(name, body);
 for (const [name, body] of dec8Pages) pages.set(name, body);
+for (const [name, body] of dec9Pages) pages.set(name, body);
 
 function mockRequest(path, { method = "GET", body } = {}) {
   return new Promise((resolve_, reject) => {
@@ -1417,6 +1419,19 @@ async function main() {
       evaluate: (expression) => article.evaluate(expression, world),
       article,
       ui,
+    }),
+    ...dec9Scenarios({
+      SEED,
+      applySettings,
+      navigate,
+      control,
+      probe,
+      until,
+      sleep,
+      requests,
+      save,
+      screenshot,
+      evaluate: (expression) => article.evaluate(expression, world),
     }),
   ];
 
