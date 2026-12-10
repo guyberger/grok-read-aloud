@@ -1039,27 +1039,42 @@
     return null;
   }
 
-  function outsideViewport(rect, slop) {
+  /**
+   * The window `node` is laid out in.
+   *
+   * A same-origin frame is its own viewport. A rect from inside it is
+   * measured against that frame, and a rect from this page against this
+   * page. Asking the content script's window about a frame's box compares
+   * the frame's scroll height with the outer page and cuts the article off.
+   */
+  function viewOf(node) {
+    return node?.ownerDocument?.defaultView || window;
+  }
+
+  function outsideViewport(rect, slop, view) {
+    const win = view || window;
     return (
       rect.bottom < -slop ||
       rect.right < -slop ||
-      rect.top > window.innerHeight + slop ||
-      rect.left > window.innerWidth + slop
+      rect.top > win.innerHeight + slop ||
+      rect.left > win.innerWidth + slop
     );
   }
 
-  function outsideDocument(rect, slop) {
-    const top = rect.top + window.scrollY;
-    const left = rect.left + window.scrollX;
+  function outsideDocument(rect, slop, view) {
+    const win = view || window;
+    const doc = win.document;
+    const top = rect.top + win.scrollY;
+    const left = rect.left + win.scrollX;
     const docWidth = Math.max(
-      document.documentElement?.scrollWidth || 0,
-      document.body?.scrollWidth || 0,
-      window.innerWidth,
+      doc.documentElement?.scrollWidth || 0,
+      doc.body?.scrollWidth || 0,
+      win.innerWidth,
     );
     const docHeight = Math.max(
-      document.documentElement?.scrollHeight || 0,
-      document.body?.scrollHeight || 0,
-      window.innerHeight,
+      doc.documentElement?.scrollHeight || 0,
+      doc.body?.scrollHeight || 0,
+      win.innerHeight,
     );
     return (
       top + rect.height < -slop ||
@@ -1113,16 +1128,19 @@
    * it outside the overflow is not. A transform moves the border box the
    * same way a relative offset does, and `getBoundingClientRect` already
    * includes it. A few pixels of overlap is a design hanging off its
-   * container and stays.
+   * container and stays. A same-origin frame is a document of its own:
+   * its boxes are compared with that frame's scroll height, not with the
+   * outer page the frame happens to sit on.
    */
   function parkedOutside(element, style) {
     const known = parkedCache.get(element);
     if (known !== undefined) return known;
     const rect = element.getBoundingClientRect();
     const slop = 8;
+    const view = viewOf(element);
     let result;
     if (style.position === "fixed") {
-      result = outsideViewport(rect, slop);
+      result = outsideViewport(rect, slop, view);
     } else {
       const port = nearestScrollport(element);
       if (port) {
@@ -1130,7 +1148,7 @@
         // the text inside it. One on the page does, for text it can scroll to.
         result = parkedOutside(port, getComputedStyle(port)) || outsideScrollContent(rect, port, slop);
       } else {
-        result = outsideDocument(rect, slop);
+        result = outsideDocument(rect, slop, view);
       }
     }
     parkedCache.set(element, result);
