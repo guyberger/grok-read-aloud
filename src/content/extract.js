@@ -4211,15 +4211,61 @@
     return found >= 0 ? found : span[0];
   }
 
+  /**
+   * The document under a point in this page's viewport, and that point in
+   * the document's own viewport.
+   *
+   * Hit-testing this page stops at a frame. The words inside a same-origin
+   * frame live in that frame's document, so a click there is asked of the
+   * frame. A cross-origin frame has no document and stays the element it is.
+   */
+  function viewAtPoint(x, y) {
+    let view = window;
+    let px = x;
+    let py = y;
+    for (let depth = 0; depth < MAX_FRAME_DEPTH; depth += 1) {
+      let element = null;
+      try {
+        element = view.document.elementFromPoint(px, py);
+      } catch {
+        break;
+      }
+      const tag = element?.tagName;
+      if (tag !== "IFRAME" && tag !== "FRAME") break;
+      let child = null;
+      try {
+        child = element.contentDocument?.defaultView;
+      } catch {
+        child = null;
+      }
+      if (!child?.document) break;
+      const host = element.getBoundingClientRect();
+      let insetX = 0;
+      let insetY = 0;
+      try {
+        const style = view.getComputedStyle(element);
+        insetX = Number.parseFloat(style.borderLeftWidth) || 0;
+        insetY = Number.parseFloat(style.borderTopWidth) || 0;
+      } catch {
+        insetX = 0;
+      }
+      px = px - host.left - insetX;
+      py = py - host.top - insetY;
+      view = child;
+    }
+    return { view, x: px, y: py };
+  }
+
   /** The text node and offset under a viewport point, across both APIs. */
-  function caretAt(x, y) {
-    if (typeof document.caretPositionFromPoint === "function") {
-      const position = document.caretPositionFromPoint(x, y);
+  function caretAt(view, x, y) {
+    const doc = view?.document || document;
+    if (typeof doc.caretPositionFromPoint === "function") {
+      const position = doc.caretPositionFromPoint(x, y);
       if (position?.offsetNode) return { node: position.offsetNode, offset: position.offset };
     }
     // WebKit, and Chrome before 128, only have the older spelling.
-    if (typeof document.caretRangeFromPoint === "function") {
-      const range = document.caretRangeFromPoint(x, y);
+    if (typeof doc.caretRangeFromPoint === "function") {
+      const range = doc.caretRangeFromPoint(x, y);
       if (range) return { node: range.startContainer, offset: range.startOffset };
     }
     return null;
@@ -4239,8 +4285,10 @@
    */
   function characterAt(node, offset, x, y) {
     const length = node.data.length;
-    const range = document.createRange();
-    const lineHeight = parseFloat(getComputedStyle(node.parentElement ?? document.body).lineHeight);
+    const owner = node.ownerDocument;
+    const range = owner.createRange();
+    const view = owner.defaultView || window;
+    const lineHeight = parseFloat(view.getComputedStyle(node.parentElement ?? owner.body).lineHeight);
     for (const start of [offset, offset - 1]) {
       if (start < 0 || start >= length) continue;
       range.setStart(node, start);
@@ -4269,9 +4317,10 @@
    * on blank space inside the element it came from.
    */
   function charIndexFromPoint(doc, x, y) {
-    const caret = caretAt(x, y);
+    const located = viewAtPoint(x, y);
+    const caret = caretAt(located.view, located.x, located.y);
     if (caret?.node?.nodeType === Node.TEXT_NODE) {
-      const at = characterAt(caret.node, caret.offset, x, y);
+      const at = characterAt(caret.node, caret.offset, located.x, located.y);
       if (at >= 0) {
         const index = charIndexAt(doc, caret.node, at);
         if (index >= 0) return index;
@@ -4279,7 +4328,7 @@
     }
     // A formula drawn as an image or as paths has no character box to hit.
     // The drawing itself is the word.
-    const element = document.elementFromPoint(x, y);
+    const element = located.view.document.elementFromPoint(located.x, located.y);
     if (!element || !doc?.slices?.length) return -1;
     const { byBox } = reverseIndex(doc);
     for (let current = element; current; current = flatParent(current)) {
@@ -4292,7 +4341,7 @@
     let hit = -1;
     walkComposed(element, (node) => {
       if (hit >= 0 || node.nodeType !== Node.TEXT_NODE) return;
-      const at = offsetAtPoint(node, x, y);
+      const at = offsetAtPoint(node, located.x, located.y);
       if (at < 0) return;
       const index = charIndexAt(doc, node, at);
       if (index >= 0) hit = index;
@@ -4615,6 +4664,7 @@
     isCodeBlock,
     charIndexAt,
     charIndexFromPoint,
+    viewAtPoint,
     hasDomSelection,
     editingFocused,
     shortcutSelectionKey,

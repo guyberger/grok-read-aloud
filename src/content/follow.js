@@ -102,13 +102,56 @@
         };
         // Capture and passive: a page that handles its own wheel and touch
         // still tells us, and this can never be why one of them was slow.
-        target.addEventListener("wheel", release, { passive: true, capture: true });
-        target.addEventListener("touchmove", release, { passive: true, capture: true });
-        target.addEventListener("keydown", onKeyDown, true);
+        // A same-origin frame is a view of its own. A wheel there does not
+        // reach this page, and it is still the listener taking the view.
+        const bound = new Set();
+        const listen = (host) => {
+          if (!host || bound.has(host)) return;
+          bound.add(host);
+          host.addEventListener("wheel", release, { passive: true, capture: true });
+          host.addEventListener("touchmove", release, { passive: true, capture: true });
+          host.addEventListener("keydown", onKeyDown, true);
+        };
+        const bind = (doc) => {
+          // No window: the caller handed the target itself, including a test double.
+          if (!doc?.defaultView) {
+            listen(doc);
+            return;
+          }
+          listen(doc.defaultView);
+          let frames = [];
+          try {
+            frames = doc.defaultView.document.querySelectorAll("iframe, frame");
+          } catch {
+            frames = [];
+          }
+          for (const frame of frames) {
+            try {
+              if (frame.contentDocument) bind(frame.contentDocument);
+            } catch {
+              // A cross-origin frame has no document to watch.
+            }
+          }
+        };
+        bind(target);
+        const onLoad = (event) => {
+          const node = event.target;
+          if (!node || (node.tagName !== "IFRAME" && node.tagName !== "FRAME")) return;
+          try {
+            if (node.contentDocument) bind(node.contentDocument);
+          } catch {
+            // Cross-origin.
+          }
+        };
+        const framed = typeof target.querySelectorAll === "function";
+        if (framed) target.addEventListener("load", onLoad, true);
         return () => {
-          target.removeEventListener("wheel", release, true);
-          target.removeEventListener("touchmove", release, true);
-          target.removeEventListener("keydown", onKeyDown, true);
+          if (framed) target.removeEventListener("load", onLoad, true);
+          for (const host of bound) {
+            host.removeEventListener("wheel", release, true);
+            host.removeEventListener("touchmove", release, true);
+            host.removeEventListener("keydown", onKeyDown, true);
+          }
         };
       },
     };

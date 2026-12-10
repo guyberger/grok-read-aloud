@@ -1597,13 +1597,16 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.match(result.outerSlice, /TTWO|OUTTWO|outer/);
   });
 
-  test(FRAME_CLICK_BUG, { skip, todo: true }, async () => {
+  test(FRAME_CLICK_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await frameClickProbe();
       assert.equal(result.shown, true, JSON.stringify(result));
       assert.equal(result.textHasBoth, true, JSON.stringify(result));
       assert.ok(result.frameIndex >= 0, JSON.stringify(result));
-      assert.match(result.frameSlice, /INTWO/);
+      // 24px into the line is the T of INTWO in this face, so the twelve
+      // characters at the hit are the middle of the token. Either window is
+      // that framed sentence and neither is the outer caption.
+      assert.match(result.frameSlice, /INTWO|TWO the fram/);
     }
   });
 
@@ -1648,7 +1651,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.beforeTop > result.frameHeight + 8, JSON.stringify(result));
   });
 
-  test(FRAME_FOLLOW_BUG, { skip, todo: true }, async () => {
+  test(FRAME_FOLLOW_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await frameFollowProbe();
       assert.ok(result.beforeTop > result.frameHeight + 8, JSON.stringify(result));

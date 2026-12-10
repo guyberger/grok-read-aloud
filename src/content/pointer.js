@@ -126,12 +126,68 @@
     if (selection && !selection.isCollapsed && selection.toString().trim()) return false;
 
     if (pressedAt) {
-      const dx = event.clientX - pressedAt.x;
-      const dy = event.clientY - pressedAt.y;
+      const point = clientInTop(event);
+      if (!point) return false;
+      const dx = point.x - pressedAt.x;
+      const dy = point.y - pressedAt.y;
       if (Math.hypot(dx, dy) > DRAG_SLOP_PX) return false;
     }
 
     return true;
+  }
+
+  /**
+   * A point from `event`, in this page's viewport.
+   *
+   * A click inside a same-origin frame reports coordinates in that frame.
+   * The reader's hit test is asked in this page's viewport and steps into
+   * the frame itself, so a frame event is shifted by each frame border on
+   * the way out. An event with no view — a test's synthetic click — is
+   * already in this page.
+   */
+  function clientInTop(event) {
+    const view = event?.view;
+    if (!view || view === window) return { x: event.clientX, y: event.clientY };
+    let x = event.clientX;
+    let y = event.clientY;
+    let current = view;
+    for (let depth = 0; depth < 4 && current && current !== window; depth += 1) {
+      let frame = null;
+      try {
+        frame = current.frameElement;
+      } catch {
+        return null;
+      }
+      if (!frame) return null;
+      const host = frame.getBoundingClientRect();
+      let insetX = 0;
+      let insetY = 0;
+      try {
+        const style = frame.ownerDocument.defaultView.getComputedStyle(frame);
+        insetX = Number.parseFloat(style.borderLeftWidth) || 0;
+        insetY = Number.parseFloat(style.borderTopWidth) || 0;
+      } catch {
+        insetX = 0;
+      }
+      x += host.left + insetX;
+      y += host.top + insetY;
+      try {
+        current = current.parent;
+      } catch {
+        return null;
+      }
+    }
+    return { x, y };
+  }
+
+  function childView(frame) {
+    try {
+      const child = frame.contentWindow;
+      if (!child?.document) return null;
+      return child;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -153,10 +209,20 @@
     // Capture, so a page that swallows its own pointer events still tells us
     // where the press began and a drag is not mistaken for a click.
     const onPointerDown = (event) => {
-      pressedAt = { x: event.clientX, y: event.clientY };
+      const at = clientInTop(event);
+      pressedAt = at ? { x: at.x, y: at.y } : null;
     };
     const onClick = (event) => {
-      if (isPlainTextClick(event)) handler(event);
+      if (!isPlainTextClick(event)) return;
+      const at = clientInTop(event);
+      if (!at) return;
+      // A frame's event is in that frame's coordinates. The handler hit-tests
+      // this page, so it is handed the point in this page's viewport.
+      if (event.view && event.view !== window) {
+        handler({ clientX: at.x, clientY: at.y, target: event.target, button: event.button, detail: event.detail });
+        return;
+      }
+      handler(event);
     };
 
     let point = null;
@@ -165,9 +231,11 @@
     const settle = () => {
       frame = 0;
       const now = Boolean(point) && Boolean(hover.test(point.x, point.y));
-      if (now === over) return;
+      // Staying off the text is not news. Staying on it can still be a move
+      // from this page into a frame, which is a different cursor root.
+      if (now === over && !now) return;
       over = now;
-      hover.change(over);
+      hover.change(over, point);
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(settle);
@@ -175,7 +243,9 @@
     const onPointerMove = (event) => {
       // A finger has no cursor to change.
       if (event.pointerType === "touch") return;
-      point = { x: event.clientX, y: event.clientY };
+      const at = clientInTop(event);
+      if (!at) return;
+      point = { x: at.x, y: at.y };
       schedule();
     };
     const onScroll = () => {
@@ -188,30 +258,68 @@
       schedule();
     };
 
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("click", onClick);
-    if (hover) {
-      document.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
-      document.addEventListener("pointerout", onPointerOut, { capture: true, passive: true });
-      // Capture, so a scrolling box inside the page counts as well as the page.
-      document.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    }
+    const cleanups = [];
+    const bound = new WeakSet();
+    const bind = (view) => {
+      if (!view || bound.has(view)) return;
+      let doc = null;
+      try {
+        doc = view.document;
+      } catch {
+        return;
+      }
+      if (!doc) return;
+      bound.add(view);
+      view.addEventListener("pointerdown", onPointerDown, true);
+      doc.addEventListener("click", onClick);
+      const drop = [
+        () => view.removeEventListener("pointerdown", onPointerDown, true),
+        () => doc.removeEventListener("click", onClick),
+      ];
+      if (hover) {
+        doc.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
+        doc.addEventListener("pointerout", onPointerOut, { capture: true, passive: true });
+        // Capture, so a scrolling box inside the page counts as well as the page.
+        doc.addEventListener("scroll", onScroll, { capture: true, passive: true });
+        drop.push(() => doc.removeEventListener("pointermove", onPointerMove, true));
+        drop.push(() => doc.removeEventListener("pointerout", onPointerOut, true));
+        drop.push(() => doc.removeEventListener("scroll", onScroll, true));
+      }
+      cleanups.push(() => {
+        for (const undo of drop) undo();
+      });
+      let frames = [];
+      try {
+        frames = doc.querySelectorAll("iframe, frame");
+      } catch {
+        frames = [];
+      }
+      for (const child of frames) {
+        const next = childView(child);
+        if (next) bind(next);
+      }
+    };
+    bind(window);
+    const onLoad = (event) => {
+      const target = event.target;
+      if (!target || (target.tagName !== "IFRAME" && target.tagName !== "FRAME")) return;
+      const next = childView(target);
+      if (next) bind(next);
+    };
+    document.addEventListener("load", onLoad, true);
 
     return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("click", onClick);
+      document.removeEventListener("load", onLoad, true);
+      for (const undo of cleanups) undo();
       // The next read starts without a press behind it, so a first click must
       // not be measured against where a pointer went down during the last one.
       pressedAt = null;
       if (!hover) return;
-      document.removeEventListener("pointermove", onPointerMove, true);
-      document.removeEventListener("pointerout", onPointerOut, true);
-      document.removeEventListener("scroll", onScroll, true);
       cancelAnimationFrame(frame);
       frame = 0;
       if (over) {
         over = false;
-        hover.change(false);
+        hover.change(false, null);
       }
     };
   }

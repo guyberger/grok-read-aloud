@@ -316,7 +316,6 @@ export function dec10Scenarios(ctx) {
     },
     {
       name: "dec10-iframe-click",
-      bug: "A click inside a frame does not move the read",
       async run(repeat) {
         await setTiming({ charSeconds: 0.05 });
         const playing = await play("dec10-iframe-click.html", repeat, { chunkChars: 4000, clickToJump: true }, "INTWO");
@@ -382,17 +381,17 @@ export function dec10Scenarios(ctx) {
           wordMoved,
         });
         if (repeat === 1) await screenshot("dec10-iframe-click.png").catch(() => {});
-        const reproduced =
+        const jumped =
           point.shown &&
           point.hit.includes("INTWO") &&
-          cursor.cursor !== "pointer" &&
-          !wordMoved &&
+          cursor.cursor === "pointer" &&
+          wordMoved &&
           after.status === "playing" &&
           before.status === "playing";
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `cursor stayed ${cursor.cursor} and the word moved from "${before.word}" to "${after.word}" inside the same sentence`
+          ok: jumped,
+          detail: jumped
+            ? `hand cursor and the click moved the read to "${after.word}"`
             : `shown ${point.shown} hit ${point.hit} cursor ${cursor.cursor} marked ${cursor.marked} before "${before.word}" after "${after.word}"`,
           evidence: path,
         };
@@ -400,7 +399,6 @@ export function dec10Scenarios(ctx) {
     },
     {
       name: "dec10-iframe-follow",
-      bug: "Following the voice leaves a framed word outside the frame",
       async run(repeat) {
         await setTiming({ charSeconds: 0.012 });
         await applySettings({ chunkChars: 4000, rate: 2, autoScroll: true, clickToJump: true });
@@ -459,11 +457,11 @@ export function dec10Scenarios(ctx) {
         const path = save(`dec10-iframe-follow-${repeat}.json`, { seed: SEED, before, started: started.status, seen, visible });
         if (repeat === 1) await screenshot("dec10-iframe-follow.png").catch(() => {});
         const setup = before.extracted && before.top > before.frameHeight + 12 && before.top < before.docHeight;
-        const reproduced = setup && started.status === "playing" && Boolean(seen?.onMid) && !visible && seen.scrollTop === 0;
+        const followed = setup && started.status === "playing" && visible;
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `highlighted "${seen.word}" at ${seen.wordTop}px while the ${seen.frameHeight}px frame stayed at scroll ${seen.scrollTop}`
+          ok: followed,
+          detail: followed
+            ? `frame scrolled to ${seen.scrollTop} so "${seen.word}" sat at ${seen.midTop}px in the ${seen.frameHeight}px window`
             : `setup ${setup} status ${started.status} visible ${visible} before ${JSON.stringify(before)} seen ${JSON.stringify(seen)}`,
           evidence: path,
         };
