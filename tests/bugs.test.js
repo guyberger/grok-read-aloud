@@ -347,6 +347,9 @@ const SCALED_TEXT_BUG = "Text scaled to nothing is still read aloud";
 const CLOSED_SHADOW_BUG = "A closed shadow host reads hidden light text instead of the words on screen";
 const PRESERVED_BREAK_BUG = "A preserved line break is spoken as a space";
 const IFRAME_ARTICLE_BUG = "A same-origin iframe article is skipped and only the outer caption is read";
+const FRAME_CUTOFF_BUG = "A long article in a frame is cut off past the outer page";
+const FRAME_CLICK_BUG = "A click inside a frame does not move the read";
+const FRAME_FOLLOW_BUG = "Following the voice leaves a framed word outside the frame";
 const OFFSET_TIMESTAMPS_BUG = "Timestamps that start after the audio leave the spoken words unhighlighted";
 const LINK_MAIN_BUG = "A link-heavy story in main is skipped for a plainer article below";
 const TABLE_MAIN_BUG = "A data table in main is skipped for a plainer article below";
@@ -1486,6 +1489,171 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.match(result.text, /INNERTOKEN/);
       assert.equal(result.inFrame, true, result.word);
       assert.match(result.word, /INNERTOKEN/);
+    }
+  });
+
+  function longFrameMarkup() {
+    const paragraphs = Array.from({ length: 24 }, (_, index) => {
+      const token = index === 0 ? "NEARTOKEN" : index === 20 ? "FARTOKEN" : `P${index}TOKEN`;
+      return `<p id="p${index}" style="margin:0 0 28px">${token} the framed keeper writes line ${index} about the sluice and the wheel.</p>`;
+    }).join("");
+    return `<!DOCTYPE html><html><body style="margin:0;font:18px/28px Georgia,serif">${paragraphs}</body></html>`;
+  }
+
+  async function readLongFrame() {
+    const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+    pages.push(page);
+    const markup = longFrameMarkup();
+    return page.evaluate(`
+      (async () => {
+        document.body.innerHTML = '<p id="caption">CAPTIONTOKEN the outside line only names the frame.</p>';
+        const frame = document.createElement("iframe");
+        frame.id = "frame";
+        frame.style.cssText = "width:640px;height:160px;border:0;display:block";
+        document.body.append(frame);
+        frame.contentDocument.open();
+        frame.contentDocument.write(${JSON.stringify(markup)});
+        frame.contentDocument.close();
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const far = frame.contentDocument.getElementById("p20");
+        const farBox = far.getBoundingClientRect();
+        const docHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+        const text = globalThis.__readAloud.extract.extract("page")?.text || "";
+        return {
+          farTop: Math.round(farBox.top),
+          farHeight: Math.round(farBox.height),
+          docHeight,
+          frameHeight: frame.clientHeight,
+          scrollHeight: frame.contentDocument.documentElement.scrollHeight,
+          hasNear: text.includes("NEARTOKEN"),
+          hasFar: text.includes("FARTOKEN"),
+          tail: text.slice(-80),
+        };
+      })()
+    `);
+  }
+
+  test("a framed line below the outer page is still inside the frame", { skip }, async () => {
+    const result = await readLongFrame();
+    assert.equal(result.hasNear, true, result.tail);
+    assert.ok(result.farTop > result.docHeight + 8, JSON.stringify(result));
+    assert.ok(result.farTop + result.farHeight <= result.scrollHeight + 2, JSON.stringify(result));
+    assert.ok(result.frameHeight > 0 && result.frameHeight < result.farTop, JSON.stringify(result));
+  });
+
+  test(FRAME_CUTOFF_BUG, { skip, todo: true }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await readLongFrame();
+      assert.equal(result.hasNear, true, result.tail);
+      assert.ok(result.farTop > result.docHeight + 8, JSON.stringify(result));
+      assert.equal(result.hasFar, true, result.tail);
+    }
+  });
+
+  async function frameClickProbe() {
+    const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+    pages.push(page);
+    const inner = `<!DOCTYPE html><html><body style="margin:0;font:18px/1.5 Georgia,serif"><p id="in1">INONE the framed first sentence stays at the top of the frame.</p><p id="in2">INTWO the framed second sentence is the click that should move the read.</p></body></html>`;
+    return page.evaluate(`
+      (async () => {
+        document.body.innerHTML = '<p id="out1">OUTONE the outer caption starts the read before the frame.</p><p id="out2">OUTTWO the outer second sentence is a click target on this page.</p>';
+        const frame = document.createElement("iframe");
+        frame.id = "frame";
+        frame.style.cssText = "width:640px;height:220px;border:0;display:block";
+        document.body.append(frame);
+        frame.contentDocument.open();
+        frame.contentDocument.write(${JSON.stringify(inner)});
+        frame.contentDocument.close();
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const doc = globalThis.__readAloud.extract.extract("page");
+        const text = doc?.text || "";
+        const pointFor = (rect, host) => ({
+          x: host.left + rect.left + 24,
+          y: host.top + rect.top + Math.max(4, rect.height / 2),
+        });
+        const host = frame.getBoundingClientRect();
+        const outerRect = document.getElementById("out2").getBoundingClientRect();
+        const innerRect = frame.contentDocument.getElementById("in2").getBoundingClientRect();
+        const outerPoint = pointFor(outerRect, { left: 0, top: 0 });
+        const framePoint = pointFor(innerRect, host);
+        const outerIndex = globalThis.__readAloud.extract.charIndexFromPoint(doc, outerPoint.x, outerPoint.y);
+        const frameIndex = globalThis.__readAloud.extract.charIndexFromPoint(doc, framePoint.x, framePoint.y);
+        return {
+          textHasBoth: text.includes("OUTTWO") && text.includes("INTWO"),
+          shown: innerRect.height > 2 && innerRect.top >= 0 && innerRect.bottom <= frame.clientHeight + 1,
+          outerIndex,
+          outerSlice: outerIndex >= 0 ? text.slice(outerIndex, outerIndex + 12) : "",
+          frameIndex,
+          frameSlice: frameIndex >= 0 ? text.slice(frameIndex, frameIndex + 12) : "",
+        };
+      })()
+    `);
+  }
+
+  test("a point on the outer caption resolves inside that caption", { skip }, async () => {
+    const result = await frameClickProbe();
+    assert.equal(result.textHasBoth, true);
+    assert.ok(result.outerIndex >= 0, JSON.stringify(result));
+    assert.match(result.outerSlice, /TTWO|OUTTWO|outer/);
+  });
+
+  test(FRAME_CLICK_BUG, { skip, todo: true }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await frameClickProbe();
+      assert.equal(result.shown, true, JSON.stringify(result));
+      assert.equal(result.textHasBoth, true, JSON.stringify(result));
+      assert.ok(result.frameIndex >= 0, JSON.stringify(result));
+      assert.match(result.frameSlice, /INTWO/);
+    }
+  });
+
+  async function frameFollowProbe() {
+    const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "highlight.js"]));
+    pages.push(page);
+    const inner = `<!DOCTYPE html><html><body style="margin:0;font:18px/28px Georgia,serif"><p id="near" style="margin:0;min-height:240px">NEARTOKEN the sluice stays shut while the keeper walks the dam.</p><p id="mid" style="margin:0">MIDTOKEN the framed line below the frame window should scroll into view.</p></body></html>`;
+    return page.evaluate(`
+      (async () => {
+        document.body.innerHTML = '<p>CAPTIONTOKEN the outside line only names the frame.</p>';
+        const frame = document.createElement("iframe");
+        frame.id = "frame";
+        frame.style.cssText = "width:640px;height:140px;border:0;display:block";
+        document.body.append(frame);
+        frame.contentDocument.open();
+        frame.contentDocument.write(${JSON.stringify(inner)});
+        frame.contentDocument.close();
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const mid = frame.contentDocument.getElementById("mid");
+        const before = mid.getBoundingClientRect();
+        const range = frame.contentDocument.createRange();
+        range.selectNodeContents(mid);
+        const scrollBefore = frame.contentDocument.scrollingElement.scrollTop;
+        globalThis.__readAloud.highlight.scrollTo(range);
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const after = mid.getBoundingClientRect();
+        return {
+          frameHeight: frame.clientHeight,
+          beforeTop: Math.round(before.top),
+          afterTop: Math.round(after.top),
+          afterBottom: Math.round(after.bottom),
+          scrollBefore,
+          scrollAfter: frame.contentDocument.scrollingElement.scrollTop,
+        };
+      })()
+    `);
+  }
+
+  test("a framed line below the frame window has a box to follow", { skip }, async () => {
+    const result = await frameFollowProbe();
+    assert.ok(result.frameHeight > 40, JSON.stringify(result));
+    assert.ok(result.beforeTop > result.frameHeight + 8, JSON.stringify(result));
+  });
+
+  test(FRAME_FOLLOW_BUG, { skip, todo: true }, async () => {
+    for (let run = 0; run < 2; run += 1) {
+      const result = await frameFollowProbe();
+      assert.ok(result.beforeTop > result.frameHeight + 8, JSON.stringify(result));
+      const visible = result.afterTop >= -8 && result.afterBottom <= result.frameHeight + 8;
+      assert.equal(visible, true, JSON.stringify(result));
     }
   });
 
