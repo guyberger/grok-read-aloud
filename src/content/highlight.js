@@ -68,6 +68,7 @@
   const SHADOW_HIGHLIGHT_CSS = `
     ::highlight(${SENTENCE_KEY}) { background-color: var(--read-aloud-sentence-bg, rgba(255, 211, 77, 0.22)); }
     ::highlight(${WORD_KEY}) { background-color: var(--read-aloud-word-bg, #ffd34d); color: var(--read-aloud-word-fg, #141414); }
+    [data-read-aloud-jump] { cursor: pointer; }
   `;
   let shadowSheet = null;
   const shadowRegistries = new Set();
@@ -364,14 +365,103 @@
   }
 
   /** Whether `range` is already where a following read would keep it. */
-  function inBand(range) {
-    const rect = boxOf(range);
-    return Boolean(rect) && withinBand(rect) && !clippedByScrollport(range);
+  /** The frame window a range is laid out in, or null when it is this page. */
+  function frameView(range) {
+    const view = range?.startContainer?.ownerDocument?.defaultView;
+    if (!view || view === window) return null;
+    return view;
   }
 
-  /** Keep the spoken word inside a comfortable band, including in a nested scroller. */
+  /**
+   * Scroll `view` until `rect` sits inside it.
+   *
+   * A frame's viewport is the scrollport for the document it shows. It is
+   * not an element with `overflow: auto`, so the walk that finds those
+   * boxes never sees it, and the spoken line stays below the frame.
+   */
+  function scrollViewport(view, rect, word) {
+    const scrolling = view.document.scrollingElement || view.document.documentElement;
+    if (!scrolling || !rect || (rect.width === 0 && rect.height === 0)) return;
+    const height = view.innerHeight;
+    const width = view.innerWidth;
+    if (rect.height > 0) {
+      if (rect.top < 0) scrolling.scrollTop += rect.top;
+      else if (rect.bottom > height) {
+        if (rect.height <= height + 1) scrolling.scrollTop += rect.bottom - height;
+        else {
+          const line = word || rect;
+          if (line.bottom > height) scrolling.scrollTop += line.bottom - height;
+          else if (line.top < 0) scrolling.scrollTop += line.top;
+        }
+      }
+    }
+    if (rect.width > 0) {
+      if (rect.left < 0) scrolling.scrollLeft += rect.left;
+      else if (rect.right > width) {
+        if (rect.width <= width + 1) scrolling.scrollLeft += rect.right - width;
+        else {
+          const line = word || rect;
+          if (line.right > width) scrolling.scrollLeft += line.right - width;
+          else if (line.left < 0) scrolling.scrollLeft += line.left;
+        }
+      }
+    }
+  }
+
+  /** Scroll each same-origin frame between the word and this page. */
+  function revealInFrame(range) {
+    const view = frameView(range);
+    if (!view) return;
+    const element = elementOf(range);
+    const target = element?.getBoundingClientRect?.() || range.getBoundingClientRect?.();
+    const word = range.getBoundingClientRect?.();
+    scrollViewport(view, target, word);
+    let current = view;
+    for (let depth = 0; depth < 2 && current && current !== window; depth += 1) {
+      let frame = null;
+      try {
+        frame = current.frameElement;
+      } catch {
+        break;
+      }
+      if (!frame) break;
+      let parent = null;
+      try {
+        parent = current.parent;
+      } catch {
+        break;
+      }
+      if (!parent || parent === window) break;
+      const box = frame.getBoundingClientRect();
+      scrollViewport(parent, box, box);
+      current = parent;
+    }
+  }
+
+  /** Whether the frame window itself is clipping the word. */
+  function clippedByFrame(range) {
+    const view = frameView(range);
+    if (!view) return false;
+    const rect = range.getBoundingClientRect?.();
+    if (!rect || (rect.width === 0 && rect.height === 0)) return false;
+    const slop = 1;
+    return (
+      rect.top < -slop ||
+      rect.bottom > view.innerHeight + slop ||
+      rect.left < -slop ||
+      rect.right > view.innerWidth + slop
+    );
+  }
+
+  function inBand(range) {
+    const rect = boxOf(range);
+    return Boolean(rect) && withinBand(rect) && !clippedByScrollport(range) && !clippedByFrame(range);
+  }
+
+  /** Keep the spoken word inside a comfortable band, including in a nested scroller and a frame. */
   function scrollTo(range) {
     revealInScrollports(range);
+    revealInFrame(range);
     const rect = boxOf(range);
     if (!rect || withinBand(rect)) return;
     window.scrollBy({
@@ -405,6 +495,14 @@
     clear,
     inBand,
     scrollTo,
+    armFrame(view) {
+      if (!view || view === window) return;
+      try {
+        ensureFrameStyle(view);
+      } catch {
+        // The frame can be read and still refuse a style.
+      }
+    },
     notify,
   };
 })(globalThis.__readAloud);

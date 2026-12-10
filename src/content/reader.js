@@ -1298,10 +1298,27 @@
    * A selection read gets no cue: the clickable text is the selection, not the
    * element it happened to be inside.
    */
-  function markClickable(over) {
-    const wanted = over && unwatchClicks && doc?.scope === "page" ? doc.root : null;
+  /**
+   * The element whose cursor should say the words under the pointer are
+   * clickable. On this page that is the element the text came from. Inside
+   * a frame it is that frame's body: the page's cursor does not inherit
+   * across the frame boundary.
+   */
+  function jumpRoot(point) {
+    if (!point || typeof extract.viewAtPoint !== "function") return doc.root;
+    const located = extract.viewAtPoint(point.x, point.y);
+    const view = located?.view;
+    if (!view || view === window) return doc.root;
+    return view.document?.body || doc.root;
+  }
+
+  function markClickable(over, point) {
+    const wanted = over && unwatchClicks && doc?.scope === "page" ? jumpRoot(point) : null;
     if (markedRoot === wanted) return;
     markedRoot?.removeAttribute?.(CLICKABLE);
+    if (wanted?.ownerDocument && wanted.ownerDocument !== document) {
+      highlight.armFrame(wanted.ownerDocument.defaultView);
+    }
     wanted?.setAttribute?.(CLICKABLE, "");
     markedRoot = wanted;
   }

@@ -316,7 +316,6 @@ export function dec10Scenarios(ctx) {
     },
     {
       name: "dec10-iframe-click",
-      bug: "A click inside a frame does not move the read",
       async run(repeat) {
         await setTiming({ charSeconds: 0.05 });
         const playing = await play("dec10-iframe-click.html", repeat, { chunkChars: 4000, clickToJump: true }, "INTWO");
@@ -372,35 +371,47 @@ export function dec10Scenarios(ctx) {
         });
         await sleep(700);
         const after = await probe();
-        const wordMoved = /INTWO|framed second|click that should/.test(after.word || "");
+        // The spoken word now lives in the frame's own highlight registry.
+        // The page's registry no longer has it, which is why `probe` is empty.
+        const framed = await evaluate(`(() => {
+          const view = document.getElementById("frame")?.contentDocument?.defaultView;
+          const wordHL = view?.CSS?.highlights?.get?.("read-aloud-word");
+          const sentenceHL = view?.CSS?.highlights?.get?.("read-aloud-sentence");
+          let word = "";
+          let sentence = "";
+          if (wordHL) for (const range of wordHL) word = range.toString();
+          if (sentenceHL) for (const range of sentenceHL) sentence = range.toString();
+          return { word, sentence };
+        })()`);
+        const spoken = `${framed.word || ""} ${framed.sentence || ""}`.trim() || after.word || "";
+        const wordMoved = /INTWO/.test(spoken);
         const path = save(`dec10-iframe-click-${repeat}.json`, {
           seed: SEED,
           point,
           cursor,
           before: { status: before.status, word: before.word, chunk: before.chunkIndex },
-          after: { status: after.status, word: after.word, chunk: after.chunkIndex },
+          after: { status: after.status, word: after.word, framed, chunk: after.chunkIndex },
           wordMoved,
         });
         if (repeat === 1) await screenshot("dec10-iframe-click.png").catch(() => {});
-        const reproduced =
+        const jumped =
           point.shown &&
           point.hit.includes("INTWO") &&
-          cursor.cursor !== "pointer" &&
-          !wordMoved &&
+          cursor.cursor === "pointer" &&
+          wordMoved &&
           after.status === "playing" &&
           before.status === "playing";
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `cursor stayed ${cursor.cursor} and the word moved from "${before.word}" to "${after.word}" inside the same sentence`
-            : `shown ${point.shown} hit ${point.hit} cursor ${cursor.cursor} marked ${cursor.marked} before "${before.word}" after "${after.word}"`,
+          ok: jumped,
+          detail: jumped
+            ? `hand cursor and the click moved the read to "${spoken}"`
+            : `shown ${point.shown} hit ${point.hit} cursor ${cursor.cursor} marked ${cursor.marked} before "${before.word}" after "${spoken}"`,
           evidence: path,
         };
       },
     },
     {
       name: "dec10-iframe-follow",
-      bug: "Following the voice leaves a framed word outside the frame",
       async run(repeat) {
         await setTiming({ charSeconds: 0.012 });
         await applySettings({ chunkChars: 4000, rate: 2, autoScroll: true, clickToJump: true });
@@ -459,11 +470,11 @@ export function dec10Scenarios(ctx) {
         const path = save(`dec10-iframe-follow-${repeat}.json`, { seed: SEED, before, started: started.status, seen, visible });
         if (repeat === 1) await screenshot("dec10-iframe-follow.png").catch(() => {});
         const setup = before.extracted && before.top > before.frameHeight + 12 && before.top < before.docHeight;
-        const reproduced = setup && started.status === "playing" && Boolean(seen?.onMid) && !visible && seen.scrollTop === 0;
+        const followed = setup && started.status === "playing" && visible;
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `highlighted "${seen.word}" at ${seen.wordTop}px while the ${seen.frameHeight}px frame stayed at scroll ${seen.scrollTop}`
+          ok: followed,
+          detail: followed
+            ? `frame scrolled to ${seen.scrollTop} so "${seen.word}" sat at ${seen.midTop}px in the ${seen.frameHeight}px window`
             : `setup ${setup} status ${started.status} visible ${visible} before ${JSON.stringify(before)} seen ${JSON.stringify(seen)}`,
           evidence: path,
         };
