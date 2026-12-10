@@ -1541,7 +1541,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.ok(result.frameHeight > 0 && result.frameHeight < result.farTop, JSON.stringify(result));
   });
 
-  test(FRAME_CUTOFF_BUG, { skip, todo: true }, async () => {
+  test(FRAME_CUTOFF_BUG, { skip }, async () => {
     for (let run = 0; run < 2; run += 1) {
       const result = await readLongFrame();
       assert.equal(result.hasNear, true, result.tail);

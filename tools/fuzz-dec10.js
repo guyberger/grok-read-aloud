@@ -213,7 +213,6 @@ export function dec10Scenarios(ctx) {
   return [
     {
       name: "dec10-iframe-tail",
-      bug: "A long article in a frame is cut off past the outer page",
       async run(repeat) {
         await applySettings({ chunkChars: 8000, rate: 1, autoScroll: false, clickToJump: true });
         await navigate(`dec10-iframe-long.html?seed=${SEED}&r=${repeat}`);
@@ -252,7 +251,7 @@ export function dec10Scenarios(ctx) {
         const nearRead = extracted.includes("NEARTOKEN") && extracted.includes("CAPTIONTOKEN");
         const farRead = extracted.includes("FARTOKEN");
         const setup = layout.farReachable && layout.farPastOuter && layout.farBelowFrame && layout.near && layout.near.top < layout.frameHeight;
-        const reproduced = setup && started.status === "playing" && nearRead && !farRead;
+        const read = setup && started.status === "playing" && nearRead && farRead;
         const path = save(`dec10-iframe-tail-${repeat}.json`, {
           seed: SEED,
           layout,
@@ -268,9 +267,9 @@ export function dec10Scenarios(ctx) {
         });
         if (repeat === 1) await screenshot("dec10-iframe-tail.png").catch(() => {});
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `spoke NEARTOKEN and stopped before FARTOKEN, which sits at ${layout.far.top}px in a ${layout.frameHeight}px frame on a ${layout.docHeight}px page`
+          ok: read,
+          detail: read
+            ? `read NEARTOKEN and FARTOKEN, which sits at ${layout.far.top}px in a ${layout.frameHeight}px frame on a ${layout.docHeight}px page`
             : `setup ${setup} status ${started.status} near ${nearRead} far ${farRead} layout ${JSON.stringify(layout)}`,
           evidence: path,
         };
@@ -586,10 +585,23 @@ export function dec10Scenarios(ctx) {
         await sleep(400);
         const second = await openPopup();
         try {
-          const again = await second.popup.evaluate(`({
-            state: document.getElementById("status")?.dataset.state || "",
-            rate: document.getElementById("rate-value")?.textContent || "",
-            toggle: document.getElementById("toggle-label")?.textContent || "",
+          // The cached paint says "playing" before the live speed arrives, and
+          // that first paint still shows the markup's 1.0×. The live rate is
+          // what this checks, so wait until it lands or the wait runs out.
+          const again = await second.popup.evaluate(`new Promise((resolve) => {
+            const deadline = performance.now() + 1500;
+            const sample = () => ({
+              state: document.getElementById("status")?.dataset.state || "",
+              rate: document.getElementById("rate-value")?.textContent || "",
+              toggle: document.getElementById("toggle-label")?.textContent || "",
+            });
+            const tick = () => {
+              const value = sample();
+              if (value.state === "playing" && value.rate.startsWith("2")) return resolve(value);
+              if (performance.now() >= deadline) return resolve(value);
+              setTimeout(tick, 40);
+            };
+            tick();
           })`);
           const reader = await probe();
           const path = save(`dec10-popup-reopen-${repeat}.json`, { seed: SEED, opened, paint, again, reader: { status: reader.status, rate: reader.rate, word: reader.word } });
