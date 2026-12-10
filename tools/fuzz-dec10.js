@@ -371,13 +371,26 @@ export function dec10Scenarios(ctx) {
         });
         await sleep(700);
         const after = await probe();
-        const wordMoved = /INTWO|framed second|click that should/.test(after.word || "");
+        // The spoken word now lives in the frame's own highlight registry.
+        // The page's registry no longer has it, which is why `probe` is empty.
+        const framed = await evaluate(`(() => {
+          const view = document.getElementById("frame")?.contentDocument?.defaultView;
+          const wordHL = view?.CSS?.highlights?.get?.("read-aloud-word");
+          const sentenceHL = view?.CSS?.highlights?.get?.("read-aloud-sentence");
+          let word = "";
+          let sentence = "";
+          if (wordHL) for (const range of wordHL) word = range.toString();
+          if (sentenceHL) for (const range of sentenceHL) sentence = range.toString();
+          return { word, sentence };
+        })()`);
+        const spoken = `${framed.word || ""} ${framed.sentence || ""}`.trim() || after.word || "";
+        const wordMoved = /INTWO/.test(spoken);
         const path = save(`dec10-iframe-click-${repeat}.json`, {
           seed: SEED,
           point,
           cursor,
           before: { status: before.status, word: before.word, chunk: before.chunkIndex },
-          after: { status: after.status, word: after.word, chunk: after.chunkIndex },
+          after: { status: after.status, word: after.word, framed, chunk: after.chunkIndex },
           wordMoved,
         });
         if (repeat === 1) await screenshot("dec10-iframe-click.png").catch(() => {});
@@ -391,8 +404,8 @@ export function dec10Scenarios(ctx) {
         return {
           ok: jumped,
           detail: jumped
-            ? `hand cursor and the click moved the read to "${after.word}"`
-            : `shown ${point.shown} hit ${point.hit} cursor ${cursor.cursor} marked ${cursor.marked} before "${before.word}" after "${after.word}"`,
+            ? `hand cursor and the click moved the read to "${spoken}"`
+            : `shown ${point.shown} hit ${point.hit} cursor ${cursor.cursor} marked ${cursor.marked} before "${before.word}" after "${spoken}"`,
           evidence: path,
         };
       },
