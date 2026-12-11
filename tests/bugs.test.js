@@ -4028,6 +4028,77 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       assert.equal(result.text.includes("FLATTOKEN"), false, result.text);
     }
   });
+
+  const REWRITE_HIGHLIGHT_BUG =
+    "Rewriting a sentence in place highlights slices of the new text while the old audio plays";
+
+  test("a playing highlight is a word from the sentence", { skip }, async () => {
+    const page = await openReader();
+    await page.evaluate(`
+      document.body.innerHTML = '<article><p id="live">The mill wheel turns while the keeper watches the pond fill through the sluice.</p></article>';
+      globalThis.__audioSeconds = 4;
+    `);
+    await page.evaluate(`globalThis.__send({ type: "start", scope: "page", from: "start" })`);
+    const seen = await page.evaluate(`(async () => {
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const snap = globalThis.__readAloud.reader.snapshot();
+        const highlight = CSS.highlights?.get?.("read-aloud-word");
+        let word = "";
+        if (highlight) for (const range of highlight) word = range.toString();
+        if (snap.status === "playing" && word) return { status: snap.status, word };
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      }
+      return { status: globalThis.__readAloud.reader.snapshot().status, word: "" };
+    })()`);
+    assert.equal(seen.status, "playing", JSON.stringify(seen));
+    assert.match(seen.word, /The|mill|wheel|turns|keeper|pond|sluice/);
+  });
+
+  test(REWRITE_HIGHLIGHT_BUG, { todo: true, skip }, async () => {
+    const problems = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openReader();
+      const result = await page.evaluate(`(async () => {
+        document.body.innerHTML = '<article><p id="live">The mill wheel turns while the keeper watches the pond fill through the sluice.</p></article>';
+        globalThis.__audioSeconds = 4;
+        await globalThis.__send({ type: "start", scope: "page", from: "start" });
+        const deadline = Date.now() + 5000;
+        let spoken = "";
+        while (Date.now() < deadline) {
+          const snap = globalThis.__readAloud.reader.snapshot();
+          const highlight = CSS.highlights?.get?.("read-aloud-word");
+          let word = "";
+          if (highlight) for (const range of highlight) word = range.toString();
+          if (snap.status === "playing" && word) {
+            spoken = document.getElementById("live").textContent;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        }
+        const node = document.getElementById("live").firstChild;
+        node.data = "REWRITETOKEN zzqvx replaced every glyph in this sentence while the old audio kept going.";
+        const visible = node.data;
+        const words = [];
+        const end = Date.now() + 1200;
+        while (Date.now() < end) {
+          const snap = globalThis.__readAloud.reader.snapshot();
+          const highlight = CSS.highlights?.get?.("read-aloud-word");
+          let word = "";
+          if (highlight) for (const range of highlight) word = range.toString();
+          if (word && words.at(-1) !== word) words.push({ word, status: snap.status });
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        }
+        const mismatch = words.filter(
+          (entry) => entry.status === "playing" && entry.word.length > 3 && !spoken.includes(entry.word) && visible.includes(entry.word),
+        );
+        return { spoken, mismatch: mismatch.map((entry) => entry.word), status: words.at(-1)?.status || "" };
+      })()`);
+      if (!result.spoken) problems.push(`run ${run} never started`);
+      else if (result.mismatch.length) problems.push(`run ${run} ${result.mismatch.slice(0, 4).join(" | ")}`);
+    }
+    assert.equal(problems.length, 0, problems.join("\n"));
+  });
 });
 
 const POPUP_STUB = `
