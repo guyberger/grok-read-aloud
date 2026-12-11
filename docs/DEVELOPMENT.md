@@ -122,8 +122,11 @@ the page was read. A text node rewritten in place stays connected, so the
 audio already fetched keeps playing, but a span whose glyphs changed is not
 highlighted — including the word that was on screen at the moment of the
 write, not only the ones the playhead reaches afterwards. A word whose
-characters are still there keeps its highlight. Clicking the replacement
-does not jump, because those glyphs are not the words being spoken.
+characters are still there keeps its highlight, including when one insertion
+or deletion in front of it moved the word along the same text node. Clicking
+that word still jumps. Clicking the edited stretch does not, because those
+glyphs are not the words being spoken. Two separate edits in one node are
+not untangled.
 
 Audio is requested as MP3 at 24 kHz / 64 kbps — the bitrate the API documents as
 good for speech — which keeps each chunk small enough to pass cheaply between

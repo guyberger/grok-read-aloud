@@ -4193,11 +4193,22 @@
     if (!span) return -1;
 
     const slice = doc.slices[sliceIndex];
-    const wanted = Math.min(Math.max(offset, slice.start), slice.end - 1);
-    // A click on glyphs that replaced the ones we read is not a click on
-    // those words. The offset still falls inside the node; the character
-    // there is a different one.
-    if (!offsetHolds(slice, wanted)) return -1;
+    // A click lands on the live string. An insertion or deletion in front of
+    // a word moves that word, and the offset the click reports is the new
+    // one. Map it back onto the string the page was read from when the head
+    // or the tail is still intact. A click inside the edited stretch is not
+    // a click on a word being spoken.
+    let wanted = offset;
+    if (slice.taken != null && slice.node?.nodeType === Node.TEXT_NODE && slice.node.data !== slice.taken) {
+      const original = takenOffset(slice.taken, slice.node.data, offset);
+      if (original < 0) return -1;
+      wanted = original;
+    }
+    wanted = Math.min(Math.max(wanted, slice.start), slice.end - 1);
+    if (!offsetHolds(slice, wanted) && slice.node?.data === slice.taken) return -1;
+    if (slice.taken != null && slice.node?.nodeType === Node.TEXT_NODE && slice.node.data !== slice.taken) {
+      if (wanted < 0 || wanted >= slice.taken.length || slice.node.data[offset] !== slice.taken[wanted]) return -1;
+    }
 
     // Offsets rise across a slice's characters, with the separating space
     // sharing the offset of the character it precedes — so the last entry at
@@ -4419,6 +4430,76 @@
   }
 
   /**
+   * The one edit that turns `taken` into `live`, as an unchanged head, an
+   * unchanged tail, and how far the tail moved.
+   *
+   * Two edits in the same node look like one change covering everything
+   * between them. A word in that stretch is not mapped: guessing which copy
+   * it became would highlight the wrong glyphs.
+   */
+  function editShift(taken, live) {
+    const limit = Math.min(taken.length, live.length);
+    let prefix = 0;
+    while (prefix < limit && taken[prefix] === live[prefix]) prefix += 1;
+    let suffix = 0;
+    while (
+      suffix < limit - prefix &&
+      taken[taken.length - 1 - suffix] === live[live.length - 1 - suffix]
+    ) {
+      suffix += 1;
+    }
+    return { prefix, suffix, delta: live.length - taken.length };
+  }
+
+  /** Where a character of `taken` sits in `live`, or -1 when the edit covers it. */
+  function liveOffset(taken, live, offset) {
+    const { prefix, suffix, delta } = editShift(taken, live);
+    if (offset < prefix) return offset;
+    if (suffix > 0 && offset >= taken.length - suffix) return offset + delta;
+    return -1;
+  }
+
+  /** Where a character of `live` sat in `taken`, or -1 when it is part of the edit. */
+  function takenOffset(taken, live, offset) {
+    if (offset < 0 || offset >= live.length) return -1;
+    const { prefix, suffix, delta } = editShift(taken, live);
+    if (offset < prefix) return offset;
+    if (suffix > 0 && offset >= live.length - suffix) return offset - delta;
+    return -1;
+  }
+
+  /**
+   * A range for the same glyphs after one insertion or deletion moved them.
+   *
+   * The span has to sit in one text node, and every character of it has to
+   * fall in the unchanged head or the unchanged tail. The live slice is
+   * checked against the original before the range is returned.
+   */
+  function relocatedRange(startSlice, endSlice, startOffset, endOffset) {
+    if (!startSlice || startSlice !== endSlice) return null;
+    if (startSlice.box || startSlice.taken == null) return null;
+    const node = startSlice.node;
+    if (!node || node.nodeType !== Node.TEXT_NODE) return null;
+    if (endOffset <= startOffset) return null;
+    const taken = startSlice.taken;
+    const live = node.data;
+    const mappedStart = liveOffset(taken, live, startOffset);
+    const mappedLast = liveOffset(taken, live, endOffset - 1);
+    if (mappedStart < 0 || mappedLast < 0) return null;
+    const mappedEnd = mappedLast + 1;
+    if (mappedEnd > live.length) return null;
+    if (taken.slice(startOffset, endOffset) !== live.slice(mappedStart, mappedEnd)) return null;
+    const range = node.ownerDocument.createRange();
+    try {
+      range.setStart(node, mappedStart);
+      range.setEnd(node, mappedEnd);
+    } catch {
+      return null;
+    }
+    return range;
+  }
+
+  /**
    * Whether the glyphs extracted for [start, end) are still in the nodes
    * the offsets name.
    *
@@ -4440,7 +4521,7 @@
 
   /** One range for [start, end), or null when those characters share no node. */
   function buildRange(doc, start, end) {
-    if (!textHolds(doc, start, end)) return null;
+    const held = textHolds(doc, start, end);
     const { charNodes, charOffsets, slices } = doc;
     let from = start;
     while (from < end && charNodes[from] < 0) from += 1;
@@ -4450,6 +4531,9 @@
 
     const startSlice = slices[charNodes[from]];
     const endSlice = slices[charNodes[to]];
+    if (!held) {
+      return relocatedRange(startSlice, endSlice, charOffsets[from], charOffsets[to] + 1);
+    }
     const owner = (startSlice.box || startSlice.node)?.ownerDocument || document;
     const endOwner = (endSlice.box || endSlice.node)?.ownerDocument || document;
     if (owner !== endOwner) return null;

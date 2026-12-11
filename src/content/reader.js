@@ -726,7 +726,10 @@
    */
   function spanHolds(span) {
     if (!span || !doc?.mapped || !doc.slices?.length) return true;
-    return extract.textHolds(doc, span.start, span.end);
+    if (extract.textHolds(doc, span.start, span.end)) return true;
+    // An insertion or deletion in front of the word moves it. The range is
+    // rebuilt there when the glyphs are still the ones being spoken.
+    return (extract.rangesFor?.(doc, span.start, span.end) ?? []).length > 0;
   }
 
   /** The text node a span was read from, or null when it has none. */

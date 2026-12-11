@@ -4100,6 +4100,44 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     }
     assert.equal(problems.length, 0, problems.join("\n"));
   });
+
+  test("an insertion in front of a later word keeps the highlight on the words being spoken", { skip }, async () => {
+    const page = await openReader();
+    const result = await page.evaluate(`(async () => {
+      const sentence = "The mill wheel turns while the keeper watches the pond fill through the sluice.";
+      document.body.innerHTML = '<article><p id="live">' + sentence + '</p></article>';
+      globalThis.__audioSeconds = 2;
+      await globalThis.__send({ type: "start", scope: "page", from: "start" });
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const snap = globalThis.__readAloud.reader.snapshot();
+        const highlight = CSS.highlights?.get?.("read-aloud-word");
+        let word = "";
+        if (highlight) for (const range of highlight) word = range.toString();
+        if (snap.status === "playing" && word) break;
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+      const node = document.getElementById("live").firstChild;
+      node.data = "The great " + sentence.slice(4);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const words = [];
+      const end = Date.now() + 1500;
+      while (Date.now() < end) {
+        const snap = globalThis.__readAloud.reader.snapshot();
+        const highlight = CSS.highlights?.get?.("read-aloud-word");
+        let word = "";
+        if (highlight) for (const range of highlight) word = range.toString();
+        if (word && words.at(-1) !== word) words.push({ word, status: snap.status });
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      }
+      const spoken = words.filter((entry) => entry.status === "playing" && sentence.includes(entry.word) && entry.word.length > 3);
+      const foreign = words.filter((entry) => entry.status === "playing" && entry.word.length > 3 && !sentence.includes(entry.word));
+      return { spoken: spoken.map((entry) => entry.word), foreign: foreign.map((entry) => entry.word), status: words.at(-1)?.status || "" };
+    })()`);
+    assert.equal(result.foreign.length, 0, result.foreign.join(" | "));
+    assert.ok(result.spoken.length > 0, JSON.stringify(result));
+    assert.equal(result.status, "playing", JSON.stringify(result));
+  });
 });
 
 const POPUP_STUB = `
