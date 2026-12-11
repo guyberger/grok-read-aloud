@@ -116,7 +116,14 @@ sends `text_normalization: false` so that mirroring stays exact. Alignment
 walks code points, not UTF-16 indices, and diffs the two sequences, so a long
 run of symbols cannot knock the highlight off the words that follow. It groups
 the resulting spans into words and maps each word back to a DOM range. That is
-what makes the highlight land on the right word rather than drifting.
+what makes the highlight land on the right word rather than drifting. The
+offset is kept only while that node still holds the character it held when
+the page was read. A text node rewritten in place stays connected, so the
+audio already fetched keeps playing, but a span whose glyphs changed is not
+highlighted — including the word that was on screen at the moment of the
+write, not only the ones the playhead reaches afterwards. A word whose
+characters are still there keeps its highlight. Clicking the replacement
+does not jump, because those glyphs are not the words being spoken.
 
 Audio is requested as MP3 at 24 kHz / 64 kbps — the bitrate the API documents as
 good for speech — which keeps each chunk small enough to pass cheaply between

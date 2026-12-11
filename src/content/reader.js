@@ -168,6 +168,12 @@
   let lastWord = -1;
   let lastSentence = -1;
   let lastPaintKey = "";
+  // Whether the span last painted still holds the glyphs it was read from.
+  // A rewrite of the text node flips this without moving the playhead, which
+  // is the only other reason to touch the highlight.
+  let wordHolds = true;
+  let sentenceHolds = true;
+  let textWatch = null;
 
   /**
    * Status changes only through the transport. `apply` copies the result back
@@ -525,6 +531,8 @@
       state.aligned = entry.timeline.aligned;
       lastWord = -1;
       lastSentence = -1;
+      wordHolds = true;
+      sentenceHolds = true;
 
       audio.setRate(settings.rate);
       if (startTime > 0) audio.seek(startTime);
@@ -670,7 +678,8 @@
    * the extraction pointing at nodes that are no longer on the page. The
    * voice would keep reading those words, and the highlight would sit on a
    * node the listener cannot see. An edit that rewrites a text node in place
-   * leaves the node connected, and that read carries on.
+   * leaves the node connected, so the read carries on. The highlight for a
+   * span whose glyphs changed is dropped separately, in `paintPlayhead`.
    */
   function readStillOnPage() {
     if (!doc?.mapped) return true;
@@ -681,6 +690,10 @@
       if (span) {
         const range = rangeOf(span);
         if (range) return Boolean(range.startContainer?.isConnected);
+        // A rewrite makes the range unusable, which is not the same as the
+        // node leaving the page. The node the offsets name is what decides.
+        const node = nodeOfSpan(span);
+        if (node) return Boolean(node.isConnected);
       }
     }
     const slices = doc.slices;
@@ -705,6 +718,33 @@
   }
 
   /**
+   * Whether `span` still names the glyphs that were read.
+   *
+   * Text fetched from outside the page has no nodes to drift, and an empty
+   * extraction has nothing to compare. Everything else is an offset into a
+   * text node that the page can rewrite without disconnecting it.
+   */
+  function spanHolds(span) {
+    if (!span || !doc?.mapped || !doc.slices?.length) return true;
+    return extract.textHolds(doc, span.start, span.end);
+  }
+
+  /** The text node a span was read from, or null when it has none. */
+  function nodeOfSpan(span) {
+    const nodes = doc?.charNodes;
+    const slices = doc?.slices;
+    if (!span || !nodes || !slices) return null;
+    const last = Math.min(span.end, nodes.length);
+    for (let i = Math.max(0, span.start); i < last; i += 1) {
+      const sliceIndex = nodes[i];
+      if (sliceIndex < 0) continue;
+      const node = slices[sliceIndex]?.node;
+      if (node) return node;
+    }
+    return null;
+  }
+
+  /**
    * Paint the word the engine is actually on. Used by the frame loop and by
    * a pause or a failure, which both stop the clock and then need the
    * highlight to agree with where it stopped — including while the status is
@@ -715,28 +755,72 @@
     const time = player.getTime();
     const wordIndex = util.lastAtOrBefore(timeline.words, time);
     const sentenceIndex = util.lastAtOrBefore(timeline.sentences, time);
+    const wordStill = spanHolds(wordIndex >= 0 ? timeline.words[wordIndex] : null);
+    const sentenceStill = spanHolds(sentenceIndex >= 0 ? timeline.sentences[sentenceIndex] : null);
 
     const paintKey = `${Math.round(window.scrollY)}:${window.innerWidth}`;
     const moved = wordIndex !== lastWord || sentenceIndex !== lastSentence;
     const needsRepaint = !highlight.supportsHighlightApi && paintKey !== lastPaintKey;
-    if (!moved && !needsRepaint) return;
+    const holdChanged = wordStill !== wordHolds || sentenceStill !== sentenceHolds;
+    if (!moved && !needsRepaint && !holdChanged) return;
 
     lastPaintKey = paintKey;
     if (moved) rememberPosition();
-    const wordRanges = wordIndex >= 0 ? rangesOf(timeline.words[wordIndex]) : [];
-    const sentenceRanges = sentenceIndex >= 0 ? rangesOf(timeline.sentences[sentenceIndex]) : [];
+    const wordRanges = wordStill && wordIndex >= 0 ? rangesOf(timeline.words[wordIndex]) : [];
+    const sentenceRanges = sentenceStill && sentenceIndex >= 0 ? rangesOf(timeline.sentences[sentenceIndex]) : [];
     const wordRange = wordRanges[0] ?? null;
 
-    if (sentenceIndex !== lastSentence || needsRepaint) highlight.setSentence(sentenceRanges);
-    if (wordIndex !== lastWord || needsRepaint) highlight.setWord(wordRanges);
+    if (sentenceIndex !== lastSentence || needsRepaint || sentenceStill !== sentenceHolds) {
+      highlight.setSentence(sentenceRanges);
+    }
+    if (wordIndex !== lastWord || needsRepaint || wordStill !== wordHolds) highlight.setWord(wordRanges);
 
-    if (moved && wordIndex !== lastWord && settings.autoScroll && wordRange) {
+    if (moved && wordStill && wordIndex !== lastWord && settings.autoScroll && wordRange) {
       // Only while the view is the read's. A listener who has scrolled away
       // keeps it until the word they scrolled to is the word being spoken.
       if (view.wants(highlight.inBand(wordRange))) highlight.scrollTo(wordRange);
     }
     lastWord = wordIndex;
     lastSentence = sentenceIndex;
+    wordHolds = wordStill;
+    sentenceHolds = sentenceStill;
+  }
+
+  /**
+   * Notice a text node change without waiting for the next frame.
+   *
+   * The range already painted is live, so the rewrite shows up in it before
+   * the playhead moves. Paused playback has no frame loop to notice with,
+   * and a same-origin frame is its own document. The check itself is the
+   * same one the frame loop runs: only a span whose glyphs changed is cleared.
+   */
+  function watchText() {
+    unwatchText();
+    if (!doc?.slices?.length || typeof MutationObserver !== "function") return;
+    const roots = new Set();
+    for (let i = 0; i < doc.slices.length; i += 1) {
+      const node = doc.slices[i]?.node;
+      if (!node) continue;
+      const root = node.getRootNode?.() || node.ownerDocument;
+      if (root) roots.add(root);
+    }
+    if (!roots.size) return;
+    textWatch = new MutationObserver(() => {
+      if ((state.status !== "playing" && state.status !== "paused") || !timeline || !player) return;
+      paintPlayhead();
+    });
+    for (const root of roots) {
+      try {
+        textWatch.observe(root, { characterData: true, subtree: true });
+      } catch {
+        // The frame has gone.
+      }
+    }
+  }
+
+  function unwatchText() {
+    textWatch?.disconnect();
+    textWatch = null;
   }
 
   function rangeOf(span) {
@@ -880,6 +964,7 @@
     // Text fetched from outside the page says so — on Google Docs, that the
     // words being spoken are nowhere in the page to be highlighted.
     state.notice = doc.notice ?? "";
+    watchText();
     playChunk(first);
     return snapshot();
   }
@@ -962,6 +1047,7 @@
     // following: where the last listener scrolled to says nothing about it.
     view.claim();
     highlight.clear();
+    unwatchText();
     timeline = null;
     abortRequests();
     // The pace is measured per read: a voice or a language changed between two
@@ -971,6 +1057,8 @@
     shortRetried.clear();
     lastWord = -1;
     lastSentence = -1;
+    wordHolds = true;
+    sentenceHolds = true;
     everPlayed = false;
     state.notice = "";
     state.error = "";
@@ -1201,6 +1289,8 @@
   function repaint() {
     lastWord = -1;
     lastSentence = -1;
+    wordHolds = true;
+    sentenceHolds = true;
     update();
   }
 
