@@ -419,16 +419,23 @@ export function baseScenarios(ctx) {
         await sleep(40);
         const popup = await openPopup();
         try {
+          // The scope buttons are in the markup, so `click` exists before the
+          // module has attached its listener. A click in that gap is lost and
+          // the panel stays on Whole page. Retry until the listener takes it.
           const deadline = Date.now() + 2000;
           let ready = false;
           while (Date.now() < deadline && !ready) {
             ready = await popup.popup
-              .evaluate(`typeof document.querySelector("[data-scope='selection']")?.click === "function"`)
+              .evaluate(`(() => {
+                const button = document.querySelector("[data-scope='selection']");
+                if (!button) return false;
+                button.click();
+                return button.getAttribute("aria-checked") === "true";
+              })()`)
               .catch(() => false);
             if (!ready) await sleep(30);
           }
           if (!ready) return { ok: false, detail: "popup scope control never appeared" };
-          await popup.popup.evaluate(`document.querySelector("[data-scope='selection']").click()`);
           const chosen = await popupView(popup.popup);
           const samples = [chosen];
           const untilLive = Date.now() + 4000;
