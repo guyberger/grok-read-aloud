@@ -31,7 +31,12 @@ struct MiniPlayerView: View {
                         .allowsHitTesting(!showCard)
                 }
             }
-            .clipped()
+            .clipShape(PanelOutline())
+            .overlay {
+                PanelOutline()
+                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
             .animation(reduceMotion ? nil : .easeInOut(duration: PanelMetrics.expandDuration), value: showCard)
             .onPreferenceChange(PanelCardHeightKey.self) { cardHeight = $0 }
             .onHover { hovering in
@@ -62,19 +67,12 @@ struct MiniPlayerView: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
         .frame(height: CGFloat(PanelMetrics.pillHeight))
-        .background {
-            ZStack {
-                Capsule().fill(.regularMaterial)
-                Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-            }
-        }
         .overlay(alignment: .bottomLeading) {
             pillProgress
                 .padding(.leading, 14)
                 .padding(.trailing, 108)
                 .padding(.bottom, 6)
         }
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
     }
 
     private var pillProgress: some View {
@@ -209,15 +207,6 @@ struct MiniPlayerView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(.regularMaterial)
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-            }
-        }
-        .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
     }
 
     /// 44pt is the hit target. The glyph stays small so the row still fits the shared width.
@@ -357,6 +346,7 @@ private struct SpeedChip: View {
 @MainActor
 final class MiniPlayerController {
     private var panel: NSPanel?
+    private var host: ClearHostingView<AnyView>?
     private var positioned = false
     private let keys = PanelKeyMonitor()
 
@@ -370,12 +360,16 @@ final class MiniPlayerController {
         if visible {
             let panel = ensurePanel(model: model)
             let firstShow = !positioned
+            let showing = !panel.isVisible
             fit(panel, animated: !firstShow)
             if firstShow {
                 place(panel)
                 positioned = true
             }
             panel.orderFrontRegardless()
+            if showing {
+                panel.invalidateShadow()
+            }
             DispatchQueue.main.async { [weak self] in
                 guard let self, let panel = self.panel, panel.isVisible else { return }
                 self.fit(panel, animated: true)
@@ -387,16 +381,20 @@ final class MiniPlayerController {
 
     private func ensurePanel(model: AppModel) -> NSPanel {
         if let panel { return panel }
-        let host = NSHostingView(rootView: AnyView(MiniPlayerView().environmentObject(model)))
+        let width = CGFloat(PanelMetrics.width)
+        let height = CGFloat(PanelMetrics.pillHeight)
+        let host = ClearHostingView(rootView: AnyView(MiniPlayerView().environmentObject(model)))
         host.sizingOptions = [.intrinsicContentSize]
-        let panel = NSPanel(
-            contentRect: NSRect(
-                x: 0,
-                y: 0,
-                width: CGFloat(PanelMetrics.width),
-                height: CGFloat(PanelMetrics.pillHeight)
-            ),
-            styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView, .utilityWindow],
+        host.wantsLayer = true
+        host.layer?.isOpaque = false
+        host.layer?.backgroundColor = NSColor.clear.cgColor
+        let material = PanelMaterialView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        host.frame = material.bounds
+        host.autoresizingMask = [.width, .height]
+        material.addSubview(host)
+        let panel = ReadAloudPanel(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+            styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -411,11 +409,10 @@ final class MiniPlayerController {
         panel.acceptsMouseMovedEvents = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = false
+        panel.hasShadow = true
         panel.isReleasedWhenClosed = false
-        panel.contentView = host
-        host.frame = panel.contentView?.bounds ?? host.frame
-        host.autoresizingMask = [.width, .height]
+        panel.contentView = material
+        self.host = host
         self.panel = panel
         keys.close = {
             Task { @MainActor in
@@ -430,7 +427,7 @@ final class MiniPlayerController {
     /// Keeps the left and right edges fixed. Only the height changes, and it
     /// eases unless Reduce Motion is on.
     private func fit(_ panel: NSPanel, animated: Bool) {
-        guard let host = panel.contentView as? NSHostingView<AnyView> else { return }
+        guard let host else { return }
         host.layoutSubtreeIfNeeded()
         let fitted = host.fittingSize
         let width = CGFloat(PanelMetrics.width)
@@ -450,9 +447,12 @@ final class MiniPlayerController {
                 context.duration = PanelMetrics.expandDuration
                 context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 panel.animator().setFrame(frame, display: true)
+            } completionHandler: {
+                panel.invalidateShadow()
             }
         } else {
             panel.setFrame(frame, display: true)
+            panel.invalidateShadow()
         }
     }
 
