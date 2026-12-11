@@ -1436,3 +1436,48 @@ test("a box padded with inert text does not outscore the notes beside it", { ski
   assert.ok(!doc.text.includes("Padded slide"), "the held slide was read with the notes");
   assert.ok(!doc.text.includes("Pad one."), "the padded box was chosen as the page");
 });
+
+test("a rewritten text node is not highlighted at the offsets of the words that were read", { skip }, async () => {
+  const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+  pages.push(page);
+  const seen = await page.evaluate(`
+    (() => {
+      document.body.innerHTML = '<article><p id="live">The mill wheel turns while the keeper watches the pond.</p><p id="next">KEEPERTOKEN the second sentence stays put.</p></article>';
+      const { extract } = globalThis.__readAloud;
+      const doc = extract.extract("page");
+      const paint = (needle) => {
+        const start = doc.text.indexOf(needle);
+        if (start < 0) return "missing";
+        const range = extract.rangeFor(doc, start, start + needle.length);
+        return range ? range.toString() : "";
+      };
+      const node = document.getElementById("live").firstChild;
+      const original = node.data;
+      const before = paint("The");
+      node.data = "REWRITETOKEN zzqvx replaced every glyph in this sentence while the old audio kept going.";
+      const rewritten = paint("The");
+      const walked = paint("mill");
+      const kept = paint("KEEPERTOKEN");
+      const rect = document.getElementById("live").getBoundingClientRect();
+      const click = extract.charIndexFromPoint(doc, rect.left + 8, rect.top + Math.min(8, rect.height / 2));
+      const box = { w: rect.width, h: rect.height };
+      node.data = "The zzqvx replaced the rest of this sentence while the old audio kept going.";
+      const prefix = paint("The");
+      const rest = paint("mill");
+      node.data = original;
+      const restored = paint("The");
+      const restoredMill = paint("mill");
+      return { before, rewritten, walked, kept, click, prefix, rest, restored, restoredMill, box };
+    })()
+  `);
+  assert.ok(seen.box.w > 8 && seen.box.h > 4, JSON.stringify(seen.box));
+  assert.equal(seen.before, "The");
+  assert.equal(seen.rewritten, "");
+  assert.equal(seen.walked, "");
+  assert.equal(seen.kept, "KEEPERTOKEN");
+  assert.equal(seen.click, -1);
+  assert.equal(seen.prefix, "The");
+  assert.equal(seen.rest, "");
+  assert.equal(seen.restored, "The");
+  assert.equal(seen.restoredMill, "mill");
+});

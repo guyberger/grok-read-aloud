@@ -3286,6 +3286,10 @@
         node,
         start: clipped[0],
         end: clipped[1],
+        // The characters this node held when the offsets were taken. Assigning
+        // a new string to the same text node leaves those offsets in place and
+        // pointing at whatever glyphs landed there.
+        taken: node.data,
         // Kept as a slice so the words on either side stay apart, and so a
         // mark sitting against a comma does not grow a space of its own.
         // Nothing in it is spoken.
@@ -4190,6 +4194,10 @@
 
     const slice = doc.slices[sliceIndex];
     const wanted = Math.min(Math.max(offset, slice.start), slice.end - 1);
+    // A click on glyphs that replaced the ones we read is not a click on
+    // those words. The offset still falls inside the node; the character
+    // there is a different one.
+    if (!offsetHolds(slice, wanted)) return -1;
 
     // Offsets rise across a slice's characters, with the separating space
     // sharing the offset of the character it precedes — so the last entry at
@@ -4393,8 +4401,46 @@
     return slice?.box || slice?.node || null;
   }
 
+  /**
+   * Whether offset `offset` of `slice` still holds the character it held
+   * when the page was read.
+   *
+   * A missing snapshot — an image alt, a generated label — has nothing to
+   * compare, and stays. A text node that was rewritten, or shortened past
+   * the offset, does not.
+   */
+  function offsetHolds(slice, offset) {
+    if (!slice || slice.taken == null) return true;
+    const node = slice.node;
+    if (!node || node.nodeType !== Node.TEXT_NODE) return true;
+    const live = node.data;
+    if (offset < 0 || offset >= live.length || offset >= slice.taken.length) return false;
+    return live[offset] === slice.taken[offset];
+  }
+
+  /**
+   * Whether the glyphs extracted for [start, end) are still in the nodes
+   * the offsets name.
+   *
+   * The highlight is a live range: it keeps the offset and shows whatever
+   * the node says now. A page that assigns a new sentence to the same text
+   * node would otherwise light slices of that sentence at the old word
+   * boundaries, while the audio goes on speaking the original.
+   */
+  function textHolds(doc, start, end) {
+    if (!doc?.charNodes || !doc.slices) return true;
+    const last = Math.min(end, doc.charNodes.length);
+    for (let i = Math.max(0, start); i < last; i += 1) {
+      const sliceIndex = doc.charNodes[i];
+      if (sliceIndex < 0) continue;
+      if (!offsetHolds(doc.slices[sliceIndex], doc.charOffsets[i])) return false;
+    }
+    return true;
+  }
+
   /** One range for [start, end), or null when those characters share no node. */
   function buildRange(doc, start, end) {
+    if (!textHolds(doc, start, end)) return null;
     const { charNodes, charOffsets, slices } = doc;
     let from = start;
     while (from < end && charNodes[from] < 0) from += 1;
@@ -4660,6 +4706,7 @@
     extract,
     rangeFor,
     rangesFor,
+    textHolds,
     findMainContent,
     isCodeBlock,
     charIndexAt,

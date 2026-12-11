@@ -4055,7 +4055,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.match(seen.word, /The|mill|wheel|turns|keeper|pond|sluice/);
   });
 
-  test(REWRITE_HIGHLIGHT_BUG, { todo: true, skip }, async () => {
+  test(REWRITE_HIGHLIGHT_BUG, { skip }, async () => {
     const problems = [];
     for (let run = 0; run < 2; run += 1) {
       const page = await openReader();
@@ -4078,6 +4078,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
         }
         const node = document.getElementById("live").firstChild;
         node.data = "REWRITETOKEN zzqvx replaced every glyph in this sentence while the old audio kept going.";
+        await new Promise((resolve) => requestAnimationFrame(resolve));
         const visible = node.data;
         const words = [];
         const end = Date.now() + 1200;

@@ -265,7 +265,6 @@ export function dec11Scenarios(ctx) {
     },
     {
       name: "dec11-rewrite-highlight",
-      bug: "Rewriting a sentence in place highlights slices of the new text while the old audio plays",
       async run(repeat) {
         const playing = await play("dec11-rewrite.html", {}, repeat);
         if (playing.status !== "playing") return { ok: false, detail: `did not start ${playing.status} ${playing.error}` };
@@ -295,11 +294,11 @@ export function dec11Scenarios(ctx) {
           spoken: text.slice(0, 240),
           visible,
         });
-        const reproduced = after.status === "playing" && audios === 1 && mismatch.length > 0;
-        if (reproduced) await screenshot(`dec11-rewrite-highlight-${repeat}.png`).catch(() => {});
+        const lying = after.status === "playing" && mismatch.length > 0;
+        if (lying) await screenshot(`dec11-rewrite-highlight-${repeat}.png`).catch(() => {});
         return {
-          ok: reproduced,
-          detail: reproduced
+          ok: playing.status === "playing" && !lying,
+          detail: lying
             ? `still playing the old sentence while the highlight showed ${mismatch.join(" | ")}`
             : `status ${after.status} audios ${audios} mismatch ${mismatch.join(" | ") || "none"}`,
           evidence: path,
