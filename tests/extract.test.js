@@ -1481,3 +1481,63 @@ test("a rewritten text node is not highlighted at the offsets of the words that 
   assert.equal(seen.restored, "The");
   assert.equal(seen.restoredMill, "mill");
 });
+
+test("an insertion or deletion in front of a word moves the highlight with that word", { skip }, async () => {
+  const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+  pages.push(page);
+  const seen = await page.evaluate(`
+    (() => {
+      document.body.innerHTML = '<article><p id="live">The mill wheel turns while the keeper watches the pond.</p></article>';
+      const { extract } = globalThis.__readAloud;
+      const doc = extract.extract("page");
+      const paint = (needle) => {
+        const start = doc.text.indexOf(needle);
+        if (start < 0) return "missing";
+        const range = extract.rangeFor(doc, start, start + needle.length);
+        return range ? range.toString() : "";
+      };
+      const hit = (needle) => {
+        const start = doc.text.indexOf(needle);
+        const range = start < 0 ? null : extract.rangeFor(doc, start, start + needle.length);
+        const rect = range?.getClientRects?.()[0];
+        if (!rect || rect.width < 2) return -2;
+        return extract.charIndexFromPoint(doc, rect.left + Math.min(4, rect.width / 2), rect.top + rect.height / 2);
+      };
+      const node = document.getElementById("live").firstChild;
+      const original = node.data;
+      node.data = "The great mill wheel turns while the keeper watches the pond.";
+      const inserted = {
+        the: paint("The"),
+        mill: paint("mill"),
+        wheel: paint("wheel"),
+        millAt: hit("mill"),
+      };
+      node.data = "mill wheel turns while the keeper watches the pond.";
+      const deleted = { mill: paint("mill"), wheel: paint("wheel"), the: paint("The") };
+      node.data = "The gear wheel turns while the keeper watches the pond.";
+      const replaced = { the: paint("The"), mill: paint("mill"), wheel: paint("wheel") };
+      node.data = "A mill wheel turns while the keeper watches the sea.";
+      const between = { the: paint("The"), mill: paint("mill"), wheel: paint("wheel") };
+      return {
+        millIndex: doc.text.indexOf("mill"),
+        inserted,
+        deleted,
+        replaced,
+        between,
+      };
+    })()
+  `);
+  assert.equal(seen.inserted.the, "The");
+  assert.equal(seen.inserted.mill, "mill");
+  assert.equal(seen.inserted.wheel, "wheel");
+  assert.equal(seen.inserted.millAt, seen.millIndex);
+  assert.equal(seen.deleted.mill, "mill");
+  assert.equal(seen.deleted.wheel, "wheel");
+  assert.equal(seen.deleted.the, "");
+  assert.equal(seen.replaced.the, "The");
+  assert.equal(seen.replaced.mill, "");
+  assert.equal(seen.replaced.wheel, "wheel");
+  assert.equal(seen.between.the, "");
+  assert.equal(seen.between.mill, "");
+  assert.equal(seen.between.wheel, "");
+});
