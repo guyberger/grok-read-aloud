@@ -46,8 +46,6 @@ dec12Pages.set(
   ),
 );
 
-const STOP_BUG = "Stopping while the panel is reading state offers Continue for a position Stop forgot";
-
 export function dec12Scenarios(ctx) {
   const {
     KEY,
@@ -196,7 +194,6 @@ export function dec12Scenarios(ctx) {
   return [
     {
       name: "dec12-stop-offers-continue",
-      bug: STOP_BUG,
       async run(repeat) {
         const parked = await parkOffered();
         if (!parked.ok) return parked;
@@ -258,11 +255,12 @@ export function dec12Scenarios(ctx) {
         const reproduced = Boolean(hooked?.sawContinue) || Boolean(hit && hit.lateResume && hit.from !== "popup");
         const percent = shown?.resumeLabel?.match(/(\d+)%/)?.[1]
           ?? (hit?.lateResume ? String(Math.round(hit.lateResume.percent * 100)) : "?");
+        const clean = !reproduced && !stillStored;
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `after Stop the panel offered Continue (${shown?.label || "state"} , left off ${percent}%); storage cleared ${!stillStored}`
-            : `popup ${hooked?.settled?.label || "none"} / ${JSON.stringify(attempts)}`,
+          ok: clean,
+          detail: clean
+            ? `after Stop the panel said ${hooked?.settled?.label || "Read"} (${hooked?.settled?.state || "idle"}) and the position stayed forgotten`
+            : `after Stop the panel offered Continue (${shown?.label || "state"}, left off ${percent}%); storage cleared ${!stillStored}`,
           evidence: path,
         };
       },

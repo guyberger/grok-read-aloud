@@ -66,6 +66,16 @@
    */
   let resumePoint = null;
   /**
+   * How many times this document has written or cleared where it left off.
+   *
+   * The popup's state read loads that position from storage so it can offer
+   * Continue. Stop forgets the position while the load is in flight, and
+   * applying the value the load already saw puts it back onto the snapshot
+   * Stop just published — the panel then offers Continue for a place that
+   * is gone, and Continue starts from the top.
+   */
+  let positionEpoch = 0;
+  /**
    * The selection the current read was asked to speak, so a later press can
    * tell a new highlight from the one already in progress. Empty when this
    * read is the page, or when nothing has been read yet.
@@ -951,6 +961,7 @@
         firstChars: FIRST_CHUNK_CHARS,
       });
       first = align.chunkIndexFor(chunks, wordStart);
+      positionEpoch += 1;
       resumePoint = stored;
     }
 
@@ -1108,11 +1119,13 @@
       title: document.title,
       at: now,
     });
+    positionEpoch += 1;
     resumePoint = positions.offered(entry) ? entry : null;
     positions.store(entry);
   }
 
   function forgetPosition() {
+    positionEpoch += 1;
     resumePoint = null;
     rememberedAt = 0;
     positions.clear();
@@ -1497,8 +1510,15 @@
       // point below is filled in. Announcing from inside the refresh would
       // send a snapshot that does not have it yet, and a late copy of that
       // snapshot would wipe the point off the panel.
+      //
+      // The epoch is the other half. Stop, a pause, or a start moves the
+      // position while this read is out. The snapshot those leave is the one
+      // to answer with; the load must not put the old position back on it.
+      const positionAt = positionEpoch;
       const [, stored] = await Promise.all([refreshSettings({ announce: false }), positions.load()]);
-      resumePoint = stored && positions.offered(stored) ? stored : null;
+      if (positionAt === positionEpoch) {
+        resumePoint = stored && positions.offered(stored) ? stored : null;
+      }
       return snapshot();
     },
     start,

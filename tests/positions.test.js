@@ -192,6 +192,37 @@ test("writing one page's position leaves the others alone", async () => {
   assert.equal((await positions.load("https://example.com/other")).charIndex, PAGE.indexOf("Millers"));
 });
 
+test("a load during a clear does not return the position being forgotten", async () => {
+  const entry = at(PAGE, "Grinding");
+  let release = () => {};
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const data = { [positions.STORE_KEY]: { [KEY]: entry } };
+  let held = false;
+  ns.ext = {
+    storage: {
+      local: {
+        async get(key) {
+          if (held) await gate;
+          return key in data ? { [key]: data[key] } : {};
+        },
+        async set(patch) {
+          Object.assign(data, patch);
+        },
+      },
+    },
+  };
+  assert.equal((await positions.load(KEY)).charIndex, PAGE.indexOf("Grinding"));
+  held = true;
+  const clearing = positions.clear(KEY);
+  assert.equal(await positions.load(KEY), null);
+  release();
+  await clearing;
+  assert.equal(await positions.load(KEY), null);
+  assert.equal(data[positions.STORE_KEY][KEY], undefined);
+});
+
 test("clearing a position removes that page and keeps the rest", async () => {
   const fake = fakeStorage();
   ns.ext = fake;
