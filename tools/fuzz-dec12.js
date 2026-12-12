@@ -240,8 +240,6 @@ export function dec12Scenarios(ctx) {
           }
         }
         await sleep(200);
-        const stored = await readPositions();
-        const stillStored = Boolean(stored && Object.values(stored).some((item) => item?.anchor));
         const shown = hooked?.seen?.find(offersContinue) ?? hooked?.settled ?? null;
         const path = save(`dec12-stop-offers-continue-${repeat}.json`, {
           seed: SEED,
@@ -250,17 +248,17 @@ export function dec12Scenarios(ctx) {
           hooked: { settled: hooked?.settled ?? null, sawContinue: hooked?.sawContinue ?? false, shot: hooked?.shot ?? "" },
           attempts,
           hit,
-          stillStored,
         });
+        // The overlap loop below pauses again when the popup did not offer
+        // Continue, so storage at the end is not the position Stop forgot.
         const reproduced = Boolean(hooked?.sawContinue) || Boolean(hit && hit.lateResume && hit.from !== "popup");
         const percent = shown?.resumeLabel?.match(/(\d+)%/)?.[1]
           ?? (hit?.lateResume ? String(Math.round(hit.lateResume.percent * 100)) : "?");
-        const clean = !reproduced && !stillStored;
         return {
-          ok: clean,
-          detail: clean
-            ? `after Stop the panel said ${hooked?.settled?.label || "Read"} (${hooked?.settled?.state || "idle"}) and the position stayed forgotten`
-            : `after Stop the panel offered Continue (${shown?.label || "state"}, left off ${percent}%); storage cleared ${!stillStored}`,
+          ok: !reproduced,
+          detail: reproduced
+            ? `after Stop the panel offered Continue (${shown?.label || "state"}, left off ${percent}%)`
+            : `after Stop the panel said ${hooked?.settled?.label || "Read"} (${hooked?.settled?.state || "idle"}) and the late read did not offer the forgotten position`,
           evidence: path,
         };
       },

@@ -171,6 +171,20 @@
    */
   let boundArea = null;
   const decided = new Map();
+  /**
+   * Writes for every page, one at a time, in the order they were asked for.
+   *
+   * Each write reads the whole shelf and puts it back. A store that is still
+   * doing that when Stop clears the page will put the position back if its
+   * write lands last. The queue makes the later decision the later write.
+   */
+  let tail = Promise.resolve();
+
+  function enqueue(task) {
+    const job = tail.catch(() => {}).then(task);
+    tail = job.catch(() => {});
+    return job;
+  }
 
   function area() {
     const next = ns.ext?.storage?.local ?? null;
@@ -203,29 +217,38 @@
     }
   }
 
-  async function store(entry, key = pageKey()) {
+  function store(entry, key = pageKey()) {
     area();
     decided.set(key, entry);
-    try {
-      await area().set({ [STORE_KEY]: prune({ ...(await all()), [key]: entry }, entry.at) });
-    } catch {
-      // Nothing to do about it, and nothing worth saying.
-    }
+    return enqueue(async () => {
+      try {
+        // A clear, or a newer store, is already the decision. Its own write
+        // is the one that should land.
+        if (decided.get(key) !== entry) return;
+        const pages = await all();
+        if (decided.get(key) !== entry) return;
+        await area().set({ [STORE_KEY]: prune({ ...pages, [key]: entry }, entry.at) });
+      } catch {
+        // Nothing to do about it, and nothing worth saying.
+      }
+    });
   }
 
-  async function clear(key = pageKey()) {
+  function clear(key = pageKey()) {
     area();
     decided.set(key, null);
-    try {
-      const pages = await all();
-      // A store replaced the clear while the shelf was being read.
-      if (decided.get(key) !== null) return;
-      if (!(key in pages)) return;
-      delete pages[key];
-      await area().set({ [STORE_KEY]: pages });
-    } catch {
-      // As above.
-    }
+    return enqueue(async () => {
+      try {
+        if (decided.get(key) !== null) return;
+        const pages = await all();
+        if (decided.get(key) !== null) return;
+        if (!(key in pages)) return;
+        delete pages[key];
+        await area().set({ [STORE_KEY]: pages });
+      } catch {
+        // As above.
+      }
+    });
   }
 
   ns.positions = {
