@@ -335,6 +335,7 @@ const SHADOW_BUG = "Article text inside an open shadow root is never read";
 const PAUSE_BUG = "Pause during loading is ignored and the audio starts anyway";
 const TEASER_BUG = "A sidebar teaser article is read instead of the story";
 const POPUP_LOAD_BUG = "Opening the popup while a chunk is loading offers Resume and restarts the read";
+const STOP_RESUME_BUG = "Stopping while the panel is reading state offers Continue for a position Stop forgot";
 const DUPLICATE_RESUME_BUG = "Continuing after new text is inserted above resumes at an earlier duplicate";
 const SENTENCE_BACK_BUG = "Stepping back just after a chunk join leaves the sentence still being spoken";
 const TABLE_ORDER_BUG = "Table headers and footers are read in source order, not the order on the page";
@@ -4137,6 +4138,62 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.equal(result.foreign.length, 0, result.foreign.join(" | "));
     assert.ok(result.spoken.length > 0, JSON.stringify(result));
     assert.equal(result.status, "playing", JSON.stringify(result));
+  });
+
+  test("stopping on its own drops a stored resume point", async () => {
+    if (skip) return;
+    const page = await openReader();
+    const result = await page.evaluate(`(async () => {
+      const text = "The mill pond fills on the tide. ".repeat(30);
+      const entry = globalThis.__readAloud.positions.entryFor({ text, charIndex: 500, title: "Ledger" });
+      const key = location.href.split("#")[0];
+      await chrome.storage.local.set({ readingPositions: { [key]: entry } });
+      const stopped = await globalThis.__send({ type: "stop" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const stored = await chrome.storage.local.get("readingPositions");
+      return { resume: stopped && stopped.resume, stored: stored.readingPositions || null };
+    })()`);
+    assert.equal(result.resume ?? null, null);
+    assert.equal(result.stored == null || Object.keys(result.stored).length === 0, true);
+  });
+
+  test(STOP_RESUME_BUG, { todo: true }, async () => {
+    if (skip) return;
+    const problems = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openReader();
+      const result = await page.evaluate(`(async () => {
+        const text = "The mill pond fills on the tide. ".repeat(30);
+        const entry = globalThis.__readAloud.positions.entryFor({ text, charIndex: 500, title: "Ledger" });
+        const key = location.href.split("#")[0];
+      await globalThis.__send({ type: "start", scope: "page", from: "start" });
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      await chrome.storage.local.set({ readingPositions: { [key]: entry } });
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = (message) => {
+          if (message && message.type === "getPublicSettings") {
+            return new Promise((resolve) => setTimeout(() => resolve(send(message)), 120));
+          }
+          return send(message);
+        };
+        const pending = globalThis.__send({ type: "getState" });
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        const stopped = await globalThis.__send({ type: "stop" });
+        const late = await pending;
+        const stored = await chrome.storage.local.get("readingPositions");
+        return {
+          stopped: stopped && stopped.resume,
+          late: late && late.resume,
+          status: late && late.status,
+          stored: stored.readingPositions || null,
+        };
+      })()`);
+      if (result.late) problems.push(`run ${run} idle state still offered ${JSON.stringify(result.late)} after Stop`);
+      if (result.status !== "idle") problems.push(`run ${run} late status ${result.status}`);
+      const kept = result.stored && Object.keys(result.stored).length > 0;
+      if (kept) problems.push(`run ${run} left the position in storage`);
+    }
+    assert.equal(problems.length, 0, problems.join("\n"));
   });
 });
 
