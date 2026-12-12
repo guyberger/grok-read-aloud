@@ -216,6 +216,31 @@
     ext.runtime.sendMessage({ type: "stateChanged", state }).catch(() => {});
   }
 
+  /**
+   * The sentence the playhead is in, as one line.
+   *
+   * Long enough to recognise, short enough to sit under the title. Whitespace
+   * the page used for layout is collapsed, the way it is spoken.
+   */
+  function currentSentenceText() {
+    if (!doc?.text || (state.status !== "playing" && state.status !== "paused" && state.status !== "loading")) {
+      return "";
+    }
+    const at = Math.max(0, playheadCharIndex());
+    sentences ??= align.sentences(doc.text);
+    let span = null;
+    for (const item of sentences) {
+      if (at >= item.start && at < item.end) {
+        span = item;
+        break;
+      }
+    }
+    if (!span) return "";
+    const text = doc.text.slice(span.start, span.end).replace(/\s+/g, " ").trim();
+    if (text.length <= 160) return text;
+    return `${text.slice(0, 159).trimEnd()}…`;
+  }
+
   function snapshot() {
     const chunkProgress = progressWithinChunk();
     return {
@@ -232,6 +257,11 @@
       // the next part is still being fetched: nothing of it has started.
       spanSeconds: state.status === "playing" && timeline?.duration ? timeline.duration : 0,
       remainingSeconds: remainingSeconds(),
+      // The sentence the voice is in, so an open panel can show the words
+      // and not only how far through the page the bar has got. Empty when
+      // nothing is being read: a leftover line would be a place the read
+      // has already left.
+      sentence: currentSentenceText(),
       // Whether the view is still the read's, or the listener has scrolled
       // away and is being left where they put it.
       following: view.following,

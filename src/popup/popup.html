@@ -19,6 +19,11 @@
       </header>
 
       <p id="page-title" class="page-title"></p>
+      <!--
+        Hidden until a read is under way. The words arrive with the reader's
+        state, so the panel does not wait on them to open.
+      -->
+      <p id="sentence" class="sentence" hidden></p>
 
       <div class="progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100">
         <div id="progress-bar" class="progress__bar"></div>
