@@ -445,9 +445,13 @@ export function dec12Scenarios(ctx) {
             await sleep(50);
           }
           const first = Number.parseFloat(view.width) || 0;
-          await sleep(700);
-          const mid = await popupView(opened.popup);
-          const second = Number.parseFloat(mid.width) || 0;
+          let second = first;
+          const moveBy = Date.now() + 2000;
+          while (Date.now() < moveBy && !(second > first + 0.5)) {
+            await sleep(100);
+            const mid = await popupView(opened.popup);
+            second = Number.parseFloat(mid.width) || 0;
+          }
           await opened.popup.evaluate(`document.getElementById("toggle").click()`);
           await sleep(250);
           const paused = await popupView(opened.popup);
