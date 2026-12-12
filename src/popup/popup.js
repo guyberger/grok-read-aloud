@@ -230,7 +230,7 @@ let progressClock = 0;
 let progressAnchor = null;
 
 function stopProgressClock() {
-  if (progressClock) cancelAnimationFrame(progressClock);
+  if (progressClock) clearTimeout(progressClock);
   progressClock = 0;
 }
 
@@ -268,8 +268,12 @@ function paintProgress() {
   const width = `${Math.round(progress * 100)}%`;
   if (el.progressBar.style.width !== width) el.progressBar.style.width = width;
   el.progressBar.parentElement?.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
+  // A timer, not an animation frame. A frame only runs while the panel is
+  // being painted, and a panel that the browser has set aside — or a check
+  // that opens one in the background — would leave the bar where the last
+  // announcement put it. The time-left line already counts this way.
   if (progressAnchor.perSecond > 0 && progress + 1e-4 < progressAnchor.ceiling) {
-    progressClock = requestAnimationFrame(paintProgress);
+    progressClock = setTimeout(paintProgress, 100);
   }
 }
 
