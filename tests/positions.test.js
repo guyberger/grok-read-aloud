@@ -192,6 +192,68 @@ test("writing one page's position leaves the others alone", async () => {
   assert.equal((await positions.load("https://example.com/other")).charIndex, PAGE.indexOf("Millers"));
 });
 
+test("a store still writing cannot put back a position Stop cleared", async () => {
+  const entry = at(PAGE, "Grinding");
+  let release = () => {};
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const data = {};
+  let sets = 0;
+  ns.ext = {
+    storage: {
+      local: {
+        async get(key) {
+          return key in data ? { [key]: data[key] } : {};
+        },
+        async set(patch) {
+          sets += 1;
+          if (sets === 1) await gate;
+          Object.assign(data, patch);
+        },
+      },
+    },
+  };
+  const storing = positions.store(entry, KEY);
+  const clearing = positions.clear(KEY);
+  release();
+  await storing;
+  await clearing;
+  assert.equal(data[positions.STORE_KEY]?.[KEY], undefined);
+  assert.equal(await positions.load(KEY), null);
+});
+
+test("a load during a clear does not return the position being forgotten", async () => {
+  const entry = at(PAGE, "Grinding");
+  let release = () => {};
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const data = { [positions.STORE_KEY]: { [KEY]: entry } };
+  let held = false;
+  ns.ext = {
+    storage: {
+      local: {
+        async get(key) {
+          if (held) await gate;
+          return key in data ? { [key]: data[key] } : {};
+        },
+        async set(patch) {
+          Object.assign(data, patch);
+        },
+      },
+    },
+  };
+  assert.equal((await positions.load(KEY)).charIndex, PAGE.indexOf("Grinding"));
+  held = true;
+  const clearing = positions.clear(KEY);
+  assert.equal(await positions.load(KEY), null);
+  release();
+  await clearing;
+  assert.equal(await positions.load(KEY), null);
+  assert.equal(data[positions.STORE_KEY][KEY], undefined);
+});
+
 test("clearing a position removes that page and keeps the rest", async () => {
   const fake = fakeStorage();
   ns.ext = fake;

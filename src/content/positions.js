@@ -159,7 +159,41 @@
     return Object.fromEntries(kept);
   }
 
-  const area = () => ns.ext?.storage?.local;
+  /**
+   * The position this document has already decided, before storage has it.
+   *
+   * A load that is in flight when Stop clears the position reads the page
+   * storage still holds and would hand that position back. The decision is
+   * what a load returns once this document has written or cleared one, so
+   * the read cannot put a forgotten position back. It is dropped when the
+   * storage object changes — a test, or a realm that lost its shelf — and
+   * the next load asks storage again.
+   */
+  let boundArea = null;
+  const decided = new Map();
+  /**
+   * Writes for every page, one at a time, in the order they were asked for.
+   *
+   * Each write reads the whole shelf and puts it back. A store that is still
+   * doing that when Stop clears the page will put the position back if its
+   * write lands last. The queue makes the later decision the later write.
+   */
+  let tail = Promise.resolve();
+
+  function enqueue(task) {
+    const job = tail.catch(() => {}).then(task);
+    tail = job.catch(() => {});
+    return job;
+  }
+
+  function area() {
+    const next = ns.ext?.storage?.local ?? null;
+    if (next !== boundArea) {
+      boundArea = next;
+      decided.clear();
+    }
+    return next;
+  }
 
   async function all() {
     const stored = await area().get(STORE_KEY);
@@ -170,31 +204,51 @@
   // A position is a convenience. Every path below swallows its failures:
   // nothing about a read should break because storage would not answer.
   async function load(key = pageKey()) {
+    area();
+    if (decided.has(key)) return decided.get(key);
     try {
       const entry = (await all())[key];
+      // A clear or a store landed while the shelf was being read. The value
+      // just fetched is the page from before that decision.
+      if (decided.has(key)) return decided.get(key);
       return entry?.anchor ? entry : null;
     } catch {
-      return null;
+      return decided.has(key) ? decided.get(key) : null;
     }
   }
 
-  async function store(entry, key = pageKey()) {
-    try {
-      await area().set({ [STORE_KEY]: prune({ ...(await all()), [key]: entry }, entry.at) });
-    } catch {
-      // Nothing to do about it, and nothing worth saying.
-    }
+  function store(entry, key = pageKey()) {
+    area();
+    decided.set(key, entry);
+    return enqueue(async () => {
+      try {
+        // A clear, or a newer store, is already the decision. Its own write
+        // is the one that should land.
+        if (decided.get(key) !== entry) return;
+        const pages = await all();
+        if (decided.get(key) !== entry) return;
+        await area().set({ [STORE_KEY]: prune({ ...pages, [key]: entry }, entry.at) });
+      } catch {
+        // Nothing to do about it, and nothing worth saying.
+      }
+    });
   }
 
-  async function clear(key = pageKey()) {
-    try {
-      const pages = await all();
-      if (!(key in pages)) return;
-      delete pages[key];
-      await area().set({ [STORE_KEY]: pages });
-    } catch {
-      // As above.
-    }
+  function clear(key = pageKey()) {
+    area();
+    decided.set(key, null);
+    return enqueue(async () => {
+      try {
+        if (decided.get(key) !== null) return;
+        const pages = await all();
+        if (decided.get(key) !== null) return;
+        if (!(key in pages)) return;
+        delete pages[key];
+        await area().set({ [STORE_KEY]: pages });
+      } catch {
+        // As above.
+      }
+    });
   }
 
   ns.positions = {

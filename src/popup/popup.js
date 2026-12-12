@@ -105,6 +105,14 @@ let queuedState = null;
  */
 let shownSeq = -1;
 let shownRevision = -1;
+/**
+ * Bumped when the listener starts or stops a read, steps, or otherwise
+ * changes what the panel is following. A state read that left before that
+ * click resolves afterwards, often carrying the same revision the click
+ * just published — or a higher one copied at the end of the read — and
+ * must not paint over the click.
+ */
+let pullGeneration = 0;
 
 /**
  * Whether `state` is news for the document on screen.
@@ -145,8 +153,26 @@ const tabReady = ext.tabs
   })
   .catch(() => null);
 
+/**
+ * Whether `state` would put a resume point back onto the revision already
+ * on screen.
+ *
+ * Stop publishes an idle snapshot with no position. The state read that was
+ * already in flight finishes afterwards, copies that revision, and still
+ * carries the position it loaded. Same revision, so the ordering check lets
+ * it through, and the panel offers Continue for a place Stop forgot.
+ */
+function forgottenResume(state) {
+  if (stateSource !== "live" || state?.status !== "idle" || !state.resume) return false;
+  if (current?.status !== "idle" || current.resume) return false;
+  if (!Number.isFinite(state.revision) || state.revision !== shownRevision) return false;
+  if (Number.isFinite(state.documentSeq) && state.documentSeq !== shownSeq) return false;
+  return true;
+}
+
 function show(state, source) {
   if (source === "cache" && stateSource === "live") return;
+  if (state && forgottenResume(state)) state = { ...state, resume: null };
   if (state && !newerState(state)) return;
   stateSource = source;
   render(state, { rateFromReader: source === "live" });
@@ -409,7 +435,11 @@ function setRateUi(rate) {
   }
 }
 
+/** Actions whose answer replaces an in-flight state read. A speed or voice change does not. */
+const SUPERSEDES_PULL = new Set(["toggle", "start", "stop", "pause", "resume", "skipSentence"]);
+
 async function control(action, args = {}) {
+  if (SUPERSEDES_PULL.has(action)) pullGeneration += 1;
   try {
     const response = await ext.runtime.sendMessage({ type: "control", action, args });
     if (!response?.ok) throw new Error(response?.error || "Something went wrong.");
@@ -519,9 +549,13 @@ ext.runtime.onMessage.addListener((message) => {
  * a half. Nothing is awaited before the panel is on screen either way.
  */
 async function loadRemembered() {
+  const stamped = pullGeneration;
   try {
     const [{ readAuth, readTabState }, tab] = await Promise.all([cacheApi(), tabReady]);
     const [state, auth] = await Promise.all([readTabState(tab?.id), readAuth()]);
+    // A Stop or a Play landed while this was out. The cache is the world
+    // from before that click.
+    if (stamped !== pullGeneration) return;
     if (state) {
       show(state, "cache");
       if (state.scope) setScope(state.scope);
@@ -563,10 +597,17 @@ function load() {
   loadShortcut();
   // Pure message passing, so starting it now costs the renderer nothing, and
   // it is much the slowest answer to come back.
+  const stamped = pullGeneration;
   const reader = ext.runtime
     .sendMessage({ type: "getTabState" })
     .then((response) => {
       if (!response?.ok) throw new Error(response?.error || "Something went wrong.");
+      // The listener already Stopped, Played, or stepped. This read left
+      // before that and must not paint over it, whatever revision it copied
+      // on the way out. Returning the state — rather than null — keeps the
+      // credential fallback below from treating a dropped read as a reader
+      // it could not reach.
+      if (stamped !== pullGeneration) return response.state ?? { status: "idle" };
       // The worker answers for whichever tab was active when it handled the
       // ask. A panel already bound to another tab does not paint that.
       if (response.tabId && boundTabId && response.tabId !== boundTabId) return null;

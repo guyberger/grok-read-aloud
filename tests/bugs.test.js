@@ -4140,6 +4140,21 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.equal(result.status, "playing", JSON.stringify(result));
   });
 
+  test("an opening state read still offers a stored position", async () => {
+    if (skip) return;
+    const page = await openReader();
+    const result = await page.evaluate(`(async () => {
+      const text = "The mill pond fills on the tide. ".repeat(30);
+      const entry = globalThis.__readAloud.positions.entryFor({ text, charIndex: 500, title: "Ledger" });
+      const key = location.href.split("#")[0];
+      await chrome.storage.local.set({ readingPositions: { [key]: entry } });
+      const state = await globalThis.__send({ type: "getState" });
+      return { resume: state && state.resume, status: state && state.status };
+    })()`);
+    assert.equal(result.status, "idle");
+    assert.ok(result.resume && result.resume.percent > 0.4, JSON.stringify(result));
+  });
+
   test("stopping on its own drops a stored resume point", async () => {
     if (skip) return;
     const page = await openReader();
@@ -4157,7 +4172,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.equal(result.stored == null || Object.keys(result.stored).length === 0, true);
   });
 
-  test(STOP_RESUME_BUG, { todo: true }, async () => {
+  test(STOP_RESUME_BUG, async () => {
     if (skip) return;
     const problems = [];
     for (let run = 0; run < 2; run += 1) {
@@ -4195,6 +4210,121 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     }
     assert.equal(problems.length, 0, problems.join("\n"));
   });
+
+  test("an opening state read still offers Continue", async () => {
+    if (skip) return;
+    const page = await openPopup();
+    const result = await page.evaluate(`(async () => {
+      const deadline = Date.now() + 3000;
+      while (!(globalThis.__popupSends || []).some((item) => item.message?.type === "getTabState") && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const pull = (globalThis.__popupSends || []).find((item) => item.message?.type === "getTabState");
+      pull?.resolve({
+        ok: true,
+        tabId: 2,
+        state: { status: "idle", title: "Ledger", revision: 2, documentSeq: 1, resume: { percent: 0.24 }, chunkCount: 0, rate: 1 },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return {
+        label: document.getElementById("toggle-label")?.textContent || "",
+        resumeHidden: document.getElementById("resume")?.hidden ?? true,
+        state: document.getElementById("status")?.dataset.state || "",
+      };
+    })()`);
+    assert.equal(result.state, "idle", JSON.stringify(result));
+    assert.equal(result.resumeHidden, false, JSON.stringify(result));
+    assert.equal(result.label, "Continue page", JSON.stringify(result));
+  });
+
+  test("a state read that lands after Stop does not offer Continue", async () => {
+    if (skip) return;
+    const page = await openPopup();
+    const result = await page.evaluate(`(async () => {
+      const deadline = Date.now() + 3000;
+      while (!globalThis.__popupListener && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      while (!(globalThis.__popupSends || []).some((item) => item.message?.type === "getTabState") && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      globalThis.__popupListener?.({
+        type: "tabStateChanged",
+        tabId: 2,
+        state: { status: "idle", title: "Ledger", revision: 6, documentSeq: 1, resume: null, chunkCount: 0, rate: 1 },
+      });
+      const until = Date.now() + 3000;
+      while ((document.getElementById("status")?.dataset.source || "") !== "live" && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const afterStop = document.getElementById("toggle-label")?.textContent || "";
+      const pull = (globalThis.__popupSends || []).find((item) => item.message?.type === "getTabState");
+      pull?.resolve({
+        ok: true,
+        tabId: 2,
+        state: { status: "idle", title: "Ledger", revision: 6, documentSeq: 1, resume: { percent: 0.24 }, chunkCount: 0, rate: 1 },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return {
+        afterStop,
+        label: document.getElementById("toggle-label")?.textContent || "",
+        resumeHidden: document.getElementById("resume")?.hidden ?? true,
+        state: document.getElementById("status")?.dataset.state || "",
+      };
+    })()`);
+    assert.equal(result.afterStop, "Read page", JSON.stringify(result));
+    assert.equal(result.label, "Read page", JSON.stringify(result));
+    assert.equal(result.resumeHidden, true, JSON.stringify(result));
+    assert.equal(result.state, "idle", JSON.stringify(result));
+  });
+
+  test("a state read that resolves after a Stop click does not offer Continue", async () => {
+    if (skip) return;
+    const page = await openPopup();
+    const result = await page.evaluate(`(async () => {
+      const deadline = Date.now() + 3000;
+      while (!globalThis.__popupListener && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      globalThis.__popupListener?.({
+        type: "tabStateChanged",
+        tabId: 2,
+        state: { status: "playing", title: "Ledger", revision: 3, documentSeq: 1, chunkIndex: 1, chunkCount: 4, rate: 1, progress: 0.25 },
+      });
+      const until = Date.now() + 3000;
+      while ((document.getElementById("status")?.dataset.state || "") !== "playing" && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      document.getElementById("stop").click();
+      const pull = (globalThis.__popupSends || []).find((item) => item.message?.type === "getTabState");
+      pull?.resolve({
+        ok: true,
+        tabId: 2,
+        state: { status: "idle", title: "Ledger", revision: 9, documentSeq: 1, resume: { percent: 0.25 }, chunkCount: 0, rate: 1 },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      const afterPull = document.getElementById("toggle-label")?.textContent || "";
+      const stop = (globalThis.__popupSends || []).find((item) => item.message?.type === "control" && item.message.action === "stop");
+      stop?.resolve({
+        ok: true,
+        tabId: 2,
+        state: { status: "idle", title: "Ledger", revision: 4, documentSeq: 1, resume: null, chunkCount: 0, rate: 1 },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return {
+        clicked: Boolean(stop),
+        afterPull,
+        label: document.getElementById("toggle-label")?.textContent || "",
+        resumeHidden: document.getElementById("resume")?.hidden ?? true,
+        state: document.getElementById("status")?.dataset.state || "",
+      };
+    })()`);
+    assert.equal(result.clicked, true, JSON.stringify(result));
+    assert.equal(result.afterPull, "Pause", JSON.stringify(result));
+    assert.equal(result.label, "Read page", JSON.stringify(result));
+    assert.equal(result.resumeHidden, true, JSON.stringify(result));
+    assert.equal(result.state, "idle", JSON.stringify(result));
+  });
 });
 
 const POPUP_STUB = `
@@ -4202,7 +4332,11 @@ const POPUP_STUB = `
   globalThis.chrome = {
     runtime: {
       onMessage: { addListener(fn) { globalThis.__popupListener = fn; } },
-      sendMessage() { return new Promise(() => {}); },
+      sendMessage(message) {
+        return new Promise((resolve) => {
+          (globalThis.__popupSends = globalThis.__popupSends || []).push({ message, resolve });
+        });
+      },
       openOptionsPage() {},
     },
     storage: {

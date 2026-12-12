@@ -46,8 +46,6 @@ dec12Pages.set(
   ),
 );
 
-const STOP_BUG = "Stopping while the panel is reading state offers Continue for a position Stop forgot";
-
 export function dec12Scenarios(ctx) {
   const {
     KEY,
@@ -196,7 +194,6 @@ export function dec12Scenarios(ctx) {
   return [
     {
       name: "dec12-stop-offers-continue",
-      bug: STOP_BUG,
       async run(repeat) {
         const parked = await parkOffered();
         if (!parked.ok) return parked;
@@ -243,8 +240,6 @@ export function dec12Scenarios(ctx) {
           }
         }
         await sleep(200);
-        const stored = await readPositions();
-        const stillStored = Boolean(stored && Object.values(stored).some((item) => item?.anchor));
         const shown = hooked?.seen?.find(offersContinue) ?? hooked?.settled ?? null;
         const path = save(`dec12-stop-offers-continue-${repeat}.json`, {
           seed: SEED,
@@ -253,16 +248,17 @@ export function dec12Scenarios(ctx) {
           hooked: { settled: hooked?.settled ?? null, sawContinue: hooked?.sawContinue ?? false, shot: hooked?.shot ?? "" },
           attempts,
           hit,
-          stillStored,
         });
+        // The overlap loop below pauses again when the popup did not offer
+        // Continue, so storage at the end is not the position Stop forgot.
         const reproduced = Boolean(hooked?.sawContinue) || Boolean(hit && hit.lateResume && hit.from !== "popup");
         const percent = shown?.resumeLabel?.match(/(\d+)%/)?.[1]
           ?? (hit?.lateResume ? String(Math.round(hit.lateResume.percent * 100)) : "?");
         return {
-          ok: reproduced,
+          ok: !reproduced,
           detail: reproduced
-            ? `after Stop the panel offered Continue (${shown?.label || "state"} , left off ${percent}%); storage cleared ${!stillStored}`
-            : `popup ${hooked?.settled?.label || "none"} / ${JSON.stringify(attempts)}`,
+            ? `after Stop the panel offered Continue (${shown?.label || "state"}, left off ${percent}%)`
+            : `after Stop the panel said ${hooked?.settled?.label || "Read"} (${hooked?.settled?.state || "idle"}) and the late read did not offer the forgotten position`,
           evidence: path,
         };
       },
