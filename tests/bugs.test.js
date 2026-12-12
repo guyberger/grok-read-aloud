@@ -4140,6 +4140,32 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.equal(result.status, "playing", JSON.stringify(result));
   });
 
+  test("the panel's state names the sentence being read", async () => {
+    if (skip) return;
+    const page = await openReader();
+    const result = await page.evaluate(`(async () => {
+      document.body.innerHTML = '<article><p>SENTENCEONE the sluice was shut at dawn before the pond filled.</p><p>SENTENCETWO the brake was checked and the elm peg driven home.</p></article>';
+      await globalThis.__send({ type: "start", scope: "page", from: "start" });
+      const deadline = Date.now() + 4000;
+      let snap = null;
+      while (Date.now() < deadline) {
+        snap = globalThis.__readAloud.reader.snapshot();
+        if (snap.status === "playing" && snap.sentence) break;
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+      const stopped = await globalThis.__send({ type: "stop" });
+      return {
+        status: snap && snap.status,
+        sentence: snap && snap.sentence,
+        stopped: stopped && stopped.sentence,
+      };
+    })()`);
+    assert.equal(result.status, "playing", JSON.stringify(result));
+    assert.match(result.sentence, /SENTENCEONE/);
+    assert.equal(result.sentence.includes("SENTENCETWO"), false, result.sentence);
+    assert.equal(result.stopped || "", "");
+  });
+
   test("an opening state read still offers a stored position", async () => {
     if (skip) return;
     const page = await openReader();
@@ -4209,6 +4235,65 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       if (kept) problems.push(`run ${run} left the position in storage`);
     }
     assert.equal(problems.length, 0, problems.join("\n"));
+  });
+
+  test("the panel shows the sentence while a read is going and clears it when the read stops", async () => {
+    if (skip) return;
+    const page = await openPopup();
+    const result = await page.evaluate(`(async () => {
+      const deadline = Date.now() + 3000;
+      while (!globalThis.__popupListener && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const before = document.getElementById("sentence")?.hidden ?? true;
+      globalThis.__popupListener?.({
+        type: "tabStateChanged",
+        tabId: 2,
+        state: {
+          status: "playing",
+          title: "Ledger",
+          sentence: "SENTENCEONE the sluice was shut at dawn before the pond filled.",
+          revision: 3,
+          documentSeq: 1,
+          chunkIndex: 0,
+          chunkCount: 2,
+          rate: 1,
+          progress: 0.1,
+        },
+      });
+      const until = Date.now() + 3000;
+      while ((document.getElementById("status")?.dataset.state || "") !== "playing" && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const playing = {
+        hidden: document.getElementById("sentence")?.hidden ?? true,
+        text: document.getElementById("sentence")?.textContent || "",
+      };
+      globalThis.__popupListener?.({
+        type: "tabStateChanged",
+        tabId: 2,
+        state: {
+          status: "idle",
+          title: "Ledger",
+          sentence: "",
+          revision: 4,
+          documentSeq: 1,
+          rate: 1,
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return {
+        before,
+        playing,
+        stoppedHidden: document.getElementById("sentence")?.hidden ?? true,
+        stoppedText: document.getElementById("sentence")?.textContent || "",
+      };
+    })()`);
+    assert.equal(result.before, true, JSON.stringify(result));
+    assert.equal(result.playing.hidden, false, JSON.stringify(result));
+    assert.match(result.playing.text, /SENTENCEONE/);
+    assert.equal(result.stoppedHidden, true, JSON.stringify(result));
+    assert.equal(result.stoppedText, "");
   });
 
   test("an opening state read still offers Continue", async () => {

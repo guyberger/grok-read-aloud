@@ -43,6 +43,7 @@ const cacheApi = () => (cacheModule ??= import("../common/panel-cache.js"));
 const el = {
   status: document.getElementById("status"),
   pageTitle: document.getElementById("page-title"),
+  sentence: document.getElementById("sentence"),
   progressBar: document.getElementById("progress-bar"),
   chunkLabel: document.getElementById("chunk-label"),
   timeLeft: document.getElementById("time-left"),
@@ -311,6 +312,11 @@ function render(state, { rateFromReader = false } = {}) {
   // because error is not a read to step through. Stop still ends it.
   el.stop.disabled = !active && current.status !== "error";
   el.pageTitle.textContent = current.title ?? "";
+  const sentence = ACTIVE.has(current.status) ? String(current.sentence || "").trim() : "";
+  if (el.sentence) {
+    el.sentence.textContent = sentence;
+    el.sentence.hidden = !sentence;
+  }
   anchorProgress(current);
   stopProgressClock();
   paintProgress();
