@@ -56,6 +56,7 @@ const PAINTED = [
   "remainingSeconds",
   "resume",
   "title",
+  "sentence",
   "rate",
   "voiceId",
   "hasApiKey",

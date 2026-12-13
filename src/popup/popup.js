@@ -220,9 +220,10 @@ function renderTimeLeft() {
  * Keep the estimate current in a panel left open.
  *
  * The reader announces its state when something happens to it — a chunk
- * boundary, a pause, a jump — not on a timer, because a message a second from
- * every reading tab is exactly the traffic that keeps a background worker from
- * ever being allowed to sleep. So the panel counts the seconds down itself,
+ * boundary, a pause, a jump, the voice moving into another sentence — not on
+ * a timer, because a message a second from every reading tab is exactly the
+ * traffic that keeps a background worker from ever being allowed to sleep.
+ * So the panel counts the seconds down itself,
  * from the number the reader gave it, and the next announcement puts it right.
  */
 let ticking = 0;
@@ -237,8 +238,9 @@ function stopProgressClock() {
 /**
  * Where the bar was when the reader last spoke, and how fast it moves.
  *
- * Announcements arrive at a pause, a jump, or a part boundary, not while the
- * voice is simply going, so the bar has to walk the rest of the way itself.
+ * Announcements arrive at a pause, a jump, a part boundary, or when the
+ * sentence being spoken changes. They do not arrive on a timer, so the bar
+ * has to walk the rest of the way itself.
  * It stops at the end of the part in hand: the next announcement is what
  * steps into the part after it.
  */
