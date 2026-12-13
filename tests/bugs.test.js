@@ -908,6 +908,16 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.equal(shown.status, "playing");
   });
 
+  test("the panel cache keeps the sentence being read", () => {
+    const shown = panelState({
+      status: "playing",
+      sentence: "SENTENCEONE the sluice was shut at dawn before the pond filled.",
+      chunkIndex: 0,
+      chunkCount: 1,
+    });
+    assert.match(shown.sentence, /SENTENCEONE/);
+  });
+
   test(POPUP_LOAD_BUG, async () => {
     const problems = [];
     const shown = panelState({ status: "loading", chunkIndex: 0, chunkCount: 2, progress: 0 });
@@ -4169,6 +4179,43 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.match(result.sentence, /SENTENCEONE/);
     assert.equal(result.sentence.includes("SENTENCETWO"), false, result.sentence);
     assert.equal(result.stopped || "", "");
+  });
+
+  test("an open panel hears the sentence the voice moves into", async () => {
+    if (skip) return;
+    const page = await openReader();
+    const result = await page.evaluate(`(async () => {
+      document.body.innerHTML = '<article><p>SENTENCEONE the sluice was shut at dawn before the pond filled.</p><p>SENTENCETWO the brake was checked and the elm peg driven home.</p></article>';
+      globalThis.__audioSeconds = 6;
+      globalThis.__published = [];
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      chrome.runtime.sendMessage = (message) => {
+        if (message && message.type === "stateChanged") {
+          globalThis.__published.push(String((message.state && message.state.sentence) || ""));
+        }
+        return send(message);
+      };
+      await globalThis.__send({ type: "start", scope: "page", from: "start" });
+      const deadline = Date.now() + 8000;
+      let saw = "";
+      while (Date.now() < deadline) {
+        const snap = globalThis.__readAloud.reader.snapshot();
+        if (snap.sentence && snap.sentence.includes("SENTENCETWO")) {
+          saw = snap.sentence;
+          if (globalThis.__published.some((line) => line.includes("SENTENCETWO"))) break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+      await globalThis.__send({ type: "stop" });
+      return { saw, published: globalThis.__published, errors: globalThis.__errors.slice() };
+    })()`);
+    assert.equal(result.errors.length, 0, result.errors.join(" | "));
+    assert.match(result.saw, /SENTENCETWO/, JSON.stringify(result));
+    assert.ok(
+      result.published.some((line) => line.includes("SENTENCETWO")),
+      result.published.join(" | "),
+    );
+    assert.ok(result.published.length < 40, `published ${result.published.length} states`);
   });
 
   test("an opening state read still offers a stored position", async () => {

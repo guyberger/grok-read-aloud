@@ -332,8 +332,10 @@ different half of this, so `npm test` asserts both are still asked for.
 ## Use it
 
 - **Popup** — click the toolbar icon, choose **Whole page** or **Selection**,
-  then click the read button. The same button becomes Pause and Resume. The ◀
-  and ▶ buttons either side of it step a sentence back or forward.
+  then click the read button. The same button becomes Pause and Resume. While
+  the read is going, the panel names the sentence being spoken and replaces
+  that line as the voice moves into the next one. The ◀ and ▶ buttons either
+  side of it step a sentence back or forward.
 - **The selection shortcut** — **Alt+Shift+S** (**Option+Shift+S** on a Mac).
   With text selected and nothing playing, it reads that selection and nothing
   around it, including a selection in a same-origin frame. While it is

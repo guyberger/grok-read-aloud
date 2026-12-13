@@ -208,18 +208,30 @@
     return session === transport.generation;
   }
 
+  // The sentence last published. The frame loop learns a new one without a
+  // transport change, and an open panel only hears what is published.
+  let publishedSentence = null;
+  let emitting = false;
+
   function emit() {
-    revision += 1;
-    const state = snapshot();
-    // The browser's media controls are shown the same thing the popup is, on
-    // the same transitions, so the two can never disagree about whether this
-    // page is talking.
-    controls.update(state);
-    // And clicks belong to the reader on exactly the transitions where there
-    // is a read for one to move.
-    syncClicks();
-    syncScrollWatch();
-    ext.runtime.sendMessage({ type: "stateChanged", state }).catch(() => {});
+    if (emitting) return;
+    emitting = true;
+    try {
+      revision += 1;
+      const state = snapshot();
+      publishedSentence = state.sentence ?? "";
+      // The browser's media controls are shown the same thing the popup is, on
+      // the same transitions, so the two can never disagree about whether this
+      // page is talking.
+      controls.update(state);
+      // And clicks belong to the reader on exactly the transitions where there
+      // is a read for one to move.
+      syncClicks();
+      syncScrollWatch();
+      ext.runtime.sendMessage({ type: "stateChanged", state }).catch(() => {});
+    } finally {
+      emitting = false;
+    }
   }
 
   /**
@@ -864,6 +876,11 @@
     lastSentence = sentenceIndex;
     wordHolds = wordStill;
     sentenceHolds = sentenceStill;
+    // A sentence change is the thing an open panel has to hear. The transport
+    // does not move when the voice simply goes on into the next sentence, and
+    // without this the panel keeps the sentence the part started on.
+    const line = currentSentenceText();
+    if (line !== publishedSentence) emit();
   }
 
   /**
