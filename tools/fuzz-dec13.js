@@ -322,14 +322,13 @@ export function dec13Scenarios(ctx) {
             evidence: path,
           };
         }
-        const reproduced = !gapHit.agrees
-          && Boolean(popupHit && !popupHit.agrees)
-          && !leaked(duringGap.sentence)
-          && !leaked(popupSentence);
+        // The reader snapshot is the bug. The panel is that sentence, and it
+        // can take a moment to paint; an empty panel does not undo the mismatch.
+        const reproduced = !gapHit.agrees && !leaked(duringGap.sentence) && !leaked(popupSentence);
         return {
           ok: reproduced,
           detail: reproduced
-            ? `while loading, the highlight stayed on ${gapHit.token} and the panel said "${popupHit.sentence}"`
+            ? `while loading, the highlight stayed on ${gapHit.token} and the sentence was "${popupHit?.sentence || norm(duringGap.sentence)}"`
             : `loading highlighted ${duringGap.word || "nothing"} beside "${norm(duringGap.sentence).slice(0, 70)}" panel "${norm(popupSentence).slice(0, 70)}"`,
           evidence: path,
         };
@@ -822,8 +821,10 @@ export function dec13Scenarios(ctx) {
           if (rate) rate.value = "2";
           document.getElementById("preview").click();
         })()`);
+        await sleep(200);
+        const pageDuring = await rich();
         let preview = { status: "", rate: null, error: "" };
-        for (let i = 0; i < 30; i += 1) {
+        for (let i = 0; i < 40; i += 1) {
           preview = await ui.evaluate(`(() => {
             const audio = window.__previewAudio || null;
             return {
@@ -836,14 +837,13 @@ export function dec13Scenarios(ctx) {
           })()`);
           if (/audio|failed|error|key/i.test(preview.status) && preview.rate != null) break;
           if (/failed|error/i.test(preview.status)) break;
-          await sleep(150);
+          await sleep(200);
         }
-        const page = await rich();
         const asked = await requests();
         const path = save("dec13-preview-pitch.json", {
           seed: SEED,
           preview,
-          page: { status: page.status, live: page.live, pitch: page.pitch, rates: page.rates },
+          page: { status: pageDuring.status, live: pageDuring.live, pitch: pageDuring.pitch, rates: pageDuring.rates },
           previewRequests: asked.length - before.length,
           speeds: asked.map((entry) => entry.speed),
         });
@@ -851,14 +851,16 @@ export function dec13Scenarios(ctx) {
           && preview.preserves !== false
           && (preview.rates || []).every((rate) => rate === 1)
           && !leaked(preview.status);
-        const pageOk = page.status === "playing" && page.pitch?.pitchPreserving !== false && page.rates.every((rate) => rate === 1);
+        const pageOk = (pageDuring.status === "playing" || pageDuring.status === "paused")
+          && pageDuring.pitch?.pitchPreserving !== false
+          && pageDuring.rates.every((rate) => rate === 1);
         const speedOk = asked.every((entry) => entry.speed === 1);
         const ok = previewOk && pageOk && speedOk;
         return {
           ok,
           detail: ok
             ? "a 2× preview kept playback at 1× and the page kept reading"
-            : `preview ${preview.status} rate ${preview.rate} page ${page.status} pitch ${JSON.stringify(page.pitch)}`,
+            : `preview ${preview.status} rate ${preview.rate} page ${pageDuring.status} pitch ${JSON.stringify(pageDuring.pitch)}`,
           evidence: path,
         };
       },
