@@ -230,7 +230,6 @@ export function dec13Scenarios(ctx) {
   return [
     {
       name: "dec13-join-sentence",
-      bug: "While the next part loads the panel names the next sentence",
       async run(repeat) {
         // The second chunk is much longer than the first, so it is still
         // being synthesised when the first clip ends. That is the gap where
@@ -322,13 +321,15 @@ export function dec13Scenarios(ctx) {
             evidence: path,
           };
         }
-        // The reader snapshot is the bug. The panel is that sentence, and it
-        // can take a moment to paint; an empty panel does not undo the mismatch.
-        const reproduced = !gapHit.agrees && !leaked(duringGap.sentence) && !leaked(popupSentence);
+        // The panel names the sentence still highlighted. An empty panel has
+        // not painted yet; a panel that has painted a different sentence has
+        // drifted from the page.
+        const popupAgrees = !popupHit || popupHit.agrees;
+        const ok = gapHit.agrees && popupAgrees && !leaked(duringGap.sentence) && !leaked(popupSentence);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `while loading, the highlight stayed on ${gapHit.token} and the sentence was "${popupHit?.sentence || norm(duringGap.sentence)}"`
+          ok,
+          detail: ok
+            ? `while loading, the highlight stayed on ${gapHit.token} and the panel named that sentence`
             : `loading highlighted ${duringGap.word || "nothing"} beside "${norm(duringGap.sentence).slice(0, 70)}" panel "${norm(popupSentence).slice(0, 70)}"`,
           evidence: path,
         };

@@ -183,6 +183,12 @@
   // is the only other reason to touch the highlight.
   let wordHolds = true;
   let sentenceHolds = true;
+  // The sentence span last handed to the highlight, and whether one has been
+  // handed over at all. The panel names this span. While the next part loads
+  // the highlight stays put and the chunk index moves on; a sentence taken
+  // from that index is a different sentence from the one still on the page.
+  let shownSentence = null;
+  let sentenceTied = false;
   let textWatch = null;
 
   /**
@@ -217,16 +223,20 @@
   }
 
   /**
-   * The sentence the playhead is in, as one line.
+   * One sentence, as a single line.
    *
    * Long enough to recognise, short enough to sit under the title. Whitespace
    * the page used for layout is collapsed, the way it is spoken.
    */
-  function currentSentenceText() {
-    if (!doc?.text || (state.status !== "playing" && state.status !== "paused" && state.status !== "loading")) {
-      return "";
-    }
-    const at = Math.max(0, playheadCharIndex());
+  function sentenceLine(span) {
+    if (!span || !doc?.text) return "";
+    const text = doc.text.slice(span.start, span.end).replace(/\s+/g, " ").trim();
+    if (text.length <= 160) return text;
+    return `${text.slice(0, 159).trimEnd()}…`;
+  }
+
+  /** The document sentence that contains `at`, before any word has been painted. */
+  function sentenceAtChar(at) {
     sentences ??= align.sentences(doc.text);
     let span = null;
     for (const item of sentences) {
@@ -235,10 +245,26 @@
         break;
       }
     }
-    if (!span) return "";
-    const text = doc.text.slice(span.start, span.end).replace(/\s+/g, " ").trim();
-    if (text.length <= 160) return text;
-    return `${text.slice(0, 159).trimEnd()}…`;
+    return sentenceLine(span);
+  }
+
+  /**
+   * The sentence the page is highlighting, as one line.
+   *
+   * The tint and this line are the same span: `paintPlayhead` records the
+   * span it hands to the highlight, and this reads it back. While the next
+   * part loads, that span stays on the sentence that just finished. The
+   * chunk index has already moved to the part being fetched, and a sentence
+   * taken from there is the one the panel used to get ahead of the page.
+   * Before the first word is painted there is nothing on the page to agree
+   * with, so the line is the sentence the part being fetched starts on.
+   */
+  function currentSentenceText() {
+    if (!doc?.text || (state.status !== "playing" && state.status !== "paused" && state.status !== "loading")) {
+      return "";
+    }
+    if (sentenceTied) return sentenceLine(shownSentence && spanHolds(shownSentence) ? shownSentence : null);
+    return sentenceAtChar(Math.max(0, playheadCharIndex()));
   }
 
   function snapshot() {
@@ -589,8 +615,12 @@
         return false;
       }
 
-      emit();
+      // Paint before publishing. The highlight moves onto this part here, and
+      // the sentence in the snapshot is that highlight. Publishing first would
+      // send the sentence the previous part finished on, under a status that
+      // already says this part is ready.
       update();
+      emit();
       if (outcome.engine !== "play") return true;
 
       // Taking the read silences whichever other tab had it. It happens as this
@@ -671,6 +701,8 @@
     forgetPosition();
     highlight.setWord(null);
     highlight.setSentence(null);
+    shownSentence = null;
+    sentenceTied = false;
     state.chunkIndex = chunks.length ? chunks.length - 1 : 0;
     emit();
   }
@@ -810,12 +842,17 @@
     lastPaintKey = paintKey;
     if (moved) rememberPosition();
     const wordRanges = wordStill && wordIndex >= 0 ? rangesOf(timeline.words[wordIndex]) : [];
-    const sentenceRanges = sentenceStill && sentenceIndex >= 0 ? rangesOf(timeline.sentences[sentenceIndex]) : [];
+    const sentenceSpan = sentenceStill && sentenceIndex >= 0 ? timeline.sentences[sentenceIndex] : null;
+    const sentenceRanges = sentenceSpan ? rangesOf(sentenceSpan) : [];
     const wordRange = wordRanges[0] ?? null;
 
     if (sentenceIndex !== lastSentence || needsRepaint || sentenceStill !== sentenceHolds) {
       highlight.setSentence(sentenceRanges);
     }
+    // The panel reads this span. It is the one just given to the highlight,
+    // including when the tint is cleared because the glyphs are gone.
+    shownSentence = sentenceSpan;
+    sentenceTied = true;
     if (wordIndex !== lastWord || needsRepaint || wordStill !== wordHolds) highlight.setWord(wordRanges);
 
     if (moved && wordStill && wordIndex !== lastWord && settings.autoScroll && wordRange) {
@@ -1091,6 +1128,8 @@
     // following: where the last listener scrolled to says nothing about it.
     view.claim();
     highlight.clear();
+    shownSentence = null;
+    sentenceTied = false;
     unwatchText();
     timeline = null;
     abortRequests();

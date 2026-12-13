@@ -4500,7 +4500,7 @@ describe("sentence during the gap before the next part", { skip }, () => {
     assert.ok(seen.chunkIndex >= 1, JSON.stringify(seen));
   });
 
-  test(JOIN_SENTENCE_BUG, { todo: true }, async () => {
+  test(JOIN_SENTENCE_BUG, async () => {
     const results = [];
     for (let run = 0; run < 2; run += 1) {
       const page = await openReader();
