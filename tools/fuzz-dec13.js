@@ -787,8 +787,10 @@ export function dec13Scenarios(ctx) {
     {
       name: "dec13-preview-pitch",
       async run() {
-        await setTiming({ charSeconds: 0.04, perChar: 0, base: 0 });
-        await applySettings({ rate: 2, chunkChars: 2000 });
+        await resetMock();
+        await releaseHold();
+        await setTiming({ charSeconds: 0.05, perChar: 0, base: 0, timestamps: 0 });
+        await applySettings({ rate: 2, chunkChars: 4000 });
         await navigate("article.html");
         await control("start", { scope: "page", from: "start" });
         const playing = await until((sample) => sample.status === "playing" && sample.time > 0.2, 12000);
@@ -816,15 +818,23 @@ export function dec13Scenarios(ctx) {
             return element;
           };
         })()`);
-        await ui.evaluate(`(() => {
+        const clickPreview = () => ui.evaluate(`(() => {
+          const button = document.getElementById("preview");
+          const status = document.getElementById("preview-status");
+          if (button) button.disabled = false;
+          if (status) status.textContent = "";
+          window.__previewAudio = null;
+          window.__previewRates = [];
           const rate = document.getElementById("rate");
           if (rate) rate.value = "2";
-          document.getElementById("preview").click();
+          button?.click();
         })()`);
+        await clickPreview();
         await sleep(200);
         const pageDuring = await rich();
-        let preview = { status: "", rate: null, error: "" };
-        for (let i = 0; i < 40; i += 1) {
+        let preview = { status: "", rate: null, hasAudio: false };
+        const waitPreview = async () => {
+          for (let i = 0; i < 40; i += 1) {
           preview = await ui.evaluate(`(() => {
             const audio = window.__previewAudio || null;
             return {
@@ -833,11 +843,19 @@ export function dec13Scenarios(ctx) {
               preserves: audio ? audio.preservesPitch !== false : null,
               paused: audio ? audio.paused : null,
               rates: window.__previewRates || [],
+              hasAudio: Boolean(audio),
             };
           })()`);
-          if (/audio|failed|error|key/i.test(preview.status) && preview.rate != null) break;
-          if (/failed|error/i.test(preview.status)) break;
-          await sleep(200);
+            if (preview.hasAudio && preview.rate != null) return preview;
+            if (/failed|error/i.test(preview.status)) return preview;
+            await sleep(200);
+          }
+          return preview;
+        };
+        preview = await waitPreview();
+        if (!preview.hasAudio) {
+          await clickPreview();
+          preview = await waitPreview();
         }
         const asked = await requests();
         const path = save("dec13-preview-pitch.json", {
