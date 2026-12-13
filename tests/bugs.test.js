@@ -203,6 +203,11 @@ const HARNESS = `
               setTimeout(() => resolve(audioFor(message.text || "")), globalThis.__synthDelay || 800);
             });
           }
+          if (globalThis.__mode === "slow-next") {
+            const payload = audioFor(message.text || "");
+            if (globalThis.__synthCount <= 1) return Promise.resolve(payload);
+            return new Promise((resolve) => setTimeout(() => resolve(payload), globalThis.__synthDelay || 1600));
+          }
           return answer();
         }
         return Promise.resolve({ ok: false, error: "unhandled " + (message && message.type) });
@@ -4440,3 +4445,80 @@ async function openPopup() {
   pages.push(page);
   return page;
 }
+
+const JOIN_SENTENCE_BUG = "While the next part loads the panel names the next sentence";
+
+const JOIN_LINES = Array.from({ length: 40 }, (_, index) => `<p>MARK${index}.</p>`).join("");
+
+async function loadingGap(page) {
+  return page.evaluate(`(async () => {
+    document.body.innerHTML = ${JSON.stringify(`<article>${JOIN_LINES}</article>`)};
+    globalThis.__errors.length = 0;
+    globalThis.__mode = "slow-next";
+    globalThis.__chunkChars = 200;
+    globalThis.__synthDelay = 1800;
+    globalThis.__synthCount = 0;
+    globalThis.__send({ type: "start", scope: "page", from: "start" });
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const snap = globalThis.__readAloud.reader.snapshot();
+      const highlight = CSS.highlights?.get?.("read-aloud-word");
+      let word = "";
+      if (highlight) for (const range of highlight) { word = range.toString(); break; }
+      if (snap.status === "loading" && snap.chunkIndex >= 1 && word && snap.sentence) {
+        return {
+          status: snap.status,
+          word,
+          sentence: snap.sentence,
+          chunkIndex: snap.chunkIndex,
+          errors: globalThis.__errors.slice(),
+          synth: globalThis.__synthCount,
+        };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    const snap = globalThis.__readAloud.reader.snapshot();
+    return {
+      status: snap.status,
+      word: "",
+      sentence: snap.sentence || "",
+      chunkIndex: snap.chunkIndex,
+      errors: globalThis.__errors.slice(),
+      synth: globalThis.__synthCount,
+    };
+  })()`);
+}
+
+describe("sentence during the gap before the next part", { skip }, () => {
+  test("a slow next part reaches loading with a word still highlighted", async () => {
+    const page = await openReader();
+    const seen = await loadingGap(page);
+    assert.equal(seen.errors.length, 0, seen.errors.join(" | "));
+    assert.equal(seen.status, "loading", JSON.stringify(seen));
+    assert.ok(seen.word, JSON.stringify(seen));
+    assert.ok(seen.sentence, JSON.stringify(seen));
+    assert.ok(seen.chunkIndex >= 1, JSON.stringify(seen));
+  });
+
+  test(JOIN_SENTENCE_BUG, { todo: true }, async () => {
+    const results = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openReader();
+      results.push(await loadingGap(page));
+    }
+    const report = results.map((seen) => {
+      const token = String(seen.word || "").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+      return {
+        token,
+        sentence: seen.sentence,
+        agrees: Boolean(token) && String(seen.sentence).includes(token),
+        status: seen.status,
+        errors: seen.errors,
+      };
+    });
+    assert.ok(
+      report.every((seen) => seen.errors.length === 0 && seen.agrees),
+      report.map((seen) => `highlight ${seen.token} panel ${seen.sentence}`).join(" | "),
+    );
+  });
+});

@@ -39,6 +39,7 @@ import { dec9Pages, dec9Scenarios } from "./fuzz-dec9.js";
 import { dec10Pages, dec10Scenarios } from "./fuzz-dec10.js";
 import { dec11Pages, dec11Scenarios } from "./fuzz-dec11.js";
 import { dec12Pages, dec12Scenarios } from "./fuzz-dec12.js";
+import { dec13Pages, dec13Scenarios } from "./fuzz-dec13.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Map();
@@ -196,6 +197,7 @@ for (const [name, body] of dec9Pages) pages.set(name, body);
 for (const [name, body] of dec10Pages) pages.set(name, body);
 for (const [name, body] of dec11Pages) pages.set(name, body);
 for (const [name, body] of dec12Pages) pages.set(name, body);
+for (const [name, body] of dec13Pages) pages.set(name, body);
 
 function mockRequest(path, { method = "GET", body } = {}) {
   return new Promise((resolve_, reject) => {
@@ -1531,6 +1533,37 @@ async function main() {
         world = await isolatedWorld();
         await article.evaluate(AUDIO_PATCH, world);
       },
+    }),
+    ...dec13Scenarios({
+      SEED,
+      KEY,
+      PAGE_PORT,
+      applySettings,
+      navigate,
+      control,
+      command,
+      probe,
+      until,
+      sleep,
+      setTiming,
+      setFault,
+      resetMock,
+      releaseHold,
+      requests,
+      save,
+      screenshot,
+      capture,
+      mockRequest,
+      evaluate: (expression) => article.evaluate(expression, world),
+      article,
+      ui,
+      browser,
+      findTarget,
+      Session,
+      attachConsole,
+      extensionId: () => extensionId,
+      mulberry32,
+      activate,
     }),
   ];
 
