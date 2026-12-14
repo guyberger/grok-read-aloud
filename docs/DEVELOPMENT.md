@@ -17,8 +17,9 @@ reads with the same engine as the extension. That contract is
 
 - Reads the readable body of a page, skipping navigation, sidebars, footers,
   forms, code blocks, citation marks, anything hidden with CSS, the body of a
-  disclosure that is still closed, and the text inside a box collapsed to
-  nothing. The same furniture written as a landmark role is skipped too.
+  disclosure that is still closed, the text inside a box collapsed to
+  nothing, and words the page has struck through. The same furniture written
+  as a landmark role is skipped too.
 - Reads a formula once, from the copy on the screen. The hidden copy kept for
   assistive technology is not also read, and an equation is not dropped out of
   the sentence it belongs to.
@@ -2163,6 +2164,11 @@ plays, so that playback is really tested — out of the speakers.
   inside the frame, but the click stays in the frame's document. The hand
   cursor is not shown there. A cross-origin frame is not read. See
   [Picking the text to read](#picking-the-text-to-read).
+- **A strikethrough is not read.** A deletion, an `<s>`, a `<strike>`, and a
+  line drawn through the words are left out of a page read. They are the
+  words the page has taken back: an old price, a retraction, a cut in a
+  diff. A selection of that text is read. A line through the whole article
+  does not silence the page; a retraction inside it is still left out.
 - **A ruby annotation is not read with the word.** The base text is spoken.
   The reading above it, and the fallback parentheses, are left out, including
   when the page has put those parentheses on the screen. A selection of the
