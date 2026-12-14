@@ -31,3 +31,81 @@ test("a line separator is a break, and a newline is the space HTML already makes
   assert.equal(util.isLineBreak("\n"), false);
   assert.equal(util.isWhitespace("\u2028"), false);
 });
+
+function loneSurrogate(text) {
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) return true;
+  }
+  return false;
+}
+
+test("a short line and a line that already fits are left as they are", () => {
+  assert.equal(util.cutLine("short", 160), "short");
+  assert.equal(util.cutLine("a".repeat(160), 160), "a".repeat(160));
+  assert.equal(util.cutLine(null, 160), "");
+  assert.equal(util.cutLine(undefined, 160), "");
+});
+
+test("an ascii line past the cap ends on an ellipsis at the last unit of the budget", () => {
+  assert.equal(util.cutLine("a".repeat(200), 160), `${"a".repeat(159)}…`);
+});
+
+test("a cut keeps the emoji that straddles the old utf-16 slice", () => {
+  const sentence = `${"x".repeat(158)}🚀 ends later with CUTTOKEN.`;
+  const line = util.cutLine(sentence, 160);
+  assert.equal(loneSurrogate(line), false, line);
+  assert.equal(line.endsWith("…"), true, line);
+  assert.equal(line.includes("🚀"), true, line);
+  assert.equal(sentence.startsWith(line.slice(0, -1)), true, line);
+});
+
+test("a grapheme that would run past the cap is left off whole", () => {
+  const family = "👨‍👩‍👧";
+  const flag = "🇺🇸";
+  const tooWide = `${"x".repeat(156)}${family}${"y".repeat(40)}`;
+  const wideLine = util.cutLine(tooWide, 160);
+  assert.equal(loneSurrogate(wideLine), false, wideLine);
+  assert.equal(wideLine.includes(family), false, wideLine);
+  assert.equal(wideLine.includes("\u200D"), false, wideLine);
+  assert.equal(tooWide.startsWith(wideLine.slice(0, -1)), true, wideLine);
+
+  const flagLine = util.cutLine(`${"x".repeat(157)}${flag}${"y".repeat(20)}`, 160);
+  assert.equal(flagLine.includes(flag), false, flagLine);
+  assert.equal(loneSurrogate(flagLine), false, flagLine);
+  assert.equal(flagLine.startsWith("x".repeat(157)), true, flagLine);
+});
+
+test("a grapheme that fits is kept whole, including a joiner sequence and an accent", () => {
+  const family = "👨‍👩‍👧";
+  const flag = "🇺🇸";
+  const accent = "e\u0301";
+  const withFamily = util.cutLine(`${"x".repeat(140)}${family}${"y".repeat(40)}`, 160);
+  const withFlag = util.cutLine(`${"x".repeat(156)}${flag}${"y".repeat(20)}`, 160);
+  const withAccent = util.cutLine(`${"x".repeat(158)}${accent} and then more words follow.`, 160);
+  assert.equal(withFamily.includes(family), true, withFamily);
+  assert.equal(withFlag.includes(flag), true, withFlag);
+  assert.equal(withAccent.includes(accent), true, withAccent);
+  for (const line of [withFamily, withFlag, withAccent]) assert.equal(loneSurrogate(line), false, line);
+});
+
+test("trailing spaces are trimmed before the ellipsis", () => {
+  const line = util.cutLine(`${"a".repeat(150)}${" ".repeat(30)}tail`, 160);
+  assert.equal(line, `${"a".repeat(150)}…`);
+});
+
+test("without a segmenter a cut still keeps a surrogate pair together", () => {
+  util.graphemeSegmenterCache = null;
+  try {
+    const sentence = `${"x".repeat(158)}🚀 ends later with CUTTOKEN.`;
+    const line = util.cutLine(sentence, 160);
+    assert.equal(line.includes("🚀"), true, line);
+    assert.equal(loneSurrogate(line), false, line);
+  } finally {
+    delete util.graphemeSegmenterCache;
+  }
+});

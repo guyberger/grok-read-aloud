@@ -967,8 +967,11 @@ export function dec14Scenarios(ctx) {
       },
     },
     {
+      // RA-BUG-94. The line used to end on the first half of the emoji. It
+      // now keeps that emoji whole, or stops before a grapheme that will not
+      // fit. Both repeats stay, as a check rather than an open bug.
       name: "dec14-cut-emoji",
-      bug: "The sentence line splits an emoji in half",
+      repeats: 2,
       async run(repeat) {
         await setTiming({ charSeconds: 0.02 });
         await applySettings({ rate: 1, chunkChars: 2000, autoScroll: false, clickToJump: true });
@@ -986,21 +989,36 @@ export function dec14Scenarios(ctx) {
             if (page.status === "error") break;
             await sleep(150);
           }
-          const line = norm(view?.sentence || page?.sentence || "");
-          const broken = loneSurrogate(line) || loneSurrogate(page?.sentence || "");
+          const line = norm(view?.sentence || "");
+          const readerLine = norm(page?.sentence || "");
+          const kept = line.replace(/…$/u, "");
+          const tint = norm(page?.tint || "");
+          const broken = loneSurrogate(line) || loneSurrogate(readerLine) || loneSurrogate(page?.word || "");
+          const emojiWhole = line.includes("🚀") || !line.includes("\uD83D");
           const path = save(`dec14-cut-emoji-${repeat}.json`, {
-            page: page && { status: page.status, word: page.word, sentence: page.sentence, tint: (page.tint || "").slice(0, 200) },
+            page: page && { status: page.status, word: page.word, sentence: page.sentence, tint: (page.tint || "").slice(0, 220) },
             view,
             broken,
+            emojiWhole,
             codes: [...line].map((char) => char.codePointAt(0)),
           });
-          const reproduced = page?.status === "playing" && Boolean(line) && broken && !loneSurrogate(page?.tint || "");
-          if (reproduced) await shot(`dec14-cut-emoji-${repeat}`, opened.popup);
+          const ok = page?.status === "playing"
+            && Boolean(line)
+            && !view?.sentenceHidden
+            && !broken
+            && line.endsWith("…")
+            && readerLine === line
+            && tint.startsWith(kept)
+            && emojiWhole
+            && (page?.word || "").includes("🚀");
+          if (!ok || repeat === 1) await shot(`dec14-cut-emoji-${repeat}`, opened.popup);
           return {
-            ok: reproduced,
-            detail: reproduced
-              ? "the sentence line ends on half of the emoji"
-              : `sentence "${line}" broken ${broken} status ${page?.status}`,
+            ok,
+            detail: ok
+              ? line.includes("🚀")
+                ? "the sentence line keeps the emoji whole"
+                : "the sentence line stops before the emoji"
+              : `sentence "${line}" broken ${broken} status ${page?.status} emoji ${emojiWhole}`,
             evidence: path,
           };
         } finally {

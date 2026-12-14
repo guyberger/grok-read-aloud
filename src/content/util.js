@@ -76,4 +76,71 @@ ReadAloud.util = {
   isSilent(char) {
     return /[\u00AD\u061C\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\uFFFC]/u.test(char);
   },
+
+  /**
+   * The grapheme segmenter, or null where the realm has none.
+   *
+   * Built once. A second evaluation of this file replaces the util object, so
+   * the cache lives on the object rather than in a binding that cannot be
+   * declared twice.
+   */
+  graphemeSegmenter() {
+    if (Object.hasOwn(this, "graphemeSegmenterCache")) return this.graphemeSegmenterCache;
+    try {
+      this.graphemeSegmenterCache =
+        typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+          ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+          : null;
+    } catch {
+      this.graphemeSegmenterCache = null;
+    }
+    return this.graphemeSegmenterCache;
+  },
+
+  /**
+   * `text` shortened to about `limit` UTF-16 units, cut on a grapheme.
+   *
+   * A `slice` counts code units, so a cut at 159 can keep the first half of
+   * an emoji and drop the second. What a person sees as one character — an
+   * emoji, a family sequence, a flag, a letter and its accent — is one
+   * grapheme, and the cut stops on that boundary. The ellipsis takes the
+   * last unit of the budget. A grapheme that starts inside the budget and
+   * still ends within `limit` is kept whole, so a character the line had
+   * room to show is not replaced by a split. Anything longer is left off,
+   * and the ellipsis stands where it would have begun.
+   */
+  cutLine(text, limit = 160) {
+    // Graphemes, or code points where this realm has no segmenter. A code
+    // point keeps a surrogate pair together, which is the break the panel
+    // was hitting. A joiner sequence needs the segmenter.
+    function graphemePieces(text, segmenter) {
+      if (segmenter) return segmenter.segment(text);
+      const pieces = [];
+      for (let index = 0; index < text.length; ) {
+        const width = text.codePointAt(index) > 0xffff ? 2 : 1;
+        pieces.push({ index, segment: text.slice(index, index + width) });
+        index += width;
+      }
+      return pieces;
+    }
+
+    const value = text == null ? "" : String(text);
+    const cap = limit | 0;
+    if (cap <= 0) return "";
+    if (value.length <= cap) return value;
+    const mark = "…";
+    const budget = cap - mark.length;
+    if (budget <= 0) return mark;
+    let end = 0;
+    for (const part of graphemePieces(value, this.graphemeSegmenter())) {
+      const next = part.index + part.segment.length;
+      if (next <= budget) {
+        end = next;
+        continue;
+      }
+      if (end === part.index && part.index < budget && next <= cap) end = next;
+      break;
+    }
+    return `${value.slice(0, end).trimEnd()}${mark}`;
+  },
 };

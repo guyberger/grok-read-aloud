@@ -1600,7 +1600,7 @@ async function main() {
   try {
     for (const scenario of scenarios) {
       if (ONLY.size && !ONLY.has(scenario.name)) continue;
-      const repeats = scenario.bug ? REPEATS : 1;
+      const repeats = scenario.repeats ?? (scenario.bug ? REPEATS : 1);
       for (let repeat = 1; repeat <= repeats; repeat += 1) await runScenario(scenario, repeat);
     }
   } finally {
