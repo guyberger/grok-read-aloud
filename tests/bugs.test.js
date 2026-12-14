@@ -4569,3 +4569,64 @@ describe("sentence during the gap before the next part", { skip }, () => {
     );
   });
 });
+
+/** A sentence line must not end on one half of a surrogate pair. */
+function loneSurrogate(text) {
+  const value = String(text || "");
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) return true;
+  }
+  return false;
+}
+
+const CUT_EMOJI_BUG = "The sentence line splits an emoji in half";
+const CUT_SENTENCE = `${"x".repeat(158)}🚀 ends later with CUTTOKEN.`;
+
+async function spokenLine(page, html) {
+  return page.evaluate(`(async () => {
+    document.body.innerHTML = ${JSON.stringify(html)};
+    globalThis.__errors.length = 0;
+    globalThis.__chunkChars = 4000;
+    globalThis.__send({ type: "start", scope: "page", from: "start" });
+    const deadline = Date.now() + 4000;
+    let snap = null;
+    while (Date.now() < deadline) {
+      snap = globalThis.__readAloud.reader.snapshot();
+      if (snap.sentence && (snap.status === "playing" || snap.status === "paused" || snap.status === "loading")) {
+        return { sentence: snap.sentence, status: snap.status, errors: globalThis.__errors.slice() };
+      }
+      if (snap.status === "error") break;
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    snap = globalThis.__readAloud.reader.snapshot();
+    return { sentence: snap?.sentence || "", status: snap?.status || "", errors: globalThis.__errors.slice() };
+  })()`);
+}
+
+describe("sentence line at the panel width", { skip }, () => {
+  test("a short sentence is shown whole", async () => {
+    const page = await openReader();
+    const seen = await spokenLine(page, "<article><p>SHORTTOKEN is a short sentence.</p></article>");
+    assert.equal(seen.errors.length, 0, seen.errors.join(" | "));
+    assert.match(seen.sentence, /SHORTTOKEN/);
+    assert.equal(loneSurrogate(seen.sentence), false);
+  });
+
+  test(CUT_EMOJI_BUG, { todo: true }, async () => {
+    const results = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await openReader();
+      results.push(await spokenLine(page, `<article><p>${CUT_SENTENCE}</p></article>`));
+    }
+    for (const seen of results) {
+      assert.equal(seen.errors.length, 0, seen.errors.join(" | "));
+      assert.ok(seen.sentence.length > 40, JSON.stringify(seen));
+      assert.equal(loneSurrogate(seen.sentence), false, seen.sentence);
+    }
+  });
+});
