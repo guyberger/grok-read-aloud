@@ -243,8 +243,9 @@
   function sentenceLine(span) {
     if (!span || !doc?.text) return "";
     const text = doc.text.slice(span.start, span.end).replace(/\s+/g, " ").trim();
-    if (text.length <= 160) return text;
-    return `${text.slice(0, 159).trimEnd()}…`;
+    // Long enough to recognise, short enough to sit under the title. The cut
+    // is on a grapheme, so an emoji at the end stays whole or is left off.
+    return util.cutLine(text, 160);
   }
 
   /** The document sentence that contains `at`, before any word has been painted. */

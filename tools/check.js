@@ -323,6 +323,22 @@ for (const relative of ["background/background.js", "common/browser.js", "popup/
   }
 }
 
+// A display cut is a slice or a substring and an ellipsis on the same line.
+// That counts UTF-16 units and can keep one half of an emoji. The cut lives
+// in content/util.js, on a grapheme boundary.
+for (const file of walk(SRC)) {
+  if (extname(file) !== ".js") continue;
+  const relative = file.slice(SRC.length + 1);
+  if (relative === "content/util.js") continue;
+  const lines = readFileSync(file, "utf8").split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (/\.(?:slice|substring)\s*\(/.test(line) && line.includes("…")) {
+      failures.push(`src/${relative}:${index + 1} cuts display text with a UTF-16 slice`);
+    }
+  }
+}
+
 if (failures.length) {
   for (const failure of failures) console.error(`FAIL ${failure}`);
   process.exit(1);

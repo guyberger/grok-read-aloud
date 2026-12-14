@@ -4617,7 +4617,7 @@ describe("sentence line at the panel width", { skip }, () => {
     assert.equal(loneSurrogate(seen.sentence), false);
   });
 
-  test(CUT_EMOJI_BUG, { todo: true }, async () => {
+  test(CUT_EMOJI_BUG, async () => {
     const results = [];
     for (let run = 0; run < 2; run += 1) {
       const page = await openReader();
@@ -4627,6 +4627,9 @@ describe("sentence line at the panel width", { skip }, () => {
       assert.equal(seen.errors.length, 0, seen.errors.join(" | "));
       assert.ok(seen.sentence.length > 40, JSON.stringify(seen));
       assert.equal(loneSurrogate(seen.sentence), false, seen.sentence);
+      const kept = seen.sentence.endsWith("…") ? seen.sentence.slice(0, -1) : seen.sentence;
+      assert.equal(CUT_SENTENCE.startsWith(kept), true, seen.sentence);
+      if (kept.includes("\uD83D")) assert.ok(kept.includes("🚀"), seen.sentence);
     }
   });
 });
