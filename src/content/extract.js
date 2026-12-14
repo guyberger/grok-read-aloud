@@ -59,6 +59,11 @@
   // interleaves the two so neither can be followed.
   const RUBY_ANNOTATION = new Set(["RT", "RP", "RTC"]);
 
+  // Words the page has taken back. A deletion, a struck sentence, an old
+  // price. The line is painted by the element that sets it, and it is not
+  // inherited, so a child has to be asked through its ancestors.
+  const STRUCK_TAGS = new Set(["DEL", "S", "STRIKE"]);
+
   // Below this, a whole-page read is treated as a failed guess rather than a
   // short page, and the body is read instead.
   const MIN_PAGE_CHARS = 200;
@@ -3068,7 +3073,7 @@
     range,
     chromeTags,
     cache = new Map(),
-    { readCodeBlocks = false, skipCitations = true, skipRuby = true, skipInert = true } = {},
+    { readCodeBlocks = false, skipCitations = true, skipRuby = true, skipInert = true, skipStruck = true } = {},
   ) {
     // Asking the layout costs a style resolve, and a page of API docs has a
     // great many `<code>` elements, so each one is asked once per walk.
@@ -3076,6 +3081,26 @@
     const inCodeBlock = (element) => {
       let known = codeBlocks.get(element);
       if (known === undefined) codeBlocks.set(element, (known = isCodeBlock(element)));
+      return known;
+    };
+    // One style resolve per element. A page of prices asks this of every
+    // ancestor of every word, and the answer does not change during a walk.
+    const struck = new Map();
+    const isStruck = (element) => {
+      let known = struck.get(element);
+      if (known !== undefined) return known;
+      if (STRUCK_TAGS.has(tagOf(element))) {
+        struck.set(element, true);
+        return true;
+      }
+      let line = "";
+      try {
+        line = getComputedStyle(element).textDecorationLine || "";
+      } catch {
+        line = "";
+      }
+      known = line.split(/\s+/).includes("line-through");
+      struck.set(element, known);
       return known;
     };
     const citations = new Map();
@@ -3104,6 +3129,9 @@
           return true;
         }
         if (skipRuby && RUBY_ANNOTATION.has(tag)) return true;
+        // The root itself being struck is the page, not a retraction inside
+        // it. A line through the article would otherwise leave nothing to say.
+        if (skipStruck && el !== root && isStruck(el)) return true;
         if (!readCodeBlocks && CODE_TAGS.has(tag) && inCodeBlock(el)) return true;
         if (el !== root && marksChrome(el, tag, chromeTags)) return true;
       }
@@ -4072,10 +4100,11 @@
       let root = range.commonAncestorContainer;
       if (root.nodeType !== Node.ELEMENT_NODE) root = root.parentElement;
       // A selection of nothing but a snippet, a citation marker, a ruby
-      // annotation, or text the page has marked inert is still text the user
-      // picked out and asked to hear, and silence is not an answer to that —
-      // an empty selection is read as the whole page. So a selection the
-      // filters would empty is read with those set aside.
+      // annotation, text the page has marked inert, or words it has struck
+      // through is still text the user picked out and asked to hear, and
+      // silence is not an answer to that — an empty selection is read as the
+      // whole page. So a selection the filters would empty is read with
+      // those set aside.
       const built =
         root &&
         (buildFrom(root, range, null, new Map(), options) ??
@@ -4084,6 +4113,7 @@
             skipCitations: false,
             skipRuby: false,
             skipInert: false,
+            skipStruck: false,
           }));
       return built ? { ...built, root, scope: "selection", mapped: true } : null;
     }

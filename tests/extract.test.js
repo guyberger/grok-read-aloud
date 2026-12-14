@@ -1541,3 +1541,85 @@ test("an insertion or deletion in front of a word moves the highlight with that 
   assert.equal(seen.between.mill, "");
   assert.equal(seen.between.wheel, "");
 });
+
+const STRUCK_PAGE = `
+  <style>
+    .old { text-decoration: line-through; }
+    .note { text-decoration: underline line-through; }
+  </style>
+  <article id="story">
+    <h1>The fare board</h1>
+    <p id="fare">The fare was <s>OLDTOKEN twenty dollars</s> NEWTOKEN twelve dollars, and the <del>DELETEDTOKEN old boat</del> is gone.</p>
+    <p>A <strike>STRIKETOKEN cancelled</strike> sailing stays off the board.</p>
+    <p>The <span class="old">CSSTOKEN painted price</span> is not the price.</p>
+    <p>A <span class="note">NOTESTOKEN retracted note</span> stays off the board too.</p>
+    <p>Inside <del><span>NESTEDTOKEN the child</span></del> stays quiet.</p>
+    <p>${"The keeper writes the tide in the ledger and checks the wheel. ".repeat(6)}</p>
+  </article>
+`;
+
+test("words the page has struck through are left unread", { skip }, async () => {
+  const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+  pages.push(page);
+  const seen = await page.evaluate(`
+    (() => {
+      document.body.innerHTML = ${JSON.stringify(STRUCK_PAGE)};
+      const line = (selector) => getComputedStyle(document.querySelector(selector)).textDecorationLine;
+      const doc = globalThis.__readAloud.extract.extract("page");
+      return {
+        css: line(".old"),
+        note: line(".note"),
+        text: doc ? doc.text : "",
+      };
+    })()
+  `);
+  assert.ok(seen.css.split(/\s+/).includes("line-through"), seen.css);
+  assert.ok(seen.note.split(/\s+/).includes("line-through"), seen.note);
+  assert.ok(seen.text.includes("NEWTOKEN"), seen.text);
+  assert.ok(seen.text.includes("The fare was"), seen.text);
+  assert.ok(seen.text.includes("is gone"), seen.text);
+  for (const token of ["OLDTOKEN", "DELETEDTOKEN", "STRIKETOKEN", "CSSTOKEN", "NOTESTOKEN", "NESTEDTOKEN"]) {
+    assert.equal(seen.text.includes(token), false, `${token} was read\n${seen.text}`);
+  }
+});
+
+test("a selection of nothing but struck text is read, and a wider selection still drops it", { skip }, async () => {
+  const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+  pages.push(page);
+  const seen = await page.evaluate(`
+    (() => {
+      document.body.innerHTML = ${JSON.stringify(STRUCK_PAGE)};
+      const select = (selector) => {
+        const range = document.createRange();
+        range.selectNodeContents(document.querySelector(selector));
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        const doc = globalThis.__readAloud.extract.extract("selection");
+        return doc ? doc.text : "";
+      };
+      return { only: select("s"), wider: select("#fare") };
+    })()
+  `);
+  assert.ok(seen.only.includes("OLDTOKEN"), seen.only);
+  assert.ok(seen.wider.includes("NEWTOKEN"), seen.wider);
+  assert.equal(seen.wider.includes("OLDTOKEN"), false, seen.wider);
+  assert.equal(seen.wider.includes("DELETEDTOKEN"), false, seen.wider);
+});
+
+test("a line through the whole article does not leave the page silent", { skip }, async () => {
+  const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+  pages.push(page);
+  const seen = await page.evaluate(`
+    (() => {
+      const pad = "The keeper writes the tide in the ledger and checks the wheel. ".repeat(6);
+      document.body.innerHTML = '<article id="story" style="text-decoration: line-through"><p>WHOLETOKEN the article is still the page.</p><p>' + pad + '</p><p>A <s>INNERTOKEN retraction</s> inside it stays quiet.</p></article>';
+      const line = getComputedStyle(document.getElementById("story")).textDecorationLine;
+      const doc = globalThis.__readAloud.extract.extract("page");
+      return { line, text: doc ? doc.text : "" };
+    })()
+  `);
+  assert.ok(seen.line.split(/\s+/).includes("line-through"), seen.line);
+  assert.ok(seen.text.includes("WHOLETOKEN"), seen.text);
+  assert.equal(seen.text.includes("INNERTOKEN"), false, seen.text);
+});
