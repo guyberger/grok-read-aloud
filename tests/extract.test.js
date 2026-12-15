@@ -1623,3 +1623,40 @@ test("a line through the whole article does not leave the page silent", { skip }
   assert.ok(seen.text.includes("WHOLETOKEN"), seen.text);
   assert.equal(seen.text.includes("INNERTOKEN"), false, seen.text);
 });
+
+test("a shadow ancestor that hides a slot hides the slotted text", { skip }, async () => {
+  const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+  pages.push(page);
+  const seen = await page.evaluate(`
+    (() => {
+      const pad = "The keeper writes the tide in the ledger and checks the wheel. ".repeat(6);
+      document.body.innerHTML = '<article>'
+        + '<p style="display:none">LIGHTNONE stays in the light tree.</p>'
+        + '<div id="none">NONETOKEN is assigned through a hidden slot.</div>'
+        + '<div id="vis">VISTOKEN is assigned through a visibility-hidden slot.</div>'
+        + '<div id="inert">INERTTOKEN is assigned through an inert slot.</div>'
+        + '<div id="fade">FADETOKEN is assigned through a transparent slot.</div>'
+        + '<div id="clip">CLIPTOKEN is assigned through a collapsed slot.</div>'
+        + '<div id="show">SHOWTOKEN is assigned through a slot that is on the page.</div>'
+        + '<p>' + pad + '</p></article>';
+      const shadow = (id, html) => {
+        document.getElementById(id).attachShadow({ mode: "open" }).innerHTML = html;
+      };
+      shadow("none", '<div style="display:none"><slot></slot></div>');
+      shadow("vis", '<div style="visibility:hidden"><slot></slot></div>');
+      shadow("inert", "<div inert><slot></slot></div>");
+      shadow("fade", '<div style="opacity:0"><slot></slot></div>');
+      shadow("clip", '<div style="max-height:0;overflow:hidden"><slot></slot></div>');
+      shadow("show", "<div><slot></slot></div>");
+      const doc = globalThis.__readAloud.extract.extract("page");
+      return doc ? doc.text : "";
+    })()
+  `);
+  assert.equal(seen.includes("LIGHTNONE"), false, seen);
+  assert.equal(seen.includes("NONETOKEN"), false, seen);
+  assert.equal(seen.includes("VISTOKEN"), false, seen);
+  assert.equal(seen.includes("INERTTOKEN"), false, seen);
+  assert.equal(seen.includes("FADETOKEN"), false, seen);
+  assert.equal(seen.includes("CLIPTOKEN"), false, seen);
+  assert.ok(seen.includes("SHOWTOKEN"), seen);
+});
