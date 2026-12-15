@@ -4633,3 +4633,87 @@ describe("sentence line at the panel width", { skip }, () => {
     }
   });
 });
+
+const SLOT_BUG = "Struck words inside a shadow slot are read aloud";
+const GLUE_BUG = "Struck spaces glue the words on either side";
+const TINT_BUG = "The sentence highlight covers struck words";
+const SLOT_PAD = "The keeper writes the tide in the ledger and checks the wheel. ".repeat(8);
+
+async function extracted(html, setup = "") {
+  const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js"]));
+  pages.push(page);
+  return page.evaluate(`(() => {
+    document.body.innerHTML = ${JSON.stringify(html)};
+    ${setup}
+    const doc = globalThis.__readAloud.extract.extract("page");
+    return doc ? doc.text : "";
+  })()`);
+}
+
+describe("struck words", { skip }, () => {
+  test("a light-dom strike is left unread and the words beside it stay apart", async () => {
+    const text = await extracted(
+      `<article><p>OUTSIDEA <s>GONEWORD retracted</s> OUTSIDEB stays.</p><p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("GONEWORD"), false, text);
+    assert.equal(text.includes("OUTSIDEAOUTSIDEB"), false, text);
+    assert.match(text, /OUTSIDEA\s+OUTSIDEB/);
+  });
+
+  test(SLOT_BUG, { todo: SLOT_BUG }, async () => {
+    const setup = `
+      for (const [id, html] of [["inslot", "<s><slot></slot></s>"], ["cssslot", '<div style="text-decoration: line-through"><slot></slot></div>']]) {
+        document.getElementById(id).attachShadow({ mode: "open" }).innerHTML = html;
+      }
+    `;
+    const html = `<article><div id="inslot">INSLOTTOKEN is assigned through a struck slot.</div><div id="cssslot">CSSSLOTTOKEN is assigned through a line-through wrapper.</div><p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html, setup));
+    for (const text of results) {
+      assert.equal(text.includes("INSLOTTOKEN"), false, text);
+      assert.equal(text.includes("CSSSLOTTOKEN"), false, text);
+    }
+  });
+
+  test(GLUE_BUG, { todo: GLUE_BUG }, async () => {
+    const html = `<article><p>Please CALLSIDE<s> the retracted office line </s>AFTERSIDE about the wheel.</p><p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(text.includes("CALLSIDEAFTERSIDE"), false, text);
+      assert.match(text, /CALLSIDE\s+AFTERSIDE/);
+    }
+  });
+
+  test("the spoken sentence leaves a strike in the middle unread", async () => {
+    const text = await extracted(
+      `<article><p>JUMPSECOND follows <s>JUMPOLD retracted words</s> and then JUMPKEPT remains.</p><p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("JUMPOLD"), false, text);
+    assert.match(text, /JUMPSECOND/);
+    assert.match(text, /JUMPKEPT/);
+  });
+
+  test(TINT_BUG, { todo: TINT_BUG }, async () => {
+    const html = `<article><p>JUMPSECOND follows <s>JUMPOLD retracted words</s> and then JUMPKEPT remains.</p><p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js", "align.js"]));
+      pages.push(page);
+      results.push(await page.evaluate(`(() => {
+        document.body.innerHTML = ${JSON.stringify(html)};
+        const doc = globalThis.__readAloud.extract.extract("page");
+        const spans = globalThis.__readAloud.align.sentences(doc.text);
+        const span = spans.find((item) => doc.text.slice(item.start, item.end).includes("JUMPKEPT"));
+        const ranges = span ? globalThis.__readAloud.extract.rangesFor(doc, span.start, span.end) : [];
+        const tint = ranges.map((range) => range.toString()).join("");
+        const line = span ? doc.text.slice(span.start, span.end) : "";
+        return { tint, line };
+      })()`));
+    }
+    for (const seen of results) {
+      assert.equal(seen.line.includes("JUMPOLD"), false, seen.line);
+      assert.equal(seen.tint.includes("JUMPOLD"), false, seen.tint);
+    }
+  });
+});

@@ -98,6 +98,23 @@ test("trailing spaces are trimmed before the ellipsis", () => {
   assert.equal(line, `${"a".repeat(150)}…`);
 });
 
+test("a skin tone, a flag sequence, and a family that will not fit stay whole", () => {
+  const skin = "👍🏻";
+  const england = "🏴󠁧󠁢󠁥󠁮󠁧󠁿";
+  const family = "👨‍👩‍👧";
+  const skinLine = util.cutLine(`${"x".repeat(156)}${skin}${"y".repeat(20)}`, 160);
+  const flagLine = util.cutLine(`${"x".repeat(146)}${england}${"y".repeat(30)}`, 160);
+  const wideLine = util.cutLine(`${"x".repeat(153)}${family}${"y".repeat(20)}`, 160);
+  assert.equal(skinLine.includes(skin), true, skinLine);
+  assert.equal(flagLine.includes(england), true, flagLine);
+  assert.equal(wideLine.includes(family), false, wideLine);
+  assert.equal(wideLine.includes("\u200D"), false, wideLine);
+  for (const line of [skinLine, flagLine, wideLine]) {
+    assert.equal(loneSurrogate(line), false, line);
+    assert.equal(line.endsWith("…"), true, line);
+  }
+});
+
 test("without a segmenter a cut still keeps a surrogate pair together", () => {
   util.graphemeSegmenterCache = null;
   try {
