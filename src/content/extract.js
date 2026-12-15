@@ -61,7 +61,9 @@
 
   // Words the page has taken back. A deletion, a struck sentence, an old
   // price. The line is painted by the element that sets it, and it is not
-  // inherited, so a child has to be asked through its ancestors.
+  // inherited, so a child has to be asked through its ancestors. Those
+  // ancestors are the flat tree: a slot's light text is painted inside the
+  // slot, and a strike around that slot is not an ancestor of the host.
   const STRUCK_TAGS = new Set(["DEL", "S", "STRIKE"]);
 
   // Below this, a whole-page read is treated as a failed guess rather than a
@@ -3114,7 +3116,7 @@
     const mathTag = new Set(["MATH"]);
 
     const boundary = flatParent(root);
-    const skippedAncestor = (element) => {
+    const skippedAncestor = (element, ignoreStrike = false) => {
       for (let el = element; el && el !== boundary; el = flatParent(el)) {
         if (!isElementNode(el)) continue;
         const tag = tagOf(el);
@@ -3131,9 +3133,33 @@
         if (skipRuby && RUBY_ANNOTATION.has(tag)) return true;
         // The root itself being struck is the page, not a retraction inside
         // it. A line through the article would otherwise leave nothing to say.
-        if (skipStruck && el !== root && isStruck(el)) return true;
+        if (!ignoreStrike && skipStruck && el !== root && isStruck(el)) return true;
         if (!readCodeBlocks && CODE_TAGS.has(tag) && inCodeBlock(el)) return true;
         if (el !== root && marksChrome(el, tag, chromeTags)) return true;
+      }
+      return false;
+    };
+
+    // Strike follows the flat tree, starting at the node itself. A light
+    // parent walk stops at the host and never enters the slot the text is
+    // painted in, so a strike wrapped around that slot would still be read.
+    const struckFrom = (node) => {
+      if (!skipStruck || !node) return false;
+      for (let el = flatParent(node); el && el !== boundary; el = flatParent(el)) {
+        if (!isElementNode(el) || el === root) continue;
+        if (isStruck(el)) return true;
+      }
+      return false;
+    };
+
+    // A dropped strike keeps a word boundary when the run held a space,
+    // including a space at its own edge. A strike with no space was already
+    // one token with the words it touched, and those stay one token.
+    const separatesWords = (data) => {
+      for (let i = 0; i < data.length; i += 1) {
+        const char = data[i];
+        if (ns.util.isSilent(char)) continue;
+        if (ns.util.isWhitespace(char) || ns.util.isLineBreak(char)) return true;
       }
       return false;
     };
@@ -3144,7 +3170,7 @@
       return painted(element, formulas.paintCache);
     }
 
-    const acceptText = (node) => {
+    const acceptText = (node, ignoreStrike = false) => {
       // A text node of nothing but a space is still a space. The one between
       // `<em>only</em> <em>while</em>` is its own node, and dropping it
       // speaks "onlywhile". A newline in ordinary HTML is that same space;
@@ -3173,7 +3199,7 @@
         } else {
           return false;
         }
-        if (skippedAncestor(parent)) return false;
+        if ((!ignoreStrike && struckFrom(node)) || skippedAncestor(parent, ignoreStrike)) return false;
         return true;
       }
 
@@ -3193,7 +3219,7 @@
       // A light child of a shadow host has a normal parent box — the host
       // is as tall as the shadow — and no glyphs of its own.
       if (unpaintedLightText(node)) return false;
-      if (skippedAncestor(parent)) return false;
+      if ((!ignoreStrike && struckFrom(node)) || skippedAncestor(parent, ignoreStrike)) return false;
       const button = enclosingButton(node);
       if (button && !sharesSentence(button)) return false;
       return true;
@@ -3383,6 +3409,19 @@
       }
       if (node.nodeType === Node.TEXT_NODE) {
         if (acceptText(node)) pushText(node);
+        else if (skipStruck && rangeIntersects(range, node) && acceptText(node, true)) {
+          // The glyphs stay out of the spoken string. The hole stays in the
+          // slice list so a space that lived only inside the strike still
+          // separates the words on either side, and so a later range can
+          // stop at the hole instead of painting across it.
+          slices.push({
+            node: null,
+            gap: true,
+            separates: separatesWords(node.data || ""),
+            start: 0,
+            end: 0,
+          });
+        }
         continue;
       }
       if (isElementNode(node) && tagOf(node) === "IMG") {
@@ -3642,10 +3681,12 @@
         // Between two words it still has to leave them apart — `pond[1]lasts`
         // and `pond<span inert>held</span>lasts` are both "pond lasts" — and
         // against punctuation it has to leave no space, so `water[1],` stays
-        // "water,".
+        // "water,". A struck run is the same hole, except a run with no
+        // space was already touching the words beside it and stays one token.
         const previous = chars.length ? chars[chars.length - 1] : "";
         const next = nextSpokenChar(slices, sliceIndex);
-        if (previous && next && WORD_CHAR.test(previous) && WORD_CHAR.test(next)) pendingSpace = true;
+        const separates = slice.separates !== false;
+        if (separates && previous && next && WORD_CHAR.test(previous) && WORD_CHAR.test(next)) pendingSpace = true;
         continue;
       }
       const source = sliceText(slice);
@@ -4587,13 +4628,27 @@
     return range;
   }
 
+  /** Whether a skipped run sits between two spoken slices. */
+  function gapBetween(slices, earlier, later) {
+    if (earlier < 0 || later < 0 || earlier === later) return false;
+    const from = Math.min(earlier, later) + 1;
+    const to = Math.max(earlier, later);
+    for (let index = from; index < to; index += 1) {
+      if (slices[index]?.gap) return true;
+    }
+    return false;
+  }
+
   /**
    * DOM ranges covering global character indices [start, end).
    *
-   * One range when the characters share a tree, which is every light-DOM
-   * article and a shadow article whose text lives in one root. A sentence
-   * that steps through a slot into another tree is several ranges, because
-   * a Range cannot cross that boundary.
+   * One range when the characters share a tree and nothing skipped sits
+   * between them, which is every light-DOM article and a shadow article
+   * whose text lives in one root. A sentence that steps through a slot
+   * into another tree is several ranges, because a Range cannot cross
+   * that boundary. A strike, a citation, or an inert span between two
+   * spoken slices is several ranges too, so the tint is only the words
+   * that were spoken.
    */
   function rangesFor(doc, start, end) {
     if (!doc?.slices?.length) return [];
@@ -4601,12 +4656,14 @@
     const ranges = [];
     let runFrom = -1;
     let runRoot = null;
+    let runSlice = -1;
     const flush = (until) => {
       if (runFrom < 0) return;
       const range = buildRange(doc, runFrom, until);
       if (range) ranges.push(range);
       runFrom = -1;
       runRoot = null;
+      runSlice = -1;
     };
     for (let i = start; i < end; i += 1) {
       const sliceIndex = charNodes[i];
@@ -4615,13 +4672,15 @@
       if (runFrom < 0) {
         runFrom = i;
         runRoot = root;
+        runSlice = sliceIndex;
         continue;
       }
-      if (root !== runRoot) {
+      if (root !== runRoot || gapBetween(slices, runSlice, sliceIndex)) {
         flush(i);
         runFrom = i;
         runRoot = root;
       }
+      runSlice = sliceIndex;
     }
     flush(end);
     return ranges;
