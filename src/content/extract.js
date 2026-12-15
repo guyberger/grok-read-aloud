@@ -124,6 +124,20 @@
     return false;
   }
 
+  /**
+   * The element that paints `node`.
+   *
+   * A slotted node is painted in the slot, so the slot is the parent every
+   * rendering question starts from: hidden, inert, faded, collapsed. The
+   * light parent is the host, and asking the host misses the shadow ancestor
+   * that actually wraps the slot. A light-DOM node has no slot, and this is
+   * its element parent.
+   */
+  function renderedParent(node) {
+    if (!node) return null;
+    return flatParent(node) || node.parentElement || null;
+  }
+
   // Whether a host's shadow root was already asked. Reset with the clip
   // cache: a component can attach its shadow between one read and the next.
   let shadowCache = new WeakMap();
@@ -1424,7 +1438,7 @@
    */
   function indentHides(node) {
     if (node.nodeType !== Node.TEXT_NODE) return false;
-    const element = node.parentElement;
+    const element = renderedParent(node);
     if (!element) return false;
     const block = blockContainer(element);
     if (!block) return false;
@@ -1465,11 +1479,12 @@
    * in full. `display: contents` has no box at all.
    */
   function collapsedHides(node) {
-    const element = isElementNode(node) ? node : node.parentElement;
+    const element = isElementNode(node) ? node : renderedParent(node);
     if (!element) return false;
-    // A text node is in the flow of its parent, so the parent is the first
-    // box that might clip it. An element is clipped only by an ancestor:
-    // calling the collapsed box itself hidden would hide the fixed bar too.
+    // A text node is in the flow of its rendered parent, so that parent is
+    // the first box that might clip it. An element is clipped only by an
+    // ancestor: calling the collapsed box itself hidden would hide the fixed
+    // bar too. A slotted node is painted in the slot, not in the host.
     const start = isElementNode(node) ? flatParent(element) : element;
     for (let clip = start; clip; clip = flatParent(clip)) {
       if (!boxCollapsed(clip)) continue;
@@ -3176,9 +3191,11 @@
       // speaks "onlywhile". A newline in ordinary HTML is that same space;
       // `white-space` decides later whether this one is kept.
       if (!node.data) return false;
-      // A text node parented by the shadow root has no element parent.
-      // The host is the element that renders it.
-      const parent = node.parentElement ?? flatParent(node);
+      // A slotted node is painted in the slot. Asking the host misses a
+      // shadow ancestor that hides, fades, or collapses that slot. A text
+      // node parented by the shadow root has no element parent; the host is
+      // what renders it, and that is the flat parent.
+      const parent = renderedParent(node);
       if (!parent) return false;
       // Before the formula branch, so a folded equation is not rescued by
       // being the copy that would have been spoken.
@@ -3282,7 +3299,7 @@
     });
     const blockOfNode = (node) => {
       if (!node) return null;
-      const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement ?? flatParent(node);
+      const element = node.nodeType === Node.ELEMENT_NODE ? node : renderedParent(node);
       return element && isElementNode(element) ? owningBlock(element) : null;
     };
 
@@ -3327,7 +3344,7 @@
     const pushText = (node) => {
       const clipped = clipToSelection(node, range);
       if (!clipped) return;
-      const parent = node.parentElement ?? flatParent(node);
+      const parent = renderedParent(node);
       const widget = formulas.owningWidget(parent);
       const source = widget ? formulas.sourceFor(widget) : null;
       const gap = (skipCitations && inCitation(parent, root, citations)) || heldBack(parent);
@@ -3602,7 +3619,7 @@
     const node = slice.node;
     if (!node) return null;
     if (node.nodeType === Node.ELEMENT_NODE) return node;
-    return node.parentElement || flatParent(node);
+    return renderedParent(node);
   }
 
   /** `white-space` for `slice`. A slice with no element collapses, as HTML does. */
