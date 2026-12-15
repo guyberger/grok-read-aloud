@@ -4660,7 +4660,7 @@ describe("struck words", { skip }, () => {
     assert.match(text, /OUTSIDEA\s+OUTSIDEB/);
   });
 
-  test(SLOT_BUG, { todo: SLOT_BUG }, async () => {
+  test(SLOT_BUG, async () => {
     const setup = `
       for (const [id, html] of [["inslot", "<s><slot></slot></s>"], ["cssslot", '<div style="text-decoration: line-through"><slot></slot></div>']]) {
         document.getElementById(id).attachShadow({ mode: "open" }).innerHTML = html;
@@ -4675,7 +4675,7 @@ describe("struck words", { skip }, () => {
     }
   });
 
-  test(GLUE_BUG, { todo: GLUE_BUG }, async () => {
+  test(GLUE_BUG, async () => {
     const html = `<article><p>Please CALLSIDE<s> the retracted office line </s>AFTERSIDE about the wheel.</p><p>${SLOT_PAD}</p></article>`;
     const results = [];
     for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
@@ -4694,7 +4694,7 @@ describe("struck words", { skip }, () => {
     assert.match(text, /JUMPKEPT/);
   });
 
-  test(TINT_BUG, { todo: TINT_BUG }, async () => {
+  test(TINT_BUG, async () => {
     const html = `<article><p>JUMPSECOND follows <s>JUMPOLD retracted words</s> and then JUMPKEPT remains.</p><p>${SLOT_PAD}</p></article>`;
     const results = [];
     for (let run = 0; run < 2; run += 1) {

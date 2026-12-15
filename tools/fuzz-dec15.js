@@ -432,7 +432,7 @@ export function dec15Scenarios(ctx) {
     },
     {
       name: "dec15-sentence-tint",
-      bug: "The sentence highlight covers struck words",
+      repeats: 2,
       async run(repeat) {
         await play("dec15-struck.html", { chunkChars: 8000 });
         await control("start", { scope: "page", from: "start" });
@@ -442,7 +442,7 @@ export function dec15Scenarios(ctx) {
         const deadline = Date.now() + 8000;
         while (Date.now() < deadline) {
           seen = await rich();
-          if (/JUMPKEPT|JUMPSECOND/.test(`${seen?.sentence || ""} ${seen?.tint || ""}`)) break;
+          if (/JUMPKEPT/.test(`${seen?.sentence || ""} ${seen?.tint || ""}`)) break;
           await sleep(150);
         }
         const path = save(`dec15-sentence-tint-${repeat}.json`, {
@@ -456,15 +456,19 @@ export function dec15Scenarios(ctx) {
         await screenshot(`dec15-sentence-tint-${repeat}.png`).catch(() => {});
         const spokenLine = seen?.sentence || "";
         const tint = seen?.tint || "";
-        const reproduces = seen?.status === "playing"
+        const ok = seen?.status === "playing"
+          && spokenLine.includes("JUMPSECOND")
           && spokenLine.includes("JUMPKEPT")
           && !spokenLine.includes("JUMPOLD")
-          && tint.includes("JUMPOLD");
+          && tint.includes("JUMPSECOND")
+          && tint.includes("JUMPKEPT")
+          && !tint.includes("JUMPOLD")
+          && !/JUMPOLD/.test(seen?.word || "");
         return {
-          ok: reproduces,
-          detail: reproduces
-            ? "the sentence tint covers JUMPOLD while the spoken line leaves it out"
-            : `status ${seen?.status} line "${spokenLine}" tint "${tint.slice(0, 120)}"`,
+          ok,
+          detail: ok
+            ? "the sentence tint covers the spoken words and leaves the strike out"
+            : `status ${seen?.status} word "${seen?.word || ""}" line "${spokenLine}" tint "${tint.slice(0, 160)}"`,
           evidence: path,
         };
       },
@@ -639,7 +643,7 @@ export function dec15Scenarios(ctx) {
     },
     {
       name: "dec15-slot-strike",
-      bug: "Struck words inside a shadow slot are read aloud",
+      repeats: 2,
       async run(repeat) {
         await play("dec15-slot.html");
         await control("start", { scope: "page", from: "start" });
@@ -658,40 +662,42 @@ export function dec15Scenarios(ctx) {
           word: page.word,
           sentence: page.sentence,
         });
-        await screenshot(`dec15-slot-strike-${repeat}.png`).catch(() => {});
-        const reproduces = text.includes("INSLOTTOKEN") || text.includes("CSSSLOTTOKEN");
+        const unread = !text.includes("INSLOTTOKEN") && !text.includes("CSSSLOTTOKEN") && !text.includes("WRAPSLOTTOKEN");
+        const ok = playing.status === "playing" && unread && text.includes("LIGHTKEEP");
+        if (!ok) await screenshot(`dec15-slot-strike-${repeat}.png`).catch(() => {});
         return {
-          ok: playing.status === "playing" && reproduces,
-          detail: reproduces
-            ? `slot strike spoken inslot ${text.includes("INSLOTTOKEN")} css ${text.includes("CSSSLOTTOKEN")} wrapped ${text.includes("WRAPSLOTTOKEN")}`
-            : `slot strike was left unread (status ${playing.status}, light ${text.includes("LIGHTKEEP")}, wrapped ${text.includes("WRAPSLOTTOKEN")})`,
+          ok,
+          detail: ok
+            ? "a strike around a slot, including a line-through wrapper, stayed unread"
+            : `status ${playing.status} inslot ${text.includes("INSLOTTOKEN")} css ${text.includes("CSSSLOTTOKEN")} wrapped ${text.includes("WRAPSLOTTOKEN")} light ${text.includes("LIGHTKEEP")}`,
           evidence: path,
         };
       },
     },
     {
       name: "dec15-struck-spaces",
-      bug: "Struck spaces glue the words on either side",
+      repeats: 2,
       async run(repeat) {
         await play("dec15-glue.html");
         await control("start", { scope: "page", from: "start" });
         const playing = await until((sample) => (sample.status === "playing" && sample.word) || sample.status === "error", 12000);
         await sleep(400);
         const text = await spoken();
+        const apart = /CALLSIDE\s+AFTERSIDE/.test(text);
         const path = save(`dec15-struck-spaces-${repeat}.json`, {
           seed: SEED,
           status: playing.status,
           glued: text.includes("CALLSIDEAFTERSIDE"),
-          apart: /CALLSIDE\s+AFTERSIDE/.test(text),
+          apart,
           excerpt: text.slice(0, 240),
         });
-        await screenshot(`dec15-struck-spaces-${repeat}.png`).catch(() => {});
-        const reproduces = text.includes("CALLSIDEAFTERSIDE");
+        const ok = playing.status === "playing" && apart && !text.includes("CALLSIDEAFTERSIDE");
+        if (!ok) await screenshot(`dec15-struck-spaces-${repeat}.png`).catch(() => {});
         return {
-          ok: playing.status === "playing" && reproduces,
-          detail: reproduces
-            ? "the spaces inside the strike were dropped and the words ran together"
-            : `words stayed apart (${playing.status}) ${/CALLSIDE\s+AFTERSIDE/.test(text)}`,
+          ok,
+          detail: ok
+            ? "a space that lived only inside the strike still separated the words"
+            : `status ${playing.status} apart ${apart} glued ${text.includes("CALLSIDEAFTERSIDE")} ${text.slice(0, 120)}`,
           evidence: path,
         };
       },
