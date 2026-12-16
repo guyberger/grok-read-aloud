@@ -4743,7 +4743,7 @@ describe("faded and hidden gaps", { skip }, () => {
     assert.match(text, /VISIBLEKEEP/);
   });
 
-  test(FADE_GLUE_BUG, { todo: true }, async () => {
+  test(FADE_GLUE_BUG, async () => {
     const light = `<article>
       <p><span>FADELEFT</span><span style="opacity:0"> FADESECRET hidden </span><span>FADERIGHT</span> end.</p>
       <p><span>HIDELEFT</span><span style="visibility:hidden"> HIDESECRET hidden </span><span>HIDERIGHT</span> end.</p>
@@ -4781,7 +4781,7 @@ describe("faded and hidden gaps", { skip }, () => {
     assert.equal(seen.tint.includes("Pad 0"), seen.text.includes("Pad 0"));
   });
 
-  test(FADE_TINT_BUG, { todo: true }, async () => {
+  test(FADE_TINT_BUG, async () => {
     const html = `<style>.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}</style>
       <article>
         <p>OUTLEFT <span style="opacity:0">TINTSECRET hidden phrase</span> OUTRIGHT stays apart.</p>

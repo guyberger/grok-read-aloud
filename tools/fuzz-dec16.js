@@ -2,6 +2,9 @@
  * Adversarial scenarios for seed 20261216.
  * Product code is not involved: these only drive the packaged extension.
  * A scenario with `bug` set is an open bug, expected to reproduce on every repeat.
+ * The faded-gap scenarios are closed: a run that stays in the line but is not
+ * shown still separates the words beside it, and the sentence tint is only
+ * the words that were spoken.
  *
  * The night looks at slots again, now that a strike follows the flat tree and
  * a slotted word is judged from its slot: named and default slots, nested
@@ -297,13 +300,9 @@ export function dec16Scenarios(ctx) {
     return point;
   }
 
-  const GLUE_BUG = "A faded or hidden gap joins the words on either side";
-  const TINT_BUG = "The sentence highlight covers faded or hidden text";
-
   return [
     {
       name: "dec16-faded-gap",
-      bug: GLUE_BUG,
       repeats: 2,
       async run(repeat) {
         await play("dec16-fade.html");
@@ -327,20 +326,20 @@ export function dec16Scenarios(ctx) {
         });
         const glued = ["FADELEFTFADERIGHT", "HIDELEFTHIDERIGHT", "FILTLEFTFILTRIGHT", "SLOTLEFTSLOTRIGHT"].filter((token) => text.includes(token));
         const leaked = ["FADESECRET", "HIDESECRET", "FILTSECRET", "SLOTSECRET"].filter((token) => text.includes(token));
+        const apart = [/FADELEFT\s+FADERIGHT/, /HIDELEFT\s+HIDERIGHT/, /FILTLEFT\s+FILTRIGHT/, /SLOTLEFT\s+SLOTRIGHT/].every((pattern) => pattern.test(text));
         const quiet = stopped.live === 0 && stopped.status !== "playing";
-        const ok = playing.status === "playing" && glued.length === 4 && !leaked.length && quiet && !text.includes(KEY);
+        const ok = playing.status === "playing" && apart && !glued.length && !leaked.length && quiet && !text.includes(KEY);
         return {
           ok,
           detail: ok
-            ? `joined ${glued.join(", ")} and left the hidden tokens unspoken`
-            : `glued ${glued.join(",") || "none"} leaked ${leaked.join(",") || "none"} status ${playing.status} quiet ${quiet}`,
+            ? "the hidden runs stayed unspoken and the words beside them stayed apart"
+            : `apart ${apart} glued ${glued.join(",") || "none"} leaked ${leaked.join(",") || "none"} status ${playing.status} quiet ${quiet}`,
           evidence: path,
         };
       },
     },
     {
       name: "dec16-faded-tint",
-      bug: TINT_BUG,
       repeats: 2,
       async run(repeat) {
         await play("dec16-fade.html");
@@ -369,14 +368,17 @@ export function dec16Scenarios(ctx) {
           word: seen?.word,
           shot,
         });
-        const covers = built.includes("TINTSECRET") && built.includes("SRONLYTOKEN") && built.includes("FADESECRET");
+        const hidden = ["TINTSECRET", "SRONLYTOKEN", "FADESECRET"];
+        const covered = hidden.filter((token) => built.includes(token) || painted.includes(token));
         const spokenApart = /OUTLEFT\s+OUTRIGHT/.test(seen?.built || "") && !(seen?.built || "").includes("TINTSECRET");
-        const ok = covers && spokenApart && !`${painted} ${built} ${seen?.sentence || ""}`.includes(KEY);
+        const tintKeeps = built.includes("OUTLEFT") && built.includes("OUTRIGHT") && painted.includes("OUTLEFT") && painted.includes("OUTRIGHT");
+        const sentenceClean = hidden.every((token) => !(seen?.sentence || "").includes(token));
+        const ok = !covered.length && spokenApart && tintKeeps && sentenceClean && !`${painted} ${built} ${seen?.sentence || ""}`.includes(KEY);
         return {
           ok,
           detail: ok
-            ? "the sentence range covers the faded phrase, the hidden phrase, and the screen-reader-only phrase"
-            : `covers ${covers} apart ${spokenApart} painted ${painted.slice(0, 80)}`,
+            ? "the sentence tint leaves out the faded phrase, the hidden phrase, and the screen-reader-only phrase"
+            : `covered ${covered.join(",") || "none"} apart ${spokenApart} keeps ${tintKeeps} painted ${painted.slice(0, 80)}`,
           evidence: path,
         };
       },
