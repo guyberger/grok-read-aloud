@@ -4717,3 +4717,91 @@ describe("struck words", { skip }, () => {
     }
   });
 });
+
+const FADE_GLUE_BUG = "A faded or hidden gap joins the words on either side";
+const FADE_TINT_BUG = "The sentence highlight covers faded or hidden text";
+
+async function highlighted(html, setup = "") {
+  const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js", "align.js"]));
+  pages.push(page);
+  return page.evaluate(`(() => {
+    document.body.innerHTML = ${JSON.stringify(html)};
+    ${setup}
+    const doc = globalThis.__readAloud.extract.extract("page");
+    const text = doc ? doc.text : "";
+    const spans = doc ? globalThis.__readAloud.align.sentences(text) : [];
+    const tint = spans
+      .map((span) => (globalThis.__readAloud.extract.rangesFor(doc, span.start, span.end) || []).map((range) => range.toString()).join(""))
+      .join("\\n");
+    return { text, tint };
+  })()`);
+}
+
+describe("faded and hidden gaps", { skip }, () => {
+  test("a visible sentence beside a faded phrase is still read", async () => {
+    const text = await extracted(`<article><p>VISIBLEKEEP stays in the sentence beside the wheel.</p><p>${SLOT_PAD}</p></article>`);
+    assert.match(text, /VISIBLEKEEP/);
+  });
+
+  test(FADE_GLUE_BUG, { todo: true }, async () => {
+    const light = `<article>
+      <p><span>FADELEFT</span><span style="opacity:0"> FADESECRET hidden </span><span>FADERIGHT</span> end.</p>
+      <p><span>HIDELEFT</span><span style="visibility:hidden"> HIDESECRET hidden </span><span>HIDERIGHT</span> end.</p>
+      <p><span>FILTLEFT</span><span style="filter:opacity(0)"> FILTSECRET hidden </span><span>FILTRIGHT</span> end.</p>
+      <p>${SLOT_PAD}</p>
+    </article>`;
+    const slotHtml = `<article><div id="host"><span slot="a">SLOTLEFT</span><span slot="m"> SLOTSECRET hidden </span><span slot="b">SLOTRIGHT</span></div><p>${SLOT_PAD}</p></article>`;
+    const slotSetup = `document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<slot name="a"></slot><slot name="m" style="visibility:hidden"></slot><slot name="b"></slot>';`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) {
+      results.push(await extracted(light));
+      results.push(await extracted(slotHtml, slotSetup));
+    }
+    const problems = [];
+    for (const [index, text] of results.entries()) {
+      for (const token of ["FADESECRET", "HIDESECRET", "FILTSECRET", "SLOTSECRET"]) {
+        if (text.includes(token)) problems.push(`${index} spoke ${token}`);
+      }
+      if (text.includes("FADELEFT")) {
+        if (text.includes("FADELEFTFADERIGHT") || !/FADELEFT\s+FADERIGHT/.test(text)) problems.push(`${index} fade`);
+        if (text.includes("HIDELEFTHIDERIGHT") || !/HIDELEFT\s+HIDERIGHT/.test(text)) problems.push(`${index} hide`);
+        if (text.includes("FILTLEFTFILTRIGHT") || !/FILTLEFT\s+FILTRIGHT/.test(text)) problems.push(`${index} filter`);
+      }
+      if (text.includes("SLOTLEFT")) {
+        if (text.includes("SLOTLEFTSLOTRIGHT") || !/SLOTLEFT\s+SLOTRIGHT/.test(text)) problems.push(`${index} slot`);
+      }
+    }
+    assert.equal(problems.length, 0, problems.join(", "));
+  });
+
+  test("a plain sentence highlight is that sentence", async () => {
+    const seen = await highlighted(`<article><p>PLAINTOKEN stays a plain sentence about the wheel.</p><p>${SLOT_PAD}</p></article>`);
+    assert.match(seen.text, /PLAINTOKEN/);
+    assert.match(seen.tint, /PLAINTOKEN/);
+    assert.equal(seen.tint.includes("Pad 0"), seen.text.includes("Pad 0"));
+  });
+
+  test(FADE_TINT_BUG, { todo: true }, async () => {
+    const html = `<style>.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}</style>
+      <article>
+        <p>OUTLEFT <span style="opacity:0">TINTSECRET hidden phrase</span> OUTRIGHT stays apart.</p>
+        <p>Read <span class="sr">SRONLYTOKEN more about the wheel</span> this sentence continues.</p>
+        <p><span>FADELEFT</span><span style="opacity:0"> FADESECRET hidden </span><span>FADERIGHT</span> end.</p>
+        <p>${SLOT_PAD}</p>
+      </article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await highlighted(html));
+    const problems = [];
+    for (const [index, seen] of results.entries()) {
+      if (seen.text.includes("TINTSECRET") || seen.text.includes("SRONLYTOKEN") || seen.text.includes("FADESECRET")) {
+        problems.push(`${index} spoke hidden`);
+      }
+      if (!/OUTLEFT\s+OUTRIGHT/.test(seen.text)) problems.push(`${index} glued apart`);
+      if (seen.tint.includes("TINTSECRET")) problems.push(`${index} tint secret`);
+      if (seen.tint.includes("SRONLYTOKEN")) problems.push(`${index} tint sr`);
+      if (seen.tint.includes("FADESECRET")) problems.push(`${index} tint fade`);
+      if (!seen.tint.includes("OUTLEFT") || !seen.tint.includes("OUTRIGHT")) problems.push(`${index} tint dropped words`);
+    }
+    assert.equal(problems.length, 0, problems.join(", "));
+  });
+});
