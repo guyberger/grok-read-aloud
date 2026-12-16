@@ -160,17 +160,25 @@ test("the metadata is written once, not at every state change", () => {
   const { controls, mediaSession } = fakeBrowser();
   controls.attach(fakeReader().actions);
 
-  controls.update({ status: "playing", title: "Tide mills" });
+  controls.update({ status: "playing", title: "Tide mills", sentence: "The wheel turns." });
   const first = mediaSession.metadata;
-  controls.update({ status: "loading", title: "Tide mills" });
-  controls.update({ status: "paused", title: "Tide mills" });
+  assert.equal(first.title, "Tide mills");
+  assert.equal(first.artist, "The wheel turns.");
+  assert.equal(first.album, "tidemills.example");
+  controls.update({ status: "loading", title: "Tide mills", sentence: "The wheel turns." });
+  controls.update({ status: "paused", title: "Tide mills", sentence: "  The wheel   turns. " });
 
-  assert.equal(mediaSession.metadata, first, "the same page was described again");
+  assert.equal(mediaSession.metadata, first, "the same sentence was described again");
+
+  controls.update({ status: "playing", title: "Tide mills", sentence: "The pond fills." });
+  assert.equal(mediaSession.metadata.title, "Tide mills");
+  assert.equal(mediaSession.metadata.artist, "The pond fills.");
+  assert.notEqual(mediaSession.metadata, first);
 
   // A single-page app can retitle the document under a read in progress.
-  controls.update({ status: "playing", title: "Rope ferries" });
-  assert.notEqual(mediaSession.metadata, first);
+  controls.update({ status: "playing", title: "Rope ferries", sentence: "The pond fills." });
   assert.equal(mediaSession.metadata.title, "Rope ferries");
+  assert.equal(mediaSession.metadata.artist, "The pond fills.");
 });
 
 test("a read that finishes takes itself off the controls", () => {

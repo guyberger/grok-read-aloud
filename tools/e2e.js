@@ -2032,6 +2032,9 @@ async function main() {
         state: media.playbackState,
         title: media.metadata?.title ?? null,
         artist: media.metadata?.artist ?? null,
+        album: media.metadata?.album ?? null,
+        sentence: String(snapshot.sentence || "").replace(/\s+/g, " ").trim(),
+        fromPage: document.body.innerText.includes(String(media.metadata?.artist || "").replace(/…$/, "").slice(0, 48)),
         pageTitle: document.title,
         status: snapshot.status,
       };
@@ -2047,16 +2050,25 @@ async function main() {
 
   await control("start", { scope: "page", from: "start" });
   await awaitStatus("playing", { timeoutMs: 20000 });
-  const onControls = await page.evaluate(mediaProbe, world);
+  let onControls = null;
+  for (let i = 0; i < 20; i += 1) {
+    onControls = await page.evaluate(mediaProbe, world);
+    if (onControls.fromPage && onControls.artist && onControls.artist !== new URL(PAGE_URL).hostname) break;
+    await sleep(150);
+  }
   check(
     "a read shows up in the browser's media controls as playing",
     onControls.state === "playing",
     onControls.state,
   );
   check(
-    "the controls name the page and the site it is being read from",
-    onControls.title === onControls.pageTitle && onControls.artist === new URL(PAGE_URL).hostname,
-    `${JSON.stringify(onControls.title)} — ${JSON.stringify(onControls.artist)}`,
+    "the controls name the page, and the line under the name is the sentence being spoken",
+    onControls.title === onControls.pageTitle &&
+      onControls.artist.length > 20 &&
+      onControls.artist !== new URL(PAGE_URL).hostname &&
+      onControls.album === new URL(PAGE_URL).hostname &&
+      onControls.fromPage,
+    `${JSON.stringify(onControls.title)} — ${JSON.stringify(onControls.artist)} — ${JSON.stringify(onControls.album)}`,
   );
 
   await control("pause");

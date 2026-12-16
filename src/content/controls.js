@@ -55,8 +55,9 @@
   };
 
   let attached = false;
-  /** The label the metadata currently carries, so it is written once. */
+  /** The label and the sentence the metadata currently carries, so a pause does not rewrite them. */
   let described = "";
+  let describedLine = "";
 
   const session = () => globalThis.navigator?.mediaSession ?? null;
 
@@ -99,7 +100,7 @@
    * being read. Called with the same snapshot the popup renders, on the same
    * transitions, so the two never disagree.
    */
-  function update({ status, title = "", scope = "page" } = {}) {
+  function update({ status, title = "", scope = "page", sentence = "" } = {}) {
     const media = session();
     if (!media || !attached) return;
 
@@ -112,15 +113,27 @@
     }
 
     const label = describe(title, scope);
-    if (label === described) return;
+    const line = spokenLine(sentence);
+    if (label === described && line === describedLine) return;
     if (typeof globalThis.MediaMetadata !== "function") return;
     described = label;
+    describedLine = line;
+    const site = globalThis.location?.hostname ?? "";
+    // The title stays the page, so a control that appeared from a background
+    // tab still says which read it is. The line under it is the sentence
+    // being spoken, which is what the popup shows and what a listener wants
+    // when the popup is closed. The site stays on the album line once a
+    // sentence has taken the artist line.
     media.metadata = new globalThis.MediaMetadata({
       title: label,
-      // Which site is talking, which is the question a control that appeared
-      // from a background tab actually raises.
-      artist: globalThis.location?.hostname ?? "",
+      artist: line || site,
+      album: line ? site : "",
     });
+  }
+
+  /** The sentence the controls should show: one line, or "" when there is none. */
+  function spokenLine(sentence) {
+    return String(sentence || "").replace(/\s+/g, " ").trim();
   }
 
   /**
@@ -133,8 +146,9 @@
   }
 
   function clearMetadata(media) {
-    if (!described) return;
+    if (!described && !describedLine) return;
     described = "";
+    describedLine = "";
     media.metadata = null;
   }
 
