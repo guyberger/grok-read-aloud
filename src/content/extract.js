@@ -560,7 +560,7 @@
    * collapsed to nothing is decided in `collapsedHides`, because a fixed bar
    * drawn out of that box is still on the page.
    */
-  function selfRendered(element) {
+  function selfRendered(element, ignoreInLine = false) {
     // `hidden` is `display: none` in the user-agent sheet. An author rule
     // that wins (`display: block !important`) puts the element on the page,
     // so the attribute is not asked on its own. `aria-hidden` is different:
@@ -568,7 +568,7 @@
     // stays, and the formula path is what keeps that copy.
     if (element.getAttribute("aria-hidden") === "true") return false;
     if (disclosureHides(element)) return false;
-    if (collapsedHides(element)) return false;
+    if (collapsedHides(element, ignoreInLine)) return false;
     const style = getComputedStyle(element);
     if (style.display === "none") return false;
     // `visibility` is inherited, and a child that sets `visible` is painted
@@ -579,7 +579,10 @@
     if (style.contentVisibility === "hidden") return false;
     // Still in the tree, and none of the checks above notice it, but not on
     // the page. See `takenOutOfSight`.
-    if (takenOutOfSight(element, style)) return false;
+    if (takenOutOfSight(element, style, ignoreInLine)) return false;
+    // A screen-reader clip is a pixel. `paints` would call that nothing, and
+    // the run is still sitting in the line.
+    if (ignoreInLine && screenReaderClip(style)) return true;
     // A box the layout has flattened to nothing on both axes — scaled away,
     // or a light child a shadow root never slotted — paints no ink. One axis
     // remaining is a line break or a rule, or text spilling out of a zero
@@ -785,9 +788,13 @@
    * anything here. A filter, a mask, or a clip on an ancestor hides the
    * descendants with it, because this is asked on the way up.
    */
-  function takenOutOfSight(element, style) {
-    if (Number.parseFloat(style.opacity) === 0) return true;
-    if (filterHides(style.filter)) return true;
+  function takenOutOfSight(element, style, ignoreInLine = false) {
+    // Opacity and a filter of opacity(0) leave the box in the line. A caller
+    // that is only asking whether the run was taken out of the line ignores
+    // them, and still honours a mask, a clip-path, or a box parked off the
+    // page — those are not the line.
+    if (Number.parseFloat(style.opacity) === 0 && !ignoreInLine) return true;
+    if (filterHides(style.filter) && !ignoreInLine) return true;
     if (maskHides(style)) return true;
     if (clipPathHides(style.clipPath)) return true;
     // Where the border box actually landed, whatever moved it: absolute,
@@ -795,6 +802,7 @@
     // sits inside the document and is not parked.
     if (parkedOutside(element, style)) return true;
     if (style.position !== "absolute" && style.position !== "fixed") return false;
+    if (ignoreInLine && screenReaderClip(style)) return false;
     if (clipHides(style.clip)) return true;
     if (!overflowClips(style)) return false;
     const width = cssPx(style.width);
@@ -802,6 +810,22 @@
     // Both axes, so a hairline rule is not mistaken for a hidden paragraph.
     // The screen-reader-only box is one pixel by one pixel.
     return width !== null && height !== null && width <= 1 && height <= 1;
+  }
+
+  /**
+   * The one-pixel clipped box a page keeps for assistive technology.
+   *
+   * It is positioned, a pixel on both axes, and either clipped with `clip`
+   * or cut off with overflow. The words stay in the line between their
+   * neighbours. A one-pixel box whose overflow is visible is the opposite:
+   * the glyphs spill out, and this is not that box.
+   */
+  function screenReaderClip(style) {
+    if (style.position !== "absolute" && style.position !== "fixed") return false;
+    const width = cssPx(style.width);
+    const height = cssPx(style.height);
+    if (width === null || height === null || width > 1 || height > 1) return false;
+    return clipHides(style.clip) || overflowClips(style);
   }
 
   /**
@@ -1478,7 +1502,7 @@
    * have a real box, so neither matches, and the lines they clip are read
    * in full. `display: contents` has no box at all.
    */
-  function collapsedHides(node) {
+  function collapsedHides(node, ignoreScreenReader = false) {
     const element = isElementNode(node) ? node : renderedParent(node);
     if (!element) return false;
     // A text node is in the flow of its rendered parent, so that parent is
@@ -1489,6 +1513,9 @@
     for (let clip = start; clip; clip = flatParent(clip)) {
       if (!boxCollapsed(clip)) continue;
       if (escapesClip(element, clip)) continue;
+      // The one-pixel screen-reader box collapses on purpose and stays in
+      // the line. A shut accordion does not.
+      if (ignoreScreenReader && screenReaderClip(getComputedStyle(clip))) continue;
       return true;
     }
     return false;
@@ -2537,8 +2564,11 @@
   }
 
   /** Whether the element renders, ancestors included. Memoised per walk. */
-  function visible(element, cache) {
-    if (visibilityHides(element)) return false;
+  function visible(element, cache, ignoreInLine = false) {
+    // `visibility: hidden` keeps the box in the line. A caller asking only
+    // whether the run left the line ignores it. The cache has to be the
+    // caller's: the two answers are not the same value.
+    if (!ignoreInLine && visibilityHides(element)) return false;
     const pending = [];
     let current = element;
     let result = true;
@@ -2549,7 +2579,7 @@
         break;
       }
       pending.push(current);
-      if (!selfRendered(current)) {
+      if (!selfRendered(current, ignoreInLine)) {
         result = false;
         break;
       }
@@ -3167,9 +3197,9 @@
       return false;
     };
 
-    // A dropped strike keeps a word boundary when the run held a space,
-    // including a space at its own edge. A strike with no space was already
-    // one token with the words it touched, and those stay one token.
+    // A dropped run that is still in the line keeps a word boundary when it
+    // held a space, including a space at its own edge. A run with no space
+    // was already one token with the words it touched, and those stay one token.
     const separatesWords = (data) => {
       for (let i = 0; i < data.length; i += 1) {
         const char = data[i];
@@ -3185,7 +3215,11 @@
       return painted(element, formulas.paintCache);
     }
 
-    const acceptText = (node, ignoreStrike = false) => {
+    // The in-line answer is not the spoken answer. A faded run fails `visible`
+    // and would poison this cache if the two shared it.
+    const inLineCache = new Map();
+
+    const acceptText = (node, { ignoreStrike = false, ignoreInLine = false } = {}) => {
       // A text node of nothing but a space is still a space. The one between
       // `<em>only</em> <em>while</em>` is its own node, and dropping it
       // speaks "onlywhile". A newline in ordinary HTML is that same space;
@@ -3226,7 +3260,11 @@
       // — so its own text has to be asked separately. This stays after the
       // formula branch: the accessible copy of an equation is a one-pixel
       // box on purpose, and that copy is the one a path drawing is read from.
-      if (collapsedHides(node) || !visible(parent, cache)) return false;
+      // `ignoreInLine` asks the same question with the skips that leave a run
+      // in the line set aside, so a hole can be told from a run that left.
+      if (collapsedHides(node, ignoreInLine) || !visible(parent, ignoreInLine ? inLineCache : cache, ignoreInLine)) {
+        return false;
+      }
       // After visibility, so a hidden subtree is not measured. A line the
       // indent pushed out has a normal box and would otherwise be read.
       if (indentHides(node)) return false;
@@ -3241,6 +3279,23 @@
       if (button && !sharesSentence(button)) return false;
       return true;
     };
+
+    /**
+     * Whether `node` was dropped even though the line still holds it.
+     *
+     * Opacity zero, visibility hidden, a filter of opacity(0), a slot hidden
+     * the same way, a screen-reader clip, and a strike are one skip: the run
+     * stays between the words beside it. Asking again with that skip set
+     * aside is the whole test. A run that still fails left the line — display
+     * none, a collapsed box, a folded disclosure — and is not a hole. A run
+     * that now passes contained or bordered a space when its characters say
+     * so, and that space stays a word boundary. The sentence tint is the
+     * spoken slices on either side of the hole.
+     */
+    const skippedInLine = (node) =>
+      Boolean(node?.data) &&
+      rangeIntersects(range, node) &&
+      acceptText(node, { ignoreStrike: true, ignoreInLine: true });
 
     const literalAlt = (img, text) => ({
       node: null,
@@ -3426,9 +3481,9 @@
       }
       if (node.nodeType === Node.TEXT_NODE) {
         if (acceptText(node)) pushText(node);
-        else if (skipStruck && rangeIntersects(range, node) && acceptText(node, true)) {
+        else if (skippedInLine(node)) {
           // The glyphs stay out of the spoken string. The hole stays in the
-          // slice list so a space that lived only inside the strike still
+          // slice list so a space that lived only inside the run still
           // separates the words on either side, and so a later range can
           // stop at the hole instead of painting across it.
           slices.push({
@@ -3698,8 +3753,9 @@
         // Between two words it still has to leave them apart — `pond[1]lasts`
         // and `pond<span inert>held</span>lasts` are both "pond lasts" — and
         // against punctuation it has to leave no space, so `water[1],` stays
-        // "water,". A struck run is the same hole, except a run with no
-        // space was already touching the words beside it and stays one token.
+        // "water,". A run the line still holds — a strike, a fade, a hidden
+        // slot, a screen-reader clip — is the same hole, except a run with
+        // no space was already touching the words beside it and stays one token.
         const previous = chars.length ? chars[chars.length - 1] : "";
         const next = nextSpokenChar(slices, sliceIndex);
         const separates = slice.separates !== false;
@@ -4663,9 +4719,10 @@
    * between them, which is every light-DOM article and a shadow article
    * whose text lives in one root. A sentence that steps through a slot
    * into another tree is several ranges, because a Range cannot cross
-   * that boundary. A strike, a citation, or an inert span between two
-   * spoken slices is several ranges too, so the tint is only the words
-   * that were spoken.
+   * that boundary. A skipped run that is still in the line — a strike, a
+   * fade, a hidden slot, a screen-reader clip — or a citation or an inert
+   * span between two spoken slices is several ranges too, so the tint is
+   * only the words that were spoken.
    */
   function rangesFor(doc, start, end) {
     if (!doc?.slices?.length) return [];
