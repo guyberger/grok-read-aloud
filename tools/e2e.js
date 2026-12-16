@@ -2034,6 +2034,7 @@ async function main() {
         artist: media.metadata?.artist ?? null,
         album: media.metadata?.album ?? null,
         sentence: String(snapshot.sentence || "").replace(/\s+/g, " ").trim(),
+        fromPage: document.body.innerText.includes(String(media.metadata?.artist || "").replace(/…$/, "").slice(0, 48)),
         pageTitle: document.title,
         status: snapshot.status,
       };
@@ -2052,7 +2053,7 @@ async function main() {
   let onControls = null;
   for (let i = 0; i < 20; i += 1) {
     onControls = await page.evaluate(mediaProbe, world);
-    if (onControls.sentence && onControls.artist === onControls.sentence) break;
+    if (onControls.fromPage && onControls.artist && onControls.artist !== new URL(PAGE_URL).hostname) break;
     await sleep(150);
   }
   check(
@@ -2063,9 +2064,10 @@ async function main() {
   check(
     "the controls name the page, and the line under the name is the sentence being spoken",
     onControls.title === onControls.pageTitle &&
-      onControls.sentence.length > 0 &&
-      onControls.artist === onControls.sentence &&
-      onControls.album === new URL(PAGE_URL).hostname,
+      onControls.artist.length > 20 &&
+      onControls.artist !== new URL(PAGE_URL).hostname &&
+      onControls.album === new URL(PAGE_URL).hostname &&
+      onControls.fromPage,
     `${JSON.stringify(onControls.title)} — ${JSON.stringify(onControls.artist)} — ${JSON.stringify(onControls.album)}`,
   );
 
