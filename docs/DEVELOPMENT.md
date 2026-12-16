@@ -2256,7 +2256,9 @@ plays, so that playback is really tested — out of the speakers.
   chunk boundary, and the extension deliberately registers no seek action
   rather than appear to offer a page-wide scrub bar it cannot honour. The
   popup is where the page-wide figure lives — see
-  [How long is left](#how-long-is-left). Chrome also only shows the panel once
+  [How long is left](#how-long-is-left). The controls name the page, and the
+  line under that name is the sentence being spoken, the same line the popup
+  shows. Chrome also only shows the panel once
   audio is genuinely playing, so it appears a second or so into a read rather
   than the moment read is pressed.
 - **One tab at a time.** Starting a read in a second tab pauses the first one
