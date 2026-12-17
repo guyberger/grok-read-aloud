@@ -4181,6 +4181,29 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
     assert.equal(result.stopped || "", "");
   });
 
+  test("the panel sentence marks the word being spoken", async () => {
+    if (skip) return;
+    const page = await openReader();
+    const result = await page.evaluate(`(async () => {
+      document.body.innerHTML = '<article><p>MARKWORD the sluice was shut at dawn before the pond filled.</p><p>The keeper writes the tide in the ledger and checks the wheel.</p></article>';
+      await globalThis.__send({ type: "start", scope: "page", from: "start" });
+      const deadline = Date.now() + 4000;
+      let snap = null;
+      while (Date.now() < deadline) {
+        snap = globalThis.__readAloud.reader.snapshot();
+        if (snap.status === "playing" && snap.sentenceWord && snap.sentence) break;
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+      const mark = snap && snap.sentenceWord;
+      const slice = mark ? snap.sentence.slice(mark.start, mark.end) : "";
+      return { sentence: snap && snap.sentence, slice, start: mark && mark.start, end: mark && mark.end };
+    })()`);
+    assert.match(result.sentence, /MARKWORD/);
+    assert.equal(result.slice.length > 0, true, JSON.stringify(result));
+    assert.equal(result.sentence.slice(result.start, result.end), result.slice);
+    assert.equal(result.sentence.includes(result.slice), true, result.slice);
+  });
+
   test("an open panel hears the sentence the voice moves into", async () => {
     if (skip) return;
     const page = await openReader();

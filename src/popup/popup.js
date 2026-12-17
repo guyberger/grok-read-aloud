@@ -288,6 +288,32 @@ function countDown() {
   }, 1000);
 }
 
+/**
+ * The sentence under the title, with the spoken word marked.
+ *
+ * The offsets name a slice of this exact string. Anything else — a missing
+ * mark, or one that no longer matches — is the sentence with no mark, which
+ * is what the panel showed before it knew the word.
+ */
+function paintSentence(sentence, mark) {
+  if (!el.sentence) return;
+  el.sentence.replaceChildren();
+  el.sentence.hidden = !sentence;
+  if (!sentence) return;
+  const start = mark?.start;
+  const end = mark?.end;
+  const marked =
+    Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= sentence.length;
+  if (!marked) {
+    el.sentence.textContent = sentence;
+    return;
+  }
+  const word = document.createElement("mark");
+  word.className = "sentence__word";
+  word.textContent = sentence.slice(start, end);
+  el.sentence.append(sentence.slice(0, start), word, sentence.slice(end));
+}
+
 function render(state, { rateFromReader = false } = {}) {
   current = state ?? { status: "idle" };
   const label = LABELS[current.status] ?? LABELS.idle;
@@ -318,11 +344,7 @@ function render(state, { rateFromReader = false } = {}) {
   // because error is not a read to step through. Stop still ends it.
   el.stop.disabled = !active && current.status !== "error";
   el.pageTitle.textContent = current.title ?? "";
-  const sentence = ACTIVE.has(current.status) ? String(current.sentence || "").trim() : "";
-  if (el.sentence) {
-    el.sentence.textContent = sentence;
-    el.sentence.hidden = !sentence;
-  }
+  paintSentence(ACTIVE.has(current.status) ? String(current.sentence || "").trim() : "", current.sentenceWord);
   anchorProgress(current);
   stopProgressClock();
   paintProgress();
