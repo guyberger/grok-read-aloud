@@ -4805,3 +4805,107 @@ describe("faded and hidden gaps", { skip }, () => {
     assert.equal(problems.length, 0, problems.join(", "));
   });
 });
+
+const BREAK_BUG = "A faded or hidden line break joins the words on either side";
+const CLEAR_GAP_BUG = "Text that still occupies the line but paints nothing joins the words beside it";
+const CLEAR_TINT_BUG = "The sentence highlight covers text that paints nothing but still occupies the line";
+
+function linesStayApart(text, left, right) {
+  if (!text.includes(left) || !text.includes(right)) return false;
+  if (text.includes(`${left}${right}`)) return false;
+  return text.includes(`${left}\n${right}`);
+}
+
+describe("hidden line breaks and unpainted gaps", { skip }, () => {
+  test("a visible line break keeps the two lines apart", async () => {
+    const text = await extracted(`<article><p>BRKEEPONE<br>BRKEEPTWO stays on the next line.</p><p>${SLOT_PAD}</p></article>`);
+    assert.equal(text.includes("BRKEEPONEBRKEEPTWO"), false, text);
+    assert.equal(linesStayApart(text, "BRKEEPONE", "BRKEEPTWO"), true, text);
+  });
+
+  test(BREAK_BUG, { todo: true }, async () => {
+    const light = `<article>
+      <p>LINEONE<br style="visibility:hidden">LINETWO stays.</p>
+      <p>FADEONE<br style="opacity:0">FADETWO stays.</p>
+      <p>FILTERONE<br style="filter:opacity(0)">FILTERTWO stays.</p>
+      <p>SPANONE<span style="opacity:0"><br></span>SPANTWO stays.</p>
+      <p>VISONE<span style="visibility:hidden"><br></span>VISTWO stays.</p>
+      <p>SPACEONE <br style="visibility:hidden"> SPACETWO stays.</p>
+      <p>${SLOT_PAD}</p>
+    </article>`;
+    const shadowHtml = `<article><div id="host"><span slot="a">SHONE</span><br slot="b"><span slot="c">SHTWO stays.</span></div><p>${SLOT_PAD}</p></article>`;
+    const shadowSetup = `document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<p><slot name="a"></slot><span style="opacity:0"><slot name="b"></slot></span><slot name="c"></slot></p>';`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) {
+      results.push(await extracted(light));
+      results.push(await extracted(shadowHtml, shadowSetup));
+    }
+    const problems = [];
+    for (const [index, text] of results.entries()) {
+      if (text.includes("LINEONE") && !linesStayApart(text, "LINEONE", "LINETWO")) problems.push(`${index} hide`);
+      if (text.includes("FADEONE") && !linesStayApart(text, "FADEONE", "FADETWO")) problems.push(`${index} fade`);
+      if (text.includes("FILTERONE") && !linesStayApart(text, "FILTERONE", "FILTERTWO")) problems.push(`${index} filter`);
+      if (text.includes("SPANONE") && !linesStayApart(text, "SPANONE", "SPANTWO")) problems.push(`${index} span`);
+      if (text.includes("VISONE") && !linesStayApart(text, "VISONE", "VISTWO")) problems.push(`${index} vis`);
+      if (text.includes("SPACEONE") && !linesStayApart(text, "SPACEONE", "SPACETWO")) problems.push(`${index} space`);
+      if (text.includes("SHONE") && !linesStayApart(text, "SHONE", "SHTWO")) problems.push(`${index} shadow`);
+    }
+    assert.equal(problems.length, 0, problems.join(", "));
+  });
+
+  test("a visible sentence beside a transparent paragraph is still read", async () => {
+    const text = await extracted(`<article><p>OPAQUEKEEP stays in the sentence beside the wheel.</p><p style="color:transparent">HIDDENTOKEN transparent</p><p>${SLOT_PAD}</p></article>`);
+    assert.match(text, /OPAQUEKEEP/);
+    assert.equal(text.includes("HIDDENTOKEN"), false, text);
+  });
+
+  test(CLEAR_GAP_BUG, { todo: true }, async () => {
+    const html = `<article>
+      <p><span>CLEARLEFT</span><span style="color:transparent"> CLEARSECRET hidden </span><span>CLEARRIGHT</span> end.</p>
+      <p><span>ALPHALEFT</span><span style="color:rgba(0,0,0,0)"> ALPHASECRET hidden </span><span>ALPHARIGHT</span> end.</p>
+      <p style="background:#fff"><span>INKLEFT</span><span style="color:#fff"> INKSECRET hidden </span><span>INKRIGHT</span> end.</p>
+      <p><span>FILLLEFT</span><span style="color:#111;-webkit-text-fill-color:transparent"> FILLSECRET hidden </span><span>FILLRIGHT</span> end.</p>
+      <p>${SLOT_PAD}</p>
+    </article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    const problems = [];
+    for (const [index, text] of results.entries()) {
+      for (const token of ["CLEARSECRET", "ALPHASECRET", "INKSECRET", "FILLSECRET"]) {
+        if (text.includes(token)) problems.push(`${index} spoke ${token}`);
+      }
+      if (text.includes("CLEARLEFTCLEARRIGHT") || !/CLEARLEFT\s+CLEARRIGHT/.test(text)) problems.push(`${index} clear`);
+      if (text.includes("ALPHALEFTALPHARIGHT") || !/ALPHALEFT\s+ALPHARIGHT/.test(text)) problems.push(`${index} alpha`);
+      if (text.includes("INKLEFTINKRIGHT") || !/INKLEFT\s+INKRIGHT/.test(text)) problems.push(`${index} ink`);
+      if (text.includes("FILLLEFTFILLRIGHT") || !/FILLLEFT\s+FILLRIGHT/.test(text)) problems.push(`${index} fill`);
+    }
+    assert.equal(problems.length, 0, problems.join(", "));
+  });
+
+  test("a plain sentence beside unpainted text is still that sentence", async () => {
+    const seen = await highlighted(`<article><p>PLAINTOKEN stays a plain sentence about the wheel.</p><p>${SLOT_PAD}</p></article>`);
+    assert.match(seen.text, /PLAINTOKEN/);
+    assert.match(seen.tint, /PLAINTOKEN/);
+  });
+
+  test(CLEAR_TINT_BUG, { todo: true }, async () => {
+    const html = `<article>
+      <p><span>CLEARLEFT</span><span style="color:transparent"> CLEARSECRET hidden </span><span>CLEARRIGHT</span> end.</p>
+      <p><span>ALPHALEFT</span><span style="color:rgba(0,0,0,0)"> ALPHASECRET hidden </span><span>ALPHARIGHT</span> end.</p>
+      <p style="background:#fff"><span>INKLEFT</span><span style="color:#fff"> INKSECRET hidden </span><span>INKRIGHT</span> end.</p>
+      <p><span>FILLLEFT</span><span style="color:#111;-webkit-text-fill-color:transparent"> FILLSECRET hidden </span><span>FILLRIGHT</span> end.</p>
+      <p>${SLOT_PAD}</p>
+    </article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await highlighted(html));
+    const problems = [];
+    for (const [index, seen] of results.entries()) {
+      for (const token of ["CLEARSECRET", "ALPHASECRET", "INKSECRET", "FILLSECRET"]) {
+        if (seen.text.includes(token)) problems.push(`${index} spoke ${token}`);
+        if (seen.tint.includes(token)) problems.push(`${index} tint ${token}`);
+      }
+      if (!seen.tint.includes("CLEARLEFT") || !seen.tint.includes("CLEARRIGHT")) problems.push(`${index} tint dropped words`);
+    }
+    assert.equal(problems.length, 0, problems.join(", "));
+  });
+});
