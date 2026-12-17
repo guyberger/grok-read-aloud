@@ -318,8 +318,10 @@ export function dec15Scenarios(ctx) {
   async function hover(selector) {
     const point = await evaluate(`(() => {
       const node = document.querySelector(${JSON.stringify(selector)});
-      const rect = node && node.getClientRects()[0];
-      if (!rect) return null;
+      if (!node) return null;
+      node.scrollIntoView({ block: "center", inline: "nearest" });
+      const rect = node.getClientRects()[0];
+      if (!rect || rect.width < 1 || rect.height < 1) return null;
       return { x: rect.left + Math.min(12, rect.width / 2), y: rect.top + rect.height / 2 };
     })()`);
     if (!point) return { cursor: "", marked: false, missing: true };
@@ -343,8 +345,10 @@ export function dec15Scenarios(ctx) {
   async function clickSelector(selector) {
     const point = await evaluate(`(() => {
       const node = document.querySelector(${JSON.stringify(selector)});
-      const rect = node && node.getClientRects()[0];
-      if (!rect) return null;
+      if (!node) return null;
+      node.scrollIntoView({ block: "center", inline: "nearest" });
+      const rect = node.getClientRects()[0];
+      if (!rect || rect.width < 1 || rect.height < 1) return null;
       return { x: rect.left + Math.min(16, rect.width / 2), y: rect.top + rect.height / 2 };
     })()`);
     if (!point) return null;
