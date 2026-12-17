@@ -107,6 +107,12 @@ h1 {
   overflow: hidden;
 }
 
+.sentence__word {
+  background: #ffd34d;
+  color: #141414;
+  border-radius: 2px;
+}
+
 .progress {
   height: 4px;
   border-radius: 999px;

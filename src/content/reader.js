@@ -208,9 +208,12 @@
     return session === transport.generation;
   }
 
-  // The sentence last published. The frame loop learns a new one without a
-  // transport change, and an open panel only hears what is published.
+  // The sentence last published, and where the spoken word sat in it. The
+  // frame loop learns both without a transport change, and an open panel
+  // only hears what is published. The word moves inside one sentence, so
+  // the sentence alone is not enough.
   let publishedSentence = null;
+  let publishedWord = "";
   let emitting = false;
 
   function emit() {
@@ -220,6 +223,7 @@
       revision += 1;
       const state = snapshot();
       publishedSentence = state.sentence ?? "";
+      publishedWord = wordKey(state.sentenceWord);
       // The browser's media controls are shown the same thing the popup is, on
       // the same transitions, so the two can never disagree about whether this
       // page is talking.
@@ -234,54 +238,88 @@
     }
   }
 
-  /**
-   * One sentence, as a single line.
-   *
-   * Long enough to recognise, short enough to sit under the title. Whitespace
-   * the page used for layout is collapsed, the way it is spoken.
-   */
-  function sentenceLine(span) {
-    if (!span || !doc?.text) return "";
-    const text = doc.text.slice(span.start, span.end).replace(/\s+/g, " ").trim();
-    // Long enough to recognise, short enough to sit under the title. The cut
-    // is on a grapheme, so an emoji at the end stays whole or is left off.
-    return util.cutLine(text, 160);
+  function wordKey(mark) {
+    if (!mark || mark.start < 0 || mark.end <= mark.start) return "";
+    return `${mark.start}:${mark.end}`;
   }
 
-  /** The document sentence that contains `at`, before any word has been painted. */
-  function sentenceAtChar(at) {
+  function readingNow() {
+    return state.status === "playing" || state.status === "paused" || state.status === "loading";
+  }
+
+  /**
+   * The sentence span the panel and the highlight are naming, or null.
+   *
+   * While the next part loads, the highlight stays on the sentence that just
+   * finished and the chunk index moves on. A sentence taken from that index
+   * is a different sentence from the one still on the page. Before the first
+   * word is painted there is nothing on the page to agree with, so the span
+   * is the sentence the part being fetched starts on.
+   */
+  function currentSentenceSpan() {
+    if (!doc?.text || !readingNow()) return null;
+    if (sentenceTied) return shownSentence && spanHolds(shownSentence) ? shownSentence : null;
+    const at = Math.max(0, playheadCharIndex());
     sentences ??= align.sentences(doc.text);
-    let span = null;
     for (const item of sentences) {
-      if (at >= item.start && at < item.end) {
-        span = item;
-        break;
-      }
+      if (at >= item.start && at < item.end) return item;
     }
-    return sentenceLine(span);
+    return null;
+  }
+
+  /** The word the voice is on, or null when that word is no longer on the page. */
+  function currentWordSpan() {
+    if (!timeline?.words || !player || !readingNow()) return null;
+    const wordIndex = util.lastAtOrBefore(timeline.words, player.getTime());
+    if (wordIndex < 0) return null;
+    const word = timeline.words[wordIndex];
+    return spanHolds(word) ? word : null;
   }
 
   /**
-   * The sentence the page is highlighting, as one line.
+   * One sentence, as a single line, and where `word` sits in that line.
    *
-   * The tint and this line are the same span: `paintPlayhead` records the
-   * span it hands to the highlight, and this reads it back. While the next
-   * part loads, that span stays on the sentence that just finished. The
-   * chunk index has already moved to the part being fetched, and a sentence
-   * taken from there is the one the panel used to get ahead of the page.
-   * Before the first word is painted there is nothing on the page to agree
-   * with, so the line is the sentence the part being fetched starts on.
+   * Whitespace the page used for layout collapses the way it is spoken, and
+   * the word's place is counted in that collapsed line. A word the 160-unit
+   * cut left off is not marked: the panel is not showing it. The offsets are
+   * into the string the panel paints, so the mark and the words cannot drift.
    */
-  function currentSentenceText() {
-    if (!doc?.text || (state.status !== "playing" && state.status !== "paused" && state.status !== "loading")) {
-      return "";
+  function sentenceView(span, word) {
+    const empty = { text: "", wordStart: -1, wordEnd: -1 };
+    if (!span || !doc?.text) return empty;
+    const raw = doc.text.slice(span.start, span.end);
+    const wordFrom = word && word.end > span.start && word.start < span.end ? Math.max(0, word.start - span.start) : -1;
+    const wordTo = wordFrom < 0 ? -1 : Math.min(raw.length, word.end - span.start);
+    let collapsed = "";
+    let pendingSpace = false;
+    let wordStart = -1;
+    let wordEnd = -1;
+    for (let i = 0; i < raw.length; i += 1) {
+      if (/\s/.test(raw[i])) {
+        pendingSpace = collapsed.length > 0;
+        continue;
+      }
+      if (pendingSpace) {
+        collapsed += " ";
+        pendingSpace = false;
+      }
+      const inWord = wordFrom >= 0 && i >= wordFrom && i < wordTo;
+      if (inWord && wordStart < 0) wordStart = collapsed.length;
+      collapsed += raw[i];
+      if (inWord) wordEnd = collapsed.length;
     }
-    if (sentenceTied) return sentenceLine(shownSentence && spanHolds(shownSentence) ? shownSentence : null);
-    return sentenceAtChar(Math.max(0, playheadCharIndex()));
+    const line = util.cutLine(collapsed, 160);
+    let keep = line.length;
+    if (line.length < collapsed.length && line.endsWith("…")) keep = line.length - 1;
+    if (wordStart < 0 || wordEnd <= wordStart || wordStart >= keep) {
+      return { text: line, wordStart: -1, wordEnd: -1 };
+    }
+    return { text: line, wordStart, wordEnd: Math.min(wordEnd, keep) };
   }
 
   function snapshot() {
     const chunkProgress = progressWithinChunk();
+    const spoken = sentenceView(currentSentenceSpan(), currentWordSpan());
     return {
       ...state,
       revision,
@@ -299,8 +337,10 @@
       // The sentence the voice is in, so an open panel can show the words
       // and not only how far through the page the bar has got. Empty when
       // nothing is being read: a leftover line would be a place the read
-      // has already left.
-      sentence: currentSentenceText(),
+      // has already left. `sentenceWord` is that word's place in `sentence`,
+      // so the panel can mark it. Null when the word is not in the line.
+      sentence: spoken.text,
+      sentenceWord: spoken.wordStart < 0 ? null : { start: spoken.wordStart, end: spoken.wordEnd },
       // Whether the view is still the read's, or the listener has scrolled
       // away and is being left where they put it.
       following: view.following,
@@ -877,11 +917,13 @@
     lastSentence = sentenceIndex;
     wordHolds = wordStill;
     sentenceHolds = sentenceStill;
-    // A sentence change is the thing an open panel has to hear. The transport
-    // does not move when the voice simply goes on into the next sentence, and
-    // without this the panel keeps the sentence the part started on.
-    const line = currentSentenceText();
-    if (line !== publishedSentence) emit();
+    // A sentence change, and the word moving inside it, is what an open panel
+    // has to hear. The transport does not move when the voice simply goes on,
+    // and without this the panel keeps the sentence the part started on. The
+    // media controls still rewrite only when the sentence itself changes.
+    const spoken = sentenceView(currentSentenceSpan(), currentWordSpan());
+    const mark = spoken.wordStart < 0 ? "" : `${spoken.wordStart}:${spoken.wordEnd}`;
+    if (spoken.text !== publishedSentence || mark !== publishedWord) emit();
   }
 
   /**
