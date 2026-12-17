@@ -725,7 +725,9 @@
 
   /** Whether `node`'s glyphs occupy a box. Whitespace the layout kept does. */
   function textHasInk(node) {
-    const range = document.createRange();
+    const doc = node?.ownerDocument;
+    if (!doc || typeof doc.createRange !== "function") return false;
+    const range = doc.createRange();
     try {
       range.selectNodeContents(node);
     } catch {
@@ -735,6 +737,51 @@
       if (box.width > COLLAPSED_PX && box.height > COLLAPSED_PX) return true;
     }
     return false;
+  }
+
+  /**
+   * Whether `element` still occupies its place in the line.
+   *
+   * Opacity zero, visibility hidden, and a filter of opacity(0) leave the
+   * box where the layout put it. Display none, a collapsed box, a folded
+   * disclosure, a mask, and a box parked off the page do not. The cache is
+   * not the one `visible` uses: the two answers are not the same value.
+   */
+  function stillInLine(element, cache) {
+    return isElementNode(element) && visible(element, cache, true);
+  }
+
+  /**
+   * Whether a screen-reader clip hides `element`.
+   *
+   * The one-pixel box stays in the line as a hole between words. A break
+   * inside it does not split the page: the clip has already thrown the line
+   * away.
+   */
+  function insideReaderClip(element) {
+    for (let current = element; isElementNode(current); current = flatParent(current)) {
+      if (screenReaderClip(getComputedStyle(current))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether `element` is a break the page is still drawing.
+   *
+   * A `<br>` the reader has faded, hidden, or filtered out still takes its
+   * line, and the words on either side are two sentences. One the layout
+   * dropped — display none, a collapsed box, a folded disclosure — does not.
+   * An out-of-flow break is not between the words. A break inside a
+   * screen-reader clip is not a line on the page.
+   */
+  function breakSplitsLine(element, cache) {
+    if (!isElementNode(element) || tagOf(element) !== "BR") return false;
+    const style = getComputedStyle(element);
+    if (style.position === "absolute" || style.position === "fixed") return false;
+    const floated = style.getPropertyValue("float");
+    if (floated && floated !== "none") return false;
+    if (insideReaderClip(element)) return false;
+    return stillInLine(element, cache);
   }
 
   /**
@@ -3268,9 +3315,14 @@
       // After visibility, so a hidden subtree is not measured. A line the
       // indent pushed out has a normal box and would otherwise be read.
       if (indentHides(node)) return false;
-      // The element is on the page and its glyphs are not. Transparent text
-      // has a normal box, a normal opacity, and no ink.
-      if (textPaintsNothing(parent)) return false;
+      // The element is on the page and its glyphs are not. Transparent text,
+      // a zero alpha, white on a white ground, and a transparent fill all
+      // have a normal box and no ink. A box that is still there is the same
+      // hole as a fade: `ignoreInLine` is how the hole is told from a run
+      // that left. A font size of zero has no box, and that is not a hole.
+      // A background that cannot be resolved — a photo, a gradient — is ink,
+      // which `textPaintsNothing` already keeps.
+      if (textPaintsNothing(parent) && !(ignoreInLine && textHasInk(node))) return false;
       // A light child of a shadow host has a normal parent box — the host
       // is as tall as the shadow — and no glyphs of its own.
       if (unpaintedLightText(node)) return false;
@@ -3284,13 +3336,15 @@
      * Whether `node` was dropped even though the line still holds it.
      *
      * Opacity zero, visibility hidden, a filter of opacity(0), a slot hidden
-     * the same way, a screen-reader clip, and a strike are one skip: the run
-     * stays between the words beside it. Asking again with that skip set
-     * aside is the whole test. A run that still fails left the line — display
-     * none, a collapsed box, a folded disclosure — and is not a hole. A run
-     * that now passes contained or bordered a space when its characters say
-     * so, and that space stays a word boundary. The sentence tint is the
-     * spoken slices on either side of the hole.
+     * the same way, a screen-reader clip, a strike, and text that still
+     * occupies its box but paints nothing are one skip: the run stays
+     * between the words beside it. Asking again with that skip set aside is
+     * the whole test, and it is the same answer the sentence tint uses —
+     * the hole is a gap slice, and a range stops at a gap. A run that still
+     * fails left the line — display none, a collapsed box, a folded
+     * disclosure — and is not a hole. A run that now passes contained or
+     * bordered a space when its characters say so, and that space stays a
+     * word boundary.
      */
     const skippedInLine = (node) =>
       Boolean(node?.data) &&
@@ -3579,7 +3633,15 @@
       const parent = flatParent(current);
       if (!parent) return null;
       const kids = composedKids(parent);
-      const index = kids.indexOf(current);
+      let index = kids.indexOf(current);
+      // A slot is not in its parent's flattened list: the list holds the
+      // nodes the slot shows. The next flattened node is the one after
+      // those, which is where a break drawn beside the slot sits.
+      if (index < 0 && isElementNode(current) && current.tagName === "SLOT") {
+        const assigned = current.assignedNodes?.({ flatten: true }) || [];
+        const last = assigned.length ? assigned[assigned.length - 1] : null;
+        index = last ? kids.indexOf(last) : -1;
+      }
       if (index >= 0 && index + 1 < kids.length) return kids[index + 1];
       current = parent;
     }
@@ -3587,11 +3649,12 @@
   }
 
   /**
-   * Whether a visible `<br>` sits between two text nodes.
+   * Whether a `<br>` that still takes a line sits between two text nodes.
    *
    * A line break is not an ancestor of either side, so the block walk never
-   * sees it, and the two lines run together. One the page has hidden is not
-   * a break: the words on either side are one line. One inside a ruby
+   * sees it, and the two lines run together. One the page has faded or
+   * hidden still takes that line, and it is still a break. One the layout
+   * dropped is not: the words on either side are one line. One inside a ruby
    * annotation or an inert subtree is not a break either: it belongs to the
    * reading, or to the part the page is holding back, and the words on
    * either side of it stay one sentence.
@@ -3611,11 +3674,12 @@
         current = nodeAfter(current);
         continue;
       }
-      if (current.nodeType === Node.ELEMENT_NODE && current.tagName === "BR" && visible(current, cache)) {
-        return true;
-      }
+      if (breakSplitsLine(current, cache)) return true;
       const first = isElementNode(current) ? composedFirst(current) : null;
-      if (first && !SKIP_TAGS.has(current.tagName) && visible(current, cache)) {
+      // Descend into a run the line still holds, so a break inside a fade
+      // or a hidden slot is still the line it takes. A run that left the
+      // line has nothing to descend into.
+      if (first && !SKIP_TAGS.has(current.tagName) && stillInLine(current, cache)) {
         current = first;
         continue;
       }
@@ -3716,7 +3780,7 @@
    * Spaces collapse the way the element's `white-space` says. A preserved
    * newline is a sentence break. A preserved run of spaces stays a run.
    */
-  function buildText(slices, cache) {
+  function buildText(slices) {
     const chars = [];
     const charNodes = [];
     const charOffsets = [];
@@ -3724,6 +3788,9 @@
     let pendingBreak = false;
     let previousBlock = null;
     let previousNode = null;
+    // A break that is still in the line is not the visibility answer. This
+    // cache is its own so the two cannot be written over each other.
+    const lineCache = new Map();
 
     const pushSynthetic = (char) => {
       chars.push(char);
@@ -3779,14 +3846,22 @@
             charOffsets.push(source.start);
           }
           pendingSpace = false;
-        } else if (kind === "space" && previousBlock && block === previousBlock && chars.length) pendingSpace = true;
+        } else if (
+          kind === "space" &&
+          previousBlock &&
+          block === previousBlock &&
+          chars.length &&
+          (mode.spaces || chars[chars.length - 1] !== "\n")
+        ) {
+          pendingSpace = true;
+        }
         continue;
       }
 
       const blockBefore = previousBlock && block !== previousBlock;
       const breakBefore =
         pendingBreak ||
-        (!blockBefore && previousNode && lineBreakBetween(previousNode, source.at, cache));
+        (!blockBefore && previousNode && lineBreakBetween(previousNode, source.at, lineCache));
       if ((blockBefore || breakBefore) && chars.length) emitBreak();
       previousBlock = block;
       previousNode = source.at;
@@ -3837,6 +3912,10 @@
             pendingSpace = false;
             continue;
           }
+          // A collapsible space after a forced break is the start of the
+          // next line. HTML drops it, so it must not come back as a space
+          // in front of the first word.
+          if (!mode.spaces && chars.length && chars[chars.length - 1] === "\n") continue;
           pendingSpace = chars.length > 0;
           continue;
         }
@@ -4163,7 +4242,7 @@
       end: field.text.length,
       gap: false,
     };
-    const built = buildText([slice], new Map());
+    const built = buildText([slice]);
     if (!built.text.trim()) return null;
     return { ...built, slices: [slice], root: field.element, scope: "selection", mapped: true };
   }
@@ -4171,7 +4250,7 @@
   function buildFrom(root, range, chromeTags, cache, options) {
     const slices = collectTextNodes(root, range, chromeTags, cache, options);
     if (!slices.length) return null;
-    const built = buildText(slices, cache);
+    const built = buildText(slices);
     if (!built.text.trim()) return null;
     return { ...built, slices };
   }

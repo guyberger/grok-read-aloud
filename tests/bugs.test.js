@@ -4823,7 +4823,21 @@ describe("hidden line breaks and unpainted gaps", { skip }, () => {
     assert.equal(linesStayApart(text, "BRKEEPONE", "BRKEEPTWO"), true, text);
   });
 
-  test(BREAK_BUG, { todo: true }, async () => {
+  test("a break or a gap the page removed does not split the line", async () => {
+    const text = await extracted(`<article>
+      <p>GONEONE<br style="display:none">GONETWO stays.</p>
+      <p><span>NONELEFT</span><span style="display:none"> NONESECRET gone </span><span>NONERIGHT</span> end.</p>
+      <p><span>ZEROLEFT</span><span style="font-size:0"> ZEROSECRET gone </span><span>ZERORIGHT</span> end.</p>
+      <p>${SLOT_PAD}</p>
+    </article>`);
+    assert.equal(linesStayApart(text, "GONEONE", "GONETWO"), false, text);
+    assert.equal(text.includes("NONESECRET"), false, text);
+    assert.equal(text.includes("ZEROSECRET"), false, text);
+    assert.match(text, /NONELEFTNONERIGHT/);
+    assert.match(text, /ZEROLEFTZERORIGHT/);
+  });
+
+  test(BREAK_BUG, async () => {
     const light = `<article>
       <p>LINEONE<br style="visibility:hidden">LINETWO stays.</p>
       <p>FADEONE<br style="opacity:0">FADETWO stays.</p>
@@ -4859,7 +4873,7 @@ describe("hidden line breaks and unpainted gaps", { skip }, () => {
     assert.equal(text.includes("HIDDENTOKEN"), false, text);
   });
 
-  test(CLEAR_GAP_BUG, { todo: true }, async () => {
+  test(CLEAR_GAP_BUG, async () => {
     const html = `<article>
       <p><span>CLEARLEFT</span><span style="color:transparent"> CLEARSECRET hidden </span><span>CLEARRIGHT</span> end.</p>
       <p><span>ALPHALEFT</span><span style="color:rgba(0,0,0,0)"> ALPHASECRET hidden </span><span>ALPHARIGHT</span> end.</p>
@@ -4888,7 +4902,7 @@ describe("hidden line breaks and unpainted gaps", { skip }, () => {
     assert.match(seen.tint, /PLAINTOKEN/);
   });
 
-  test(CLEAR_TINT_BUG, { todo: true }, async () => {
+  test(CLEAR_TINT_BUG, async () => {
     const html = `<article>
       <p><span>CLEARLEFT</span><span style="color:transparent"> CLEARSECRET hidden </span><span>CLEARRIGHT</span> end.</p>
       <p><span>ALPHALEFT</span><span style="color:rgba(0,0,0,0)"> ALPHASECRET hidden </span><span>ALPHARIGHT</span> end.</p>

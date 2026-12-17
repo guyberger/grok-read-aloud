@@ -1,10 +1,10 @@
 /**
  * Adversarial scenarios for seed 20261217.
  * Product code is not involved: these only drive the packaged extension.
- * A scenario with `bug` set is an open bug, expected to reproduce on every repeat.
  *
  * The night looks at runs that stay in the line but are not spoken, and at the
- * sentence the system media controls show under the page title.
+ * sentence the system media controls show under the page title. A faded break
+ * is still a line, and text that occupies its box but paints nothing is a hole.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -131,9 +131,12 @@ export function dec17Scenarios(ctx) {
     mulberry32,
   } = ctx;
 
-  const BREAK_BUG = "A faded or hidden line break joins the words on either side";
-  const CLEAR_BUG = "Text that still occupies the line but paints nothing joins the words beside it";
-  const TINT_BUG = "The sentence highlight covers text that paints nothing but still occupies the line";
+  function splitByBreak(text, left, right) {
+    const at = text.indexOf(left);
+    const next = at < 0 ? -1 : text.indexOf(right, at + left.length);
+    if (at < 0 || next < 0 || text.includes(`${left}${right}`)) return false;
+    return text.slice(at + left.length, next).includes("\n");
+  }
 
   async function openPopup() {
     const created = await browser.send("Target.createTarget", {
@@ -270,7 +273,6 @@ export function dec17Scenarios(ctx) {
   return [
     {
       name: "dec17-hidden-break",
-      bug: BREAK_BUG,
       repeats: 2,
       async run(repeat) {
         await play("dec17-break.html");
@@ -284,25 +286,33 @@ export function dec17Scenarios(ctx) {
         const stopped = await rich();
         const shot = await screenshot(`dec17-hidden-break-${repeat}.png`).catch(() => "");
         const glued = ["LINEONELINETWO", "FADEONEFADETWO", "FILTERONEFILTERTWO", "SPANONESPANTWO", "VISONEVISTWO", "SHONESHTWO"].filter((token) => text.includes(token));
+        const pairs = [
+          ["LINEONE", "LINETWO"],
+          ["FADEONE", "FADETWO"],
+          ["FILTERONE", "FILTERTWO"],
+          ["SPANONE", "SPANTWO"],
+          ["VISONE", "VISTWO"],
+          ["SPACEONE", "SPACETWO"],
+          ["SHONE", "SHTWO"],
+        ];
+        const apart = pairs.every(([left, right]) => splitByBreak(text, left, right));
         const path = save(`dec17-hidden-break-${repeat}.json`, {
-          seed: SEED, lines, spoken: text.slice(0, 700), glued, status: playing.status,
+          seed: SEED, lines, spoken: text.slice(0, 700), glued, apart, status: playing.status,
           stopped: { status: stopped.status, live: stopped.live }, shot,
         });
         const quiet = stopped.live === 0 && stopped.status !== "playing";
-        const droppedSpace = text.includes("SPACEONE") && !text.includes("SPACEONE\nSPACETWO");
-        const ok = playing.status === "playing" && glued.length === 6 && droppedSpace && quiet && !text.includes(KEY);
+        const ok = playing.status === "playing" && !glued.length && apart && quiet && !text.includes(KEY);
         return {
           ok,
           detail: ok
-            ? `joined ${glued.join(", ")} while the lines stayed on the page`
-            : `glued ${glued.join(",") || "none"} space ${droppedSpace} status ${playing.status} quiet ${quiet}`,
+            ? "a hidden break stayed two lines"
+            : `apart ${apart} glued ${glued.join(",") || "none"} status ${playing.status} quiet ${quiet}`,
           evidence: path,
         };
       },
     },
     {
       name: "dec17-clear-gap",
-      bug: CLEAR_BUG,
       repeats: 2,
       async run(repeat) {
         await play("dec17-clear.html");
@@ -317,24 +327,24 @@ export function dec17Scenarios(ctx) {
         const shot = await screenshot(`dec17-clear-gap-${repeat}.png`).catch(() => "");
         const glued = ["CLEARLEFTCLEARRIGHT", "ALPHALEFTALPHARIGHT", "INKLEFTINKRIGHT", "FILLLEFTFILLRIGHT"].filter((token) => text.includes(token));
         const leaked = ["CLEARSECRET", "ALPHASECRET", "INKSECRET", "FILLSECRET"].filter((token) => text.includes(token));
+        const apart = [/CLEARLEFT\s+CLEARRIGHT/, /ALPHALEFT\s+ALPHARIGHT/, /INKLEFT\s+INKRIGHT/, /FILLLEFT\s+FILLRIGHT/].every((pattern) => pattern.test(text));
         const path = save(`dec17-clear-gap-${repeat}.json`, {
-          seed: SEED, lines, spoken: text.slice(0, 500), glued, leaked, status: playing.status,
+          seed: SEED, lines, spoken: text.slice(0, 500), glued, leaked, apart, status: playing.status,
           stopped: { status: stopped.status, live: stopped.live }, shot,
         });
         const quiet = stopped.live === 0 && stopped.status !== "playing";
-        const ok = playing.status === "playing" && glued.length === 4 && !leaked.length && quiet && !text.includes(KEY);
+        const ok = playing.status === "playing" && apart && !glued.length && !leaked.length && quiet && !text.includes(KEY);
         return {
           ok,
           detail: ok
-            ? `joined ${glued.join(", ")} and left the unpainted words unspoken`
-            : `glued ${glued.join(",") || "none"} leaked ${leaked.join(",") || "none"} status ${playing.status}`,
+            ? "unpainted words stayed unspoken and the words beside them stayed apart"
+            : `apart ${apart} glued ${glued.join(",") || "none"} leaked ${leaked.join(",") || "none"} status ${playing.status}`,
           evidence: path,
         };
       },
     },
     {
       name: "dec17-clear-tint",
-      bug: TINT_BUG,
       repeats: 2,
       async run(repeat) {
         await play("dec17-clear.html");
@@ -351,12 +361,13 @@ export function dec17Scenarios(ctx) {
         const path = save(`dec17-clear-tint-${repeat}.json`, {
           seed: SEED, built: text.slice(0, 400), builtTint: built.slice(0, 500), covered, spoken, shot,
         });
-        const ok = covered.length === 4 && !spoken.length && !`${built} ${text}`.includes(KEY);
+        const kept = built.includes("CLEARLEFT") && built.includes("CLEARRIGHT");
+        const ok = !covered.length && !spoken.length && kept && !`${built} ${text}`.includes(KEY);
         return {
           ok,
           detail: ok
-            ? `the sentence range covers ${covered.join(", ")}`
-            : `covered ${covered.join(",") || "none"} spoken ${spoken.join(",") || "none"}`,
+            ? "the sentence highlight leaves the unpainted gap uncovered"
+            : `covered ${covered.join(",") || "none"} spoken ${spoken.join(",") || "none"} kept ${kept}`,
           evidence: path,
         };
       },
