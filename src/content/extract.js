@@ -1336,8 +1336,14 @@
   }
 
   /**
-   * Whether `style` draws no glyphs. `element` is where a background behind
-   * those glyphs would be painted, which for a pseudo-element is its host.
+   * Whether `style` draws no glyphs. `element` is the box behind them when
+   * `style` itself has no opaque ground: the element for its own text, and
+   * the host for a `::before` or `::after`.
+   *
+   * A background on the style is the ground under those glyphs. A pseudo
+   * with its own chip is compared with that chip, not with the page, so a
+   * white badge on a dark label stays. A gradient or a photo is not a color
+   * this can match, and the glyphs stay.
    */
   function stylePaintsNothing(style, element) {
     const size = cssPx(style.fontSize);
@@ -1352,6 +1358,16 @@
     // way: a gradient clipped to them, a shadow, or a stroke.
     if ((colorAlpha(paint) ?? 1) <= 0) return !(gradientText || shadow || stroke);
     if (gradientText || shadow || stroke) return false;
+    if (style.backgroundImage && style.backgroundImage !== "none") return false;
+    const own = rgbParts(style.backgroundColor);
+    if (own && own.a >= 0.92) {
+      const fg = rgbParts(paint);
+      if (!fg || fg.a <= 0) return false;
+      return contrastRatio(compositeOver(fg, own), own) < 1.15;
+    }
+    // A translucent layer is a blend. Guessing it would drop text that is
+    // still readable, which is the same rule as walking ancestors.
+    if (own && own.a > 0.02) return false;
     return paintMatchesGround(element, paint);
   }
 
@@ -2265,38 +2281,107 @@
   }
 
   /**
+   * The used `white-space-collapse` of `style`.
+   *
+   * The engine reports it directly where it has the longhand. Otherwise the
+   * `white-space` keyword says the same thing: `pre` and `pre-wrap` keep
+   * breaks and spaces, `pre-line` keeps the breaks, `break-spaces` keeps both.
+   */
+  function whiteSpaceCollapseOf(style) {
+    const collapse = style?.whiteSpaceCollapse;
+    if (collapse) return collapse;
+    const keyword = style?.whiteSpace || "normal";
+    if (keyword === "break-spaces") return "break-spaces";
+    if (keyword === "pre" || keyword === "pre-wrap") return "preserve";
+    if (keyword === "pre-line") return "preserve-breaks";
+    return "collapse";
+  }
+
+  /** Whether that collapse keeps a source newline as a line break. */
+  function collapseKeepsBreaks(collapse) {
+    return collapse === "preserve" || collapse === "preserve-breaks" || collapse === "break-spaces";
+  }
+
+  /**
+   * The text a pseudo contributes, with a kept line break written as U+2028.
+   *
+   * A newline in `pre`, `pre-line`, `pre-wrap` or `break-spaces` is a line
+   * the page draws. So is a block box: `display: block` (and the other block
+   * displays) splits the inline line around the pseudo, even when the
+   * content is empty. A collapsed newline is not a line. U+2028 is the
+   * break the slice walker already treats as one, on a prelude and on a
+   * slice of its own.
+   */
+  function pseudoShape(style, rawText) {
+    const block = BLOCK_DISPLAYS.has(style.display);
+    const keeps = block || collapseKeepsBreaks(whiteSpaceCollapseOf(style));
+    let text = "";
+    let broke = false;
+    for (const char of rawText) {
+      if (char === "\n" || char === "\r" || char === "\u2028" || char === "\u2029") {
+        if (keeps && !text.endsWith("\u2028")) {
+          text += "\u2028";
+          broke = true;
+        }
+        continue;
+      }
+      text += char;
+    }
+    if (block) {
+      const body = text.replace(/\u2028/gu, "");
+      text = body.trim() ? `\u2028${body}\u2028` : "\u2028";
+      broke = true;
+    }
+    return { text, broke };
+  }
+
+  /** Whether `data` holds whitespace that keeps the words on either side apart. */
+  function textSeparatesWords(data) {
+    if (!data) return false;
+    for (let i = 0; i < data.length; i += 1) {
+      const char = data[i];
+      if (ns.util.isSilent(char)) continue;
+      if (ns.util.isWhitespace(char) || ns.util.isLineBreak(char)) return true;
+    }
+    return false;
+  }
+
+  /**
    * The text of `pseudo` (`::before` or `::after`) when it is spoken, or ""
    * when it is absent, hidden, a citation, or only a mark.
+   *
+   * A generated line break is not a word, and it is still the line: the
+   * text is a single U+2028 so the sentences on either side stay apart.
+   * Text that paints nothing — the same check as a text node, including a
+   * color that matches a solid background — is not spoken. When that text
+   * separates words, `gap` is set so the boundary and the sentence highlight
+   * stop at the pseudo. A photo or a gradient behind it is not that case.
+   * `display: none` and a font size of zero take no line and leave no gap.
    */
   function readPseudo(element, pseudo) {
     const style = getComputedStyle(element, pseudo);
     const raw = style?.content;
-    if (!raw || raw === "none" || raw === "normal") return { text: "", citation: false };
-    const hidden =
-      style.display === "none" ||
+    if (!raw || raw === "none" || raw === "normal") return { text: "", citation: false, gap: false };
+    const removed = style.display === "none" || (cssPx(style.fontSize) ?? 1) <= 0;
+    const blank =
+      removed ||
       style.visibility === "hidden" ||
       style.visibility === "collapse" ||
-      (cssPx(style.fontSize) ?? 1) <= 0;
-    let inkless = hidden;
-    if (!inkless) {
-      const fill = style.webkitTextFillColor;
-      const paint = fill && fill.toLowerCase() !== "currentcolor" ? fill : style.color;
-      const clip = style.webkitBackgroundClip || style.backgroundClip;
-      const gradientText = clip === "text" && style.backgroundImage && style.backgroundImage !== "none";
-      const shadow = Boolean(style.textShadow && style.textShadow !== "none");
-      const stroke = Number.parseFloat(style.webkitTextStrokeWidth || "0") > 0;
-      inkless = (colorAlpha(paint) ?? 1) <= 0 && !(gradientText || shadow || stroke);
-    }
-    const resolved = resolveContent(raw, element, { applyQuotes: !inkless, pseudo });
-    const compact = resolved.text.replace(/\s+/gu, "");
+      Number.parseFloat(style.opacity) === 0 ||
+      stylePaintsNothing(style, element);
+    const resolved = resolveContent(raw, element, { applyQuotes: !blank, pseudo });
+    const shaped = pseudoShape(style, resolved.text);
     const spoken =
-      !inkless &&
-      speaksGenerated(resolved.text, { quote: resolved.fromQuote, fromCounter: resolved.fromCounter });
-    if (!spoken) {
-      const citation = Boolean(compact) && isCitationMark(compact) && !resolved.fromCounter;
-      return { text: "", citation };
-    }
-    return { text: resolved.text, citation: false };
+      !blank &&
+      speaksGenerated(shaped.text, { quote: resolved.fromQuote, fromCounter: resolved.fromCounter });
+    if (spoken) return { text: shaped.text, citation: false, gap: false };
+    // The break is the line the page kept. The words on it are not spoken
+    // when the glyphs paint nothing, and the line still splits the sentence.
+    if (!removed && shaped.broke) return { text: "\u2028", citation: false, gap: false };
+    const compact = resolved.text.replace(/\s+/gu, "");
+    const citation = !blank && Boolean(compact) && isCitationMark(compact) && !resolved.fromCounter;
+    const gap = !removed && (citation || textSeparatesWords(resolved.text));
+    return { text: "", citation, gap };
   }
 
   function romanNumeral(value) {
@@ -3247,14 +3332,7 @@
     // A dropped run that is still in the line keeps a word boundary when it
     // held a space, including a space at its own edge. A run with no space
     // was already one token with the words it touched, and those stay one token.
-    const separatesWords = (data) => {
-      for (let i = 0; i < data.length; i += 1) {
-        const char = data[i];
-        if (ns.util.isSilent(char)) continue;
-        if (ns.util.isWhitespace(char) || ns.util.isLineBreak(char)) return true;
-      }
-      return false;
-    };
+    const separatesWords = (data) => textSeparatesWords(data);
 
     // `painted` closes over the cache `indexFormulas` built. A glyph inside
     // an `aria-hidden` face is still on screen; `visible` would drop it.
@@ -3486,7 +3564,9 @@
       const before = readPseudo(element, "::before");
       const block = owningBlock(element);
       if (!generatedInSelection(block)) return;
-      if (before.citation) slices.push({ node: null, gap: true, start: 0, end: 0 });
+      // A citation, or a pseudo that paints nothing and still separates
+      // words, is a hole. The sentence tint stops at the hole.
+      if (before.citation || before.gap) slices.push({ node: null, gap: true, start: 0, end: 0 });
       const label = `${markerLabel(element)}${before.text}`;
       if (label) pendingBefore.push({ text: label, block });
     };
@@ -3496,7 +3576,7 @@
       const after = readPseudo(element, "::after");
       const block = owningBlock(element);
       if (!generatedInSelection(block)) return;
-      if (after.citation) slices.push({ node: null, gap: true, start: 0, end: 0 });
+      if (after.citation || after.gap) slices.push({ node: null, gap: true, start: 0, end: 0 });
       if (!after.text) return;
       for (let i = slices.length - 1; i >= 0; i -= 1) {
         const slice = slices[i];
@@ -3716,17 +3796,9 @@
   function whiteSpaceMode(element) {
     const known = whiteSpaceOf.get(element);
     if (known) return known;
-    const style = getComputedStyle(element);
-    let collapse = style.whiteSpaceCollapse;
-    if (!collapse) {
-      const keyword = style.whiteSpace || "normal";
-      if (keyword === "break-spaces") collapse = "break-spaces";
-      else if (keyword === "pre" || keyword === "pre-wrap") collapse = "preserve";
-      else if (keyword === "pre-line") collapse = "preserve-breaks";
-      else collapse = "collapse";
-    }
+    const collapse = whiteSpaceCollapseOf(getComputedStyle(element));
     const mode = {
-      breaks: collapse === "preserve" || collapse === "preserve-breaks" || collapse === "break-spaces",
+      breaks: collapseKeepsBreaks(collapse),
       spaces: collapse === "preserve" || collapse === "break-spaces",
     };
     whiteSpaceOf.set(element, mode);
