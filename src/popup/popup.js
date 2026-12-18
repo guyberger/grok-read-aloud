@@ -294,11 +294,17 @@ function countDown() {
  * The offsets name a slice of this exact string. Anything else — a missing
  * mark, or one that no longer matches — is the sentence with no mark, which
  * is what the panel showed before it knew the word.
+ *
+ * The panel keeps two lines. When the marked word sits past those, the
+ * sentence scrolls so the word is in them, with a line of the sentence
+ * ahead of it when there is room. A short sentence, and a word still in the
+ * opening, stay put.
  */
 function paintSentence(sentence, mark) {
   if (!el.sentence) return;
   el.sentence.replaceChildren();
   el.sentence.hidden = !sentence;
+  el.sentence.scrollTop = 0;
   if (!sentence) return;
   const start = mark?.start;
   const end = mark?.end;
@@ -312,6 +318,32 @@ function paintSentence(sentence, mark) {
   word.className = "sentence__word";
   word.textContent = sentence.slice(start, end);
   el.sentence.append(sentence.slice(0, start), word, sentence.slice(end));
+  revealSpokenWord(word);
+}
+
+/**
+ * Scroll the two-line sentence so `word` is on screen.
+ *
+ * Just enough to bring it in, so a word on the second line does not jump,
+ * and a word further down sits on the bottom line with the line above it
+ * still showing. A word taller than the window is pinned to the top.
+ */
+function revealSpokenWord(word) {
+  const box = el.sentence;
+  const view = box.getBoundingClientRect();
+  const mark = word.getBoundingClientRect();
+  if (view.height <= 0) return;
+  const max = Math.max(0, box.scrollHeight - box.clientHeight);
+  let delta = 0;
+  if (mark.height >= view.height) {
+    if (mark.top < view.top - 0.5) delta = mark.top - view.top;
+  } else if (mark.bottom > view.bottom + 0.5) {
+    delta = mark.bottom - view.bottom + 1;
+  } else if (mark.top < view.top - 0.5) {
+    delta = mark.top - view.top;
+  }
+  if (!delta) return;
+  box.scrollTop = Math.max(0, Math.min(box.scrollTop + delta, max));
 }
 
 function render(state, { rateFromReader = false } = {}) {
@@ -714,3 +746,6 @@ function loadShortcut() {
 // Safe to start straight away: the panel is already on screen from its own
 // markup, and nothing above occupies this thread long enough to hold a frame.
 load();
+
+// The panel tests paint a sentence without going through the reader.
+globalThis.__readAloudPanel = { paintSentence };
