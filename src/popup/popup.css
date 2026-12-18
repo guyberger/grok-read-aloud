@@ -101,9 +101,9 @@ h1 {
   margin: -6px 0 0;
   font-size: 13px;
   line-height: 1.35;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  /* Two lines, and the rest can be scrolled into those two. A long sentence
+     used to clamp to its opening and hide the word being spoken. */
+  max-height: calc(1.35em * 2);
   overflow: hidden;
 }
 
