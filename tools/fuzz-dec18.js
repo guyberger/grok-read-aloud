@@ -4,8 +4,8 @@
  *
  * A line break the page still draws is a sentence break, including one made
  * with generated content and one inside a closed shadow. A label painted in
- * the same color as the page is not read. The sentence under the title marks
- * the word being spoken.
+ * the same color as the page is not read, including one drawn by ::before or
+ * ::after. The sentence under the title marks the word being spoken.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -165,7 +165,6 @@ export function dec18Scenarios(ctx) {
   return [
     {
       name: "dec18-generated-break",
-      bug: "A generated line break joins the two lines",
       repeats: 2,
       async run(repeat) {
         await play("dec18-generated.html");
@@ -182,11 +181,11 @@ export function dec18Scenarios(ctx) {
         const path = save(`dec18-generated-break-${repeat}.json`, {
           seed: SEED, lines, apart, glued, split, status: playing.status, spoken: text.slice(0, 400), shot,
         });
-        const reproduced = playing.status === "playing" && apart && glued && !split && !text.includes(KEY);
+        const ok = playing.status === "playing" && apart && split && !glued && !text.includes(KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "a generated break still took a line and the two lines were spoken as one word"
+          ok,
+          detail: ok
+            ? "a generated break stayed a sentence break"
             : `apart ${apart} glued ${glued} split ${split} status ${playing.status}`,
           evidence: path,
         };
@@ -194,7 +193,6 @@ export function dec18Scenarios(ctx) {
     },
     {
       name: "dec18-white-label",
-      bug: "A white on white label is spoken",
       repeats: 2,
       async run(repeat) {
         await play("dec18-label.html");
@@ -223,11 +221,11 @@ export function dec18Scenarios(ctx) {
         const path = save(`dec18-white-label-${repeat}.json`, {
           seed: SEED, status: playing.status, spokenLabel, kept, view, spoken: text.slice(0, 400), shot,
         });
-        const reproduced = playing.status === "playing" && spokenLabel && kept && !text.includes(KEY);
+        const ok = playing.status === "playing" && !spokenLabel && kept && !text.includes(KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "a white label on a white page was spoken with the sentence"
+          ok,
+          detail: ok
+            ? "a white label on a white page was left unspoken"
             : `spoken ${spokenLabel} kept ${kept} status ${playing.status} color ${view.color}`,
           evidence: path,
         };

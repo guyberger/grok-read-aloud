@@ -4957,7 +4957,7 @@ describe("line breaks and labels from the 20261218 fuzz", { skip }, () => {
     assert.equal(text.includes("PLAINLEFTPLAINRIGHT"), false, text.slice(0, 180));
   });
 
-  test(GENERATED_BREAK_BUG, { todo: true }, async () => {
+  test(GENERATED_BREAK_BUG, async () => {
     const html = `<article><style>.split::before { content: "\\A"; white-space: pre; }</style><p>GENLEFT<span class="split"></span>GENRIGHT stays.</p><p>${SLOT_PAD}</p></article>`;
     const results = [];
     for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
@@ -4967,7 +4967,47 @@ describe("line breaks and labels from the 20261218 fuzz", { skip }, () => {
     }
   });
 
-  test(WHITE_LABEL_BUG, { todo: true }, async () => {
+  test("a generated break on either side, or a block box, still splits", async () => {
+    const styled = `<article><style>
+      .a::before { content: "\\A"; white-space: pre-line; }
+      .b::before { content: "\\A"; white-space: pre-wrap; }
+      .c::after { content: "\\A"; white-space: pre; }
+      .d::before { content: "\\A"; display: block; }
+      .e::before { content: ""; display: block; }
+      .f::before { content: "BLOCKLABEL"; display: block; }
+      .g::before { content: "\\A"; white-space: pre; display: none; }
+      .h::before { content: "\\A"; white-space: normal; }
+    </style>
+      <p>LINELEFT<span class="a"></span>LINERIGHT stays.</p>
+      <p>WRAPLEFT<span class="b"></span>WRAPRIGHT stays.</p>
+      <p>AFTERLEFT<span class="c"></span>AFTERRIGHT stays.</p>
+      <p>BLOCKLEFT<span class="d"></span>BLOCKRIGHT stays.</p>
+      <p>EMPTYLEFT<span class="e"></span>EMPTYRIGHT stays.</p>
+      <p>WORDLEFT<span class="f"></span>WORDRIGHT stays.</p>
+      <p>GONELEFT<span class="g"></span>GONERIGHT stays.</p>
+      <p>NORMLEFT<span class="h"></span>NORMRIGHT stays.</p>
+      <p>${SLOT_PAD}</p>
+    </article>`;
+    const text = await extracted(styled);
+    const problems = [];
+    for (const [left, right] of [
+      ["LINELEFT", "LINERIGHT"],
+      ["WRAPLEFT", "WRAPRIGHT"],
+      ["AFTERLEFT", "AFTERRIGHT"],
+      ["BLOCKLEFT", "BLOCKRIGHT"],
+      ["EMPTYLEFT", "EMPTYRIGHT"],
+    ]) {
+      if (text.includes(`${left}${right}`) || !new RegExp(`${left}\\s*\\n\\s*${right}`).test(text)) {
+        problems.push(`${left} ${right}`);
+      }
+    }
+    if (!/WORDLEFT\s*\n\s*BLOCKLABEL\s*\n\s*WORDRIGHT/.test(text)) problems.push("block label");
+    if (/GONELEFT\s*\n\s*GONERIGHT/.test(text)) problems.push("display none split");
+    if (/NORMLEFT\s*\n\s*NORMRIGHT/.test(text)) problems.push("collapsed newline split");
+    assert.equal(problems.length, 0, `${problems.join(", ")} :: ${text.slice(0, 500)}`);
+  });
+
+  test(WHITE_LABEL_BUG, async () => {
     const html = `<article><style>p.lab { background: #fff; } p.lab::after { content: " WHITELABEL"; color: #fff; }</style><p class="lab">BEFOREWORD stays.</p><p>${SLOT_PAD}</p></article>`;
     const results = [];
     for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
@@ -4975,5 +5015,56 @@ describe("line breaks and labels from the 20261218 fuzz", { skip }, () => {
       assert.equal(text.includes("WHITELABEL"), false, text.slice(0, 220));
       assert.match(text, /BEFOREWORD/);
     }
+  });
+
+  test("a skipped pseudo keeps the word boundary and stops the sentence highlight", async () => {
+    const html = `<article><style>
+      p { background: #fff; }
+      .hid::before { content: " WHITELABEL"; color: #fff; }
+      .fade::after { content: " OPSECRET"; opacity: 0; }
+      .fill::before { content: " FILLSECRET"; color: #111; -webkit-text-fill-color: transparent; }
+      .keep::before { content: "KEEPLABEL "; }
+      .badge::before { content: "BADGELABEL"; color: #fff; background: #111; padding: 0 4px; }
+      p.grad { background-image: linear-gradient(#c0392b, #2980b9); }
+      p.grad::after { content: " GRADLABEL"; color: #fff; }
+    </style>
+      <p>EDGELEFT<span class="hid"></span>EDGERIGHT stays on the line.</p>
+      <p>OPLEFT<span class="fade"></span>OPRIGHT stays on the line.</p>
+      <p>FILLLEFT<span class="fill"></span>FILLRIGHT stays on the line.</p>
+      <p class="keep">KEEPWORD stays with its label.</p>
+      <p class="badge">BADGEWORD stays with its chip.</p>
+      <p class="grad">GRADWORD stays on the gradient.</p>
+      <p>${SLOT_PAD}</p>
+    </article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) {
+      const page = await browser.open(fixtureUrl("article.html"), contentBundle(["util.js", "extract.js", "align.js"]));
+      pages.push(page);
+      results.push(await page.evaluate(`(() => {
+        document.body.innerHTML = ${JSON.stringify(html)};
+        const doc = globalThis.__readAloud.extract.extract("page");
+        const text = doc ? doc.text : "";
+        const spans = doc ? globalThis.__readAloud.align.sentences(text) : [];
+        const sentence = spans.find((item) => text.slice(item.start, item.end).includes("EDGERIGHT"));
+        const ranges = sentence ? globalThis.__readAloud.extract.rangesFor(doc, sentence.start, sentence.end) : [];
+        return { text, parts: ranges.map((range) => range.toString()) };
+      })()`));
+    }
+    const problems = [];
+    for (const [index, seen] of results.entries()) {
+      for (const token of ["WHITELABEL", "OPSECRET", "FILLSECRET"]) {
+        if (seen.text.includes(token)) problems.push(`${index} spoke ${token}`);
+      }
+      if (seen.text.includes("EDGELEFTEDGERIGHT") || !/EDGELEFT\s+EDGERIGHT/.test(seen.text)) problems.push(`${index} edge`);
+      if (seen.text.includes("OPLEFTOFRIGHT") || !/OPLEFT\s+OPRIGHT/.test(seen.text)) problems.push(`${index} opacity`);
+      if (seen.text.includes("FILLLEFTFILLRIGHT") || !/FILLLEFT\s+FILLRIGHT/.test(seen.text)) problems.push(`${index} fill`);
+      if (!seen.text.includes("KEEPLABEL") || !seen.text.includes("BADGELABEL") || !seen.text.includes("GRADLABEL")) {
+        problems.push(`${index} dropped a visible label`);
+      }
+      const left = seen.parts.some((part) => part.includes("EDGELEFT") && !part.includes("EDGERIGHT"));
+      const right = seen.parts.some((part) => part.includes("EDGERIGHT") && !part.includes("EDGELEFT"));
+      if (!left || !right) problems.push(`${index} tint ${seen.parts.join(" | ")}`);
+    }
+    assert.equal(problems.length, 0, problems.join(", "));
   });
 });
