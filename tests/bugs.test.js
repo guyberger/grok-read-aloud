@@ -4946,3 +4946,34 @@ describe("hidden line breaks and unpainted gaps", { skip }, () => {
     assert.equal(problems.length, 0, problems.join(", "));
   });
 });
+
+const GENERATED_BREAK_BUG = "A generated line break joins the two lines";
+const WHITE_LABEL_BUG = "A white on white label is spoken";
+
+describe("line breaks and labels from the 20261218 fuzz", { skip }, () => {
+  test("a light-dom line break still splits the sentence", async () => {
+    const text = await extracted(`<article><p>PLAINLEFT<br>PLAINRIGHT stays.</p><p>${SLOT_PAD}</p></article>`);
+    assert.match(text, /PLAINLEFT\s*\n\s*PLAINRIGHT/);
+    assert.equal(text.includes("PLAINLEFTPLAINRIGHT"), false, text.slice(0, 180));
+  });
+
+  test(GENERATED_BREAK_BUG, { todo: true }, async () => {
+    const html = `<article><style>.split::before { content: "\\A"; white-space: pre; }</style><p>GENLEFT<span class="split"></span>GENRIGHT stays.</p><p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(text.includes("GENLEFTGENRIGHT"), false, text.slice(0, 220));
+      assert.match(text, /GENLEFT\s*\n\s*GENRIGHT/);
+    }
+  });
+
+  test(WHITE_LABEL_BUG, { todo: true }, async () => {
+    const html = `<article><style>p.lab { background: #fff; } p.lab::after { content: " WHITELABEL"; color: #fff; }</style><p class="lab">BEFOREWORD stays.</p><p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(text.includes("WHITELABEL"), false, text.slice(0, 220));
+      assert.match(text, /BEFOREWORD/);
+    }
+  });
+});
