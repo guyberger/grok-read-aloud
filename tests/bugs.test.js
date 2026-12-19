@@ -5103,7 +5103,7 @@ describe("labels from the 20261219 fuzz", { skip }, () => {
     assert.match(text, /OPLEFT\s+OPRIGHT/);
   });
 
-  test(HIDDEN_LABEL_BUG, { todo: true }, async () => {
+  test(HIDDEN_LABEL_BUG, async () => {
     const html = `<article><style>
       .filt::before { content: " FILTERSECRET"; filter: opacity(0); }
       .mask::before { content: " MASKSECRET"; mask-image: linear-gradient(transparent, transparent); -webkit-mask-image: linear-gradient(transparent, transparent); }
@@ -5131,7 +5131,7 @@ describe("labels from the 20261219 fuzz", { skip }, () => {
     assert.match(text, /CITEVLEFT\s+CITEVRIGHT/);
   });
 
-  test(CITE_GAP_BUG, { todo: true }, async () => {
+  test(CITE_GAP_BUG, async () => {
     const html = `<article><style>p { background: #fff; } .bare::before { content: "[1]"; color: #fff; background: #fff; }</style><p>CITELEFT<span class="bare"></span>CITERIGHT stays.</p><p>${SLOT_PAD}</p></article>`;
     const results = [];
     for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
@@ -5150,7 +5150,7 @@ describe("labels from the 20261219 fuzz", { skip }, () => {
     assert.match(text, /ELEMNOTE/);
   });
 
-  test(FLOW_BUG, { todo: true }, async () => {
+  test(FLOW_BUG, async () => {
     const html = `<article><style>
       .abs::before { content: "ABSNOTE"; position: absolute; }
       .fix::before { content: "FIXNOTE"; position: fixed; }

@@ -537,6 +537,25 @@
     "table-footer-group",
   ]);
 
+  /**
+   * Whether `style` is taken out of the line.
+   *
+   * A float, and an absolute or fixed box, is blockified: the used display
+   * is `block`. The box is still not a paragraph. It is painted beside the
+   * line it was written into, or off that line, and the words stay one
+   * sentence. An element and a generated label ask the same question.
+   */
+  function outOfFlow(style) {
+    if (style.position === "absolute" || style.position === "fixed") return true;
+    const floated = style.getPropertyValue("float");
+    return Boolean(floated && floated !== "none");
+  }
+
+  /** Whether `style` is an in-flow block, the only generated box that splits a line. */
+  function inFlowBlock(style) {
+    return !outOfFlow(style) && BLOCK_DISPLAYS.has(style.display);
+  }
+
   const MAIN_SELECTORS = [
     "article",
     "[role='main']",
@@ -2368,14 +2387,16 @@
    * The text a pseudo contributes, with a kept line break written as U+2028.
    *
    * A newline in `pre`, `pre-line`, `pre-wrap` or `break-spaces` is a line
-   * the page draws. So is a block box: `display: block` (and the other block
-   * displays) splits the inline line around the pseudo, even when the
-   * content is empty. A collapsed newline is not a line. U+2028 is the
-   * break the slice walker already treats as one, on a prelude and on a
-   * slice of its own.
+   * the page draws. So is an in-flow block box: `display: block` (and the
+   * other block displays) splits the inline line around the pseudo, even
+   * when the content is empty. A float or an absolute box is blockified, so
+   * its used display is `block`, and that is not a line: the label is a
+   * word of the sentence the neighbours still share. A collapsed newline is
+   * not a line. U+2028 is the break the slice walker already treats as one,
+   * on a prelude and on a slice of its own.
    */
   function pseudoShape(style, rawText) {
-    const block = BLOCK_DISPLAYS.has(style.display);
+    const block = inFlowBlock(style);
     const keeps = block || collapseKeepsBreaks(whiteSpaceCollapseOf(style));
     let text = "";
     let broke = false;
@@ -2393,6 +2414,10 @@
       const body = text.replace(/\u2028/gu, "");
       text = body.trim() ? `\u2028${body}\u2028` : "\u2028";
       broke = true;
+    } else if (outOfFlow(style)) {
+      const body = text.replace(/\u2028/gu, "").trim();
+      text = body ? ` ${body} ` : "";
+      broke = false;
     }
     return { text, broke };
   }
@@ -2415,9 +2440,13 @@
    * A generated line break is not a word, and it is still the line: the
    * text is a single U+2028 so the sentences on either side stay apart.
    * Text that paints nothing — the same check as a text node, including a
-   * color that matches a solid background — is not spoken. When that text
-   * separates words, `gap` is set so the boundary and the sentence highlight
-   * stop at the pseudo. A photo or a gradient behind it is not that case.
+   * color that matches a solid background — is not spoken. A filter of
+   * opacity zero, a mask that leaves no ink, and a clip-path that leaves
+   * no area are the same skip an element already takes. When that text
+   * separates words, or it is a citation mark, `gap` is set so the boundary
+   * and the sentence highlight stop at the pseudo. A citation that paints
+   * nothing is still that boundary: the mark is not a word, and the words
+   * beside it stay apart. A photo or a gradient behind it is not that case.
    * `display: none` and a font size of zero take no line and leave no gap.
    */
   function readPseudo(element, pseudo) {
@@ -2430,6 +2459,9 @@
       style.visibility === "hidden" ||
       style.visibility === "collapse" ||
       Number.parseFloat(style.opacity) === 0 ||
+      filterHides(style.filter) ||
+      maskHides(style) ||
+      clipPathHides(style.clipPath) ||
       stylePaintsNothing(style, element);
     const resolved = resolveContent(raw, element, { applyQuotes: !blank, pseudo });
     const shaped = pseudoShape(style, resolved.text);
@@ -2441,7 +2473,10 @@
     // when the glyphs paint nothing, and the line still splits the sentence.
     if (!removed && shaped.broke) return { text: "\u2028", citation: false, gap: false };
     const compact = resolved.text.replace(/\s+/gu, "");
-    const citation = !blank && Boolean(compact) && isCitationMark(compact) && !resolved.fromCounter;
+    // Asked after the paint check. An unpainted citation still occupies the
+    // boundary, which is what keeps the words on either side apart. A mark
+    // the layout dropped — display none, a zero font — does not.
+    const citation = !removed && Boolean(compact) && isCitationMark(compact) && !resolved.fromCounter;
     const gap = !removed && (citation || textSeparatesWords(resolved.text));
     return { text: "", citation, gap };
   }
@@ -3154,10 +3189,7 @@
     const known = blockBreakOf.get(element);
     if (known !== undefined) return known;
     const style = getComputedStyle(element);
-    const floated = style.getPropertyValue("float");
-    const positioned = style.position === "absolute" || style.position === "fixed";
-    const establishes =
-      (!floated || floated === "none") && !positioned && BLOCK_DISPLAYS.has(style.display);
+    const establishes = inFlowBlock(style);
     blockBreakOf.set(element, establishes);
     return establishes;
   }
