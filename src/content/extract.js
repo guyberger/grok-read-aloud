@@ -1263,16 +1263,78 @@
    * gradient. Text whose fill is the same color as a solid background
    * behind it is not: white letters on a white page are not on the page.
    */
-  /** Channels of a computed `rgb()` or `rgba()`, or null when it is not one. */
+  /**
+   * Channels of a computed color, in sRGB, or null when it is not one.
+   *
+   * `rgb()` and `rgba()` are read from the string. A modern color stays in
+   * its own function — `oklch()`, `oklab()`, `lab()`, `lch()`, `color()`,
+   * and a `color-mix()` the engine has already reduced to one of those —
+   * so the channels are the pixel the engine paints. An unparsed color is
+   * null, and the caller keeps the text rather than guessing it away.
+   */
+  // One detached pixel, reused. The map is the colors already asked: a page
+  // repeats the same chip, and reading it back is the whole cost. The context
+  // keeps the canvas alive.
+  let channelContext = null;
+  const channelCache = new Map();
+
+  function channelContextOf() {
+    if (channelContext) return channelContext;
+    if (typeof document === "undefined" || typeof document.createElement !== "function") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    try {
+      channelContext = canvas.getContext("2d", { colorSpace: "srgb", willReadFrequently: true });
+    } catch {
+      channelContext = canvas.getContext("2d");
+    }
+    return channelContext;
+  }
+
+  /** The sRGB pixel `color` paints, or null when the engine rejects it. */
+  function paintedChannels(color) {
+    const known = channelCache.get(color);
+    if (known !== undefined) return known;
+    const ctx = channelContextOf();
+    if (!ctx) {
+      channelCache.set(color, null);
+      return null;
+    }
+    // An assignment the engine rejects leaves the previous fill. The sentinel
+    // is not a color a computed style takes, so a match is a rejection.
+    const sentinel = "#010203";
+    ctx.fillStyle = sentinel;
+    try {
+      ctx.fillStyle = color;
+    } catch {
+      channelCache.set(color, null);
+      return null;
+    }
+    if (String(ctx.fillStyle).toLowerCase() === sentinel) {
+      channelCache.set(color, null);
+      return null;
+    }
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillRect(0, 0, 1, 1);
+    const pixel = ctx.getImageData(0, 0, 1, 1).data;
+    const channels = { r: pixel[0], g: pixel[1], b: pixel[2], a: pixel[3] / 255 };
+    channelCache.set(color, channels);
+    return channels;
+  }
+
   function rgbParts(color) {
     if (!color) return null;
     const value = String(color).trim().toLowerCase();
     if (value === "transparent") return { r: 0, g: 0, b: 0, a: 0 };
+    if (value === "currentcolor") return null;
     const match = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)$/.exec(value);
-    if (!match) return null;
-    const alpha = match[4] === undefined ? 1 : alphaOf(match[4]);
-    if (alpha === null) return null;
-    return { r: Number(match[1]), g: Number(match[2]), b: Number(match[3]), a: alpha };
+    if (match) {
+      const alpha = match[4] === undefined ? 1 : alphaOf(match[4]);
+      if (alpha === null) return null;
+      return { r: Number(match[1]), g: Number(match[2]), b: Number(match[3]), a: alpha };
+    }
+    return paintedChannels(value);
   }
 
   function compositeOver(fg, bg) {

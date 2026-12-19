@@ -5082,7 +5082,7 @@ describe("labels from the 20261219 fuzz", { skip }, () => {
     assert.match(text, /RGBLABEL/);
   });
 
-  test(CHIP_BUG, { todo: true }, async () => {
+  test(CHIP_BUG, async () => {
     const html = `<article><style>
       .ok::before { content: "OKLCHLABEL"; color: #fff; background: oklch(0.25 0 0); padding: 0 6px; }
       .mix::before { content: "MIXLABEL"; color: white; background: color-mix(in srgb, black 90%, white); padding: 0 6px; }
