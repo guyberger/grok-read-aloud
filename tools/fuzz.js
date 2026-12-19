@@ -16,7 +16,7 @@
  * failures, so `npm test` stays green while they are open.
  */
 import { spawn, execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import https from "node:https";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -45,6 +45,7 @@ import { dec15Pages, dec15Scenarios } from "./fuzz-dec15.js";
 import { dec16Pages, dec16Scenarios } from "./fuzz-dec16.js";
 import { dec17Pages, dec17Scenarios } from "./fuzz-dec17.js";
 import { dec18Pages, dec18Scenarios } from "./fuzz-dec18.js";
+import { dec19Pages, dec19Scenarios } from "./fuzz-dec19.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Map();
@@ -208,6 +209,7 @@ for (const [name, body] of dec15Pages) pages.set(name, body);
 for (const [name, body] of dec16Pages) pages.set(name, body);
 for (const [name, body] of dec17Pages) pages.set(name, body);
 for (const [name, body] of dec18Pages) pages.set(name, body);
+for (const [name, body] of dec19Pages) pages.set(name, body);
 
 function mockRequest(path, { method = "GET", body } = {}) {
   return new Promise((resolve_, reject) => {
@@ -445,7 +447,10 @@ async function main() {
 
   const profile = resolve(tmpdir(), "ra-fuzz-profile");
   rmSync(profile, { recursive: true, force: true });
-  const chrome = track(spawn("google-chrome", [
+  const chromeBin = [process.env.CHROME_PATH, "/opt/google/chrome/chrome", "google-chrome"].find(
+    (candidate) => candidate && (candidate === "google-chrome" || existsSync(candidate)),
+  );
+  const chrome = track(spawn(chromeBin, [
     "--headless=new",
     "--no-sandbox",
     "--disable-gpu",
@@ -454,6 +459,7 @@ async function main() {
     "--window-size=1100,800",
     "--enable-unsafe-extension-debugging",
     "--autoplay-policy=no-user-gesture-required",
+    "--remote-debugging-address=127.0.0.1",
     `--host-resolver-rules=MAP api.x.ai 127.0.0.1:${MOCK_PORT},MAP auth.x.ai 127.0.0.1:${MOCK_PORT},MAP accounts.x.ai 127.0.0.1:${MOCK_PORT},MAP docs.google.com 127.0.0.1:${MOCK_PORT}`,
     `--ignore-certificate-errors-spki-list=${spki}`,
     `--remote-debugging-port=${CDP_PORT}`,
@@ -1688,6 +1694,34 @@ async function main() {
       activate,
     }),
     ...dec18Scenarios({
+      SEED,
+      KEY,
+      applySettings,
+      navigate,
+      control,
+      probe,
+      until,
+      sleep,
+      setTiming,
+      setFault,
+      resetMock,
+      releaseHold,
+      requests,
+      save,
+      screenshot,
+      capture,
+      evaluate: (expression) => article.evaluate(expression, world),
+      article,
+      ui,
+      browser,
+      findTarget,
+      Session,
+      attachConsole,
+      extensionId: () => extensionId,
+      mulberry32,
+      activate,
+    }),
+    ...dec19Scenarios({
       SEED,
       KEY,
       applySettings,

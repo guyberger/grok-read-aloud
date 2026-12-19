@@ -5068,3 +5068,107 @@ describe("line breaks and labels from the 20261218 fuzz", { skip }, () => {
     assert.equal(problems.length, 0, problems.join(", "));
   });
 });
+
+const CHIP_BUG = "A white label on a dark oklch or color chip is not spoken";
+const HIDDEN_LABEL_BUG = "A generated label hidden by a filter, mask, or clip is spoken";
+const CITE_GAP_BUG = "A citation that paints nothing joins the words beside it";
+const FLOW_BUG = "An out-of-flow generated label splits the sentence";
+
+describe("labels from the 20261219 fuzz", { skip }, () => {
+  test("a white label on a dark rgb chip is spoken", async () => {
+    const text = await extracted(
+      `<article><style>.rgb::before { content: "RGBLABEL"; color: #fff; background: #111; padding: 0 6px; }</style><p>RGBWORD <span class="rgb"></span> stays.</p><p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /RGBLABEL/);
+  });
+
+  test(CHIP_BUG, { todo: true }, async () => {
+    const html = `<article><style>
+      .ok::before { content: "OKLCHLABEL"; color: #fff; background: oklch(0.25 0 0); padding: 0 6px; }
+      .mix::before { content: "MIXLABEL"; color: white; background: color-mix(in srgb, black 90%, white); padding: 0 6px; }
+    </style><p>OKLCHWORD <span class="ok"></span> stays.</p><p>MIXWORD <span class="mix"></span> stays.</p><p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.match(text, /OKLCHLABEL/);
+      assert.match(text, /MIXLABEL/);
+    }
+  });
+
+  test("an opacity zero label is left unspoken", async () => {
+    const text = await extracted(
+      `<article><style>.op::before { content: " OPSECRET"; opacity: 0; }</style><p>OPLEFT<span class="op"></span>OPRIGHT stays.</p><p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("OPSECRET"), false, text.slice(0, 180));
+    assert.match(text, /OPLEFT\s+OPRIGHT/);
+  });
+
+  test(HIDDEN_LABEL_BUG, { todo: true }, async () => {
+    const html = `<article><style>
+      .filt::before { content: " FILTERSECRET"; filter: opacity(0); }
+      .mask::before { content: " MASKSECRET"; mask-image: linear-gradient(transparent, transparent); -webkit-mask-image: linear-gradient(transparent, transparent); }
+      .clip::before { content: " CLIPSECRET"; clip-path: inset(50%); }
+    </style>
+      <p>FILTLEFT<span class="filt"></span>FILTRIGHT stays.</p>
+      <p>MASKLEFT<span class="mask"></span>MASKRIGHT stays.</p>
+      <p>CLIPLEFT<span class="clip"></span>CLIPRIGHT stays.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(text.includes("FILTERSECRET"), false, text.slice(0, 240));
+      assert.equal(text.includes("MASKSECRET"), false, text.slice(0, 240));
+      assert.equal(text.includes("CLIPSECRET"), false, text.slice(0, 240));
+      assert.match(text, /FILTLEFT\s+FILTRIGHT/);
+    }
+  });
+
+  test("a visible citation leaves the words apart", async () => {
+    const text = await extracted(
+      `<article><style>.vis::after { content: "[1]"; }</style><p>CITEVLEFT<span class="vis"></span>CITEVRIGHT stays.</p><p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("[1]"), false, text.slice(0, 180));
+    assert.match(text, /CITEVLEFT\s+CITEVRIGHT/);
+  });
+
+  test(CITE_GAP_BUG, { todo: true }, async () => {
+    const html = `<article><style>p { background: #fff; } .bare::before { content: "[1]"; color: #fff; background: #fff; }</style><p>CITELEFT<span class="bare"></span>CITERIGHT stays.</p><p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(text.includes("CITELEFTCITERIGHT"), false, text.slice(0, 180));
+      assert.match(text, /CITELEFT\s+CITERIGHT/);
+    }
+  });
+
+  test("an in-flow block label splits and an absolute element does not", async () => {
+    const text = await extracted(
+      `<article><style>.block::before { content: "BLOCKNOTE"; display: block; } .elem { position: absolute; }</style><p>BLOCKLEFT<span class="block"></span>BLOCKRIGHT stays.</p><p>ELEMLEFT <span class="elem">ELEMNOTE</span> ELEMRIGHT stays.</p><p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /BLOCKLEFT\s*\n\s*BLOCKNOTE\s*\n\s*BLOCKRIGHT/);
+    assert.equal(/ELEMLEFT\s*\n/.test(text), false, text.slice(0, 240));
+    assert.match(text, /ELEMNOTE/);
+  });
+
+  test(FLOW_BUG, { todo: true }, async () => {
+    const html = `<article><style>
+      .abs::before { content: "ABSNOTE"; position: absolute; }
+      .fix::before { content: "FIXNOTE"; position: fixed; }
+      .float::before { content: "FLOATNOTE"; float: left; }
+    </style>
+      <p>ABSLEFT<span class="abs"></span>ABSRIGHT stays.</p>
+      <p>FIXLEFT<span class="fix"></span>FIXRIGHT stays.</p>
+      <p>FLOATLEFT<span class="float"></span>FLOATRIGHT stays.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(/ABSLEFT\s*\n/.test(text), false, text.slice(0, 300));
+      assert.match(text, /ABSLEFT\s+ABSNOTE\s+ABSRIGHT/);
+      assert.equal(/FIXLEFT\s*\n/.test(text), false, text.slice(0, 300));
+      assert.match(text, /FIXLEFT\s+FIXNOTE\s+FIXRIGHT/);
+      assert.equal(/FLOATLEFT\s*\n/.test(text), false, text.slice(0, 300));
+      assert.match(text, /FLOATLEFT\s+FLOATNOTE\s+FLOATRIGHT/);
+    }
+  });
+});
