@@ -317,7 +317,6 @@ export function dec19Scenarios(ctx) {
     },
     {
       name: "dec19-hidden-label",
-      bug: "A generated label hidden by a filter, mask, or clip is spoken",
       repeats: 2,
       async run(repeat) {
         await play("dec19-hidden.html");
@@ -340,17 +339,17 @@ export function dec19Scenarios(ctx) {
         const path = save(`dec19-hidden-label-${repeat}.json`, {
           seed: SEED, status: playing.status, lines, gap, view, spoken: text.slice(0, 500), shot,
         });
-        const reproduced = playing.status === "playing"
-          && text.includes("FILTERSECRET")
-          && text.includes("MASKSECRET")
-          && text.includes("CLIPSECRET")
+        const ok = playing.status === "playing"
+          && !text.includes("FILTERSECRET")
+          && !text.includes("MASKSECRET")
+          && !text.includes("CLIPSECRET")
           && !text.includes("OPSECRET")
           && gap > 8
           && !text.includes(KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "a filter, a mask and a clip left the label unspoken on the page and spoken in the request"
+          ok,
+          detail: ok
+            ? "a filter, a mask and a clip left the label unspoken, and the words stayed apart"
             : `status ${playing.status} filter ${text.includes("FILTERSECRET")} mask ${text.includes("MASKSECRET")} clip ${text.includes("CLIPSECRET")} opacity ${text.includes("OPSECRET")} gap ${gap}`,
           evidence: path,
         };
@@ -358,7 +357,6 @@ export function dec19Scenarios(ctx) {
     },
     {
       name: "dec19-cite-gap",
-      bug: "A citation that paints nothing joins the words beside it",
       repeats: 2,
       async run(repeat) {
         await play("dec19-cite.html");
@@ -374,17 +372,17 @@ export function dec19Scenarios(ctx) {
         const path = save(`dec19-cite-gap-${repeat}.json`, {
           seed: SEED, status: playing.status, lines, bare, vis, spoken: text.slice(0, 400), shot,
         });
-        const reproduced = playing.status === "playing"
-          && bare.glued
-          && !bare.gapped
+        const ok = playing.status === "playing"
+          && bare.gapped
+          && !bare.glued
           && vis.gapped
           && !text.includes("[1]")
           && lines?.same
           && !text.includes(KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "a white citation joined the words a visible citation kept apart"
+          ok,
+          detail: ok
+            ? "a white citation and a visible citation both kept the words apart"
             : `glued ${bare.glued} gap ${bare.gapped} visible ${vis.gapped} same ${lines?.same}`,
           evidence: path,
         };
@@ -392,7 +390,6 @@ export function dec19Scenarios(ctx) {
     },
     {
       name: "dec19-out-of-flow",
-      bug: "An out-of-flow generated label splits the sentence",
       repeats: 2,
       async run(repeat) {
         await play("dec19-flow.html");
@@ -416,19 +413,21 @@ export function dec19Scenarios(ctx) {
           seed: SEED, status: playing.status, abs, fix, floated, block, elem,
           absPair, fixPair, floatPair, blockPair, elemPair, spoken: text.slice(0, 700), shot,
         });
-        const reproduced = playing.status === "playing"
-          && abs?.same && absPair.split
-          && fix?.same && fixPair.split
-          && floated?.same && floatPair.split
+        const ok = playing.status === "playing"
+          && abs?.same && absPair.gapped && !absPair.split
+          && fix?.same && fixPair.gapped && !fixPair.split
+          && floated?.same && floatPair.gapped && !floatPair.split
           && block?.apart && blockPair.split
           && elem?.same && !elemPair.split
           && text.includes("ABSNOTE")
+          && text.includes("FIXNOTE")
+          && text.includes("FLOATNOTE")
           && text.includes("ELEMNOTE")
           && !text.includes(KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "a floated and an absolute label split a line the words still share"
+          ok,
+          detail: ok
+            ? "a floated and an absolute label stayed in the sentence the words share"
             : `abs ${abs?.same}/${absPair.split} fix ${fix?.same}/${fixPair.split} float ${floated?.same}/${floatPair.split} block ${block?.apart}/${blockPair.split} elem ${elem?.same}/${elemPair.split}`,
           evidence: path,
         };
