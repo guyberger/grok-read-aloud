@@ -279,7 +279,6 @@ export function dec19Scenarios(ctx) {
   return [
     {
       name: "dec19-oklch-chip",
-      bug: "A white label on a dark oklch or color chip is not spoken",
       repeats: 2,
       async run(repeat) {
         await play("dec19-chip.html");
@@ -300,17 +299,17 @@ export function dec19Scenarios(ctx) {
         const path = save(`dec19-oklch-chip-${repeat}.json`, {
           seed: SEED, status: playing.status, view, spoken: text.slice(0, 500), shot,
         });
-        const reproduced = playing.status === "playing"
+        const ok = playing.status === "playing"
           && text.includes("OKLCHWORD")
+          && text.includes("OKLCHLABEL")
+          && text.includes("MIXLABEL")
           && text.includes("RGBLABEL")
-          && !text.includes("OKLCHLABEL")
-          && !text.includes("MIXLABEL")
           && String(view.ok?.bg || "").includes("oklch")
           && !text.includes(KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "a white label on a dark oklch chip and a color() chip was left unspoken"
+          ok,
+          detail: ok
+            ? "a white label on a dark oklch chip and a color() chip was spoken"
             : `status ${playing.status} oklch ${text.includes("OKLCHLABEL")} mix ${text.includes("MIXLABEL")} rgb ${text.includes("RGBLABEL")}`,
           evidence: path,
         };
