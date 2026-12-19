@@ -17,6 +17,7 @@ const ENGINE = resolve(HERE, "../src/engine/reading-engine.js");
 
 const CANDIDATES = [
   process.env.CHROME_PATH,
+  "/opt/google/chrome/chrome",
   "/usr/local/bin/google-chrome",
   "/usr/bin/google-chrome",
   "/usr/bin/google-chrome-stable",
@@ -104,6 +105,7 @@ export class Browser {
         "--disable-extensions",
         // The player tests really play audio; none of it should reach the speakers.
         "--mute-audio",
+        "--remote-debugging-address=127.0.0.1",
         ...args,
         `--remote-debugging-port=${port}`,
         `--user-data-dir=/tmp/read-aloud-test-${port}`,
