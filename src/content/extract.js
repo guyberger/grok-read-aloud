@@ -1082,25 +1082,36 @@
     // area. `ellipse(0px 0px)` is the point a page uses to clip a label away.
     const ellipse = /^ellipse\(\s*([+-]?[\d.]+)(px|%)\s+([+-]?[\d.]+)(px|%)\b/i.exec(clipPath.trim());
     if (ellipse) return Number.parseFloat(ellipse[1]) <= 0 || Number.parseFloat(ellipse[3]) <= 0;
+    if (/^path\(/i.test(clipPath.trim())) return pathHides(clipPath);
     return polygonHides(clipPath);
   }
 
   /**
-   * A polygon whose points enclose nothing. `polygon(0px 0px, 0px 0px, 0px 0px)`
-   * is a point. A percentage needs the box it is cut from, so a polygon that
-   * uses one is left alone.
+   * A polygon whose points enclose nothing.
+   *
+   * `polygon(0px 0px, 0px 0px, 0px 0px)` is a point. The same point written
+   * in percentages, and a collinear run such as `polygon(0% 0%, 100% 0%, 0% 0%)`,
+   * enclose nothing either. Area is compared in one unit: pixels keep the
+   * one-pixel slop, percentages hide only a true zero, so a polygon that
+   * covers its box stays. Mixed units that are not all zero are left alone.
    */
   function polygonHides(clipPath) {
     const match = /^polygon\(\s*(?:(?:nonzero|evenodd)\s*,\s*)?(.+)\)$/i.exec(clipPath.trim());
     if (!match) return false;
     const points = [];
+    let unit = null;
     for (const part of match[1].split(",")) {
       const bits = part.trim().split(/\s+/);
       if (bits.length < 2) return false;
-      const x = clipLength(bits[0]);
-      const y = clipLength(bits[1]);
-      if (x === null || y === null) return false;
-      points.push([x, y]);
+      const x = clipCoord(bits[0]);
+      const y = clipCoord(bits[1]);
+      if (!x || !y) return false;
+      for (const coord of [x, y]) {
+        if (coord.n === 0) continue;
+        if (unit === null) unit = coord.unit;
+        else if (unit !== coord.unit) return false;
+      }
+      points.push([x.n, y.n]);
     }
     if (points.length < 3) return true;
     let area = 0;
@@ -1109,14 +1120,120 @@
       const [x2, y2] = points[(i + 1) % points.length];
       area += x1 * y2 - x2 * y1;
     }
+    if (unit === "%") return Math.abs(area) <= 1e-6;
     return Math.abs(area) <= 1;
   }
 
-  /** A length in pixels, or null when the token is a percentage or not a length. */
-  function clipLength(token) {
-    if (!token || token.endsWith("%")) return null;
+  /**
+   * A `path()` whose subpaths enclose nothing.
+   *
+   * `path("M 0 0 Z")` is a point. A path of lines with no area is the same.
+   * A curve can enclose ink between its endpoints, so a path this cannot
+   * reduce to lines is left alone rather than guessed away.
+   */
+  function pathHides(clipPath) {
+    const match = /^path\(\s*(?:(?:nonzero|evenodd)\s*,\s*)?["']([^"']*)["']\s*\)$/i.exec(clipPath.trim());
+    if (!match) return false;
+    const area = svgPathArea(match[1]);
+    if (area === null) return false;
+    return Math.abs(area) <= 1e-4;
+  }
+
+  /** Shoelace area of a path made of lines, or null when a curve is in it. */
+  function svgPathArea(data) {
+    const tokens = String(data).match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);
+    if (!tokens || !tokens.length) return 0;
+    let i = 0;
+    let x = 0;
+    let y = 0;
+    let sx = 0;
+    let sy = 0;
+    let area = 0;
+    let open = false;
+    const num = () => {
+      if (i >= tokens.length || /^[a-zA-Z]$/.test(tokens[i])) return null;
+      return Number(tokens[i++]);
+    };
+    const line = (nx, ny) => {
+      area += x * ny - nx * y;
+      x = nx;
+      y = ny;
+    };
+    const close = () => {
+      line(sx, sy);
+      open = false;
+    };
+    while (i < tokens.length) {
+      const cmd = tokens[i];
+      if (!/^[a-zA-Z]$/.test(cmd)) return null;
+      i += 1;
+      const rel = cmd === cmd.toLowerCase();
+      const op = cmd.toUpperCase();
+      if (op === "Z") {
+        close();
+        continue;
+      }
+      if (op !== "M" && op !== "L" && op !== "H" && op !== "V") return null;
+      if (op === "M") {
+        let first = true;
+        for (;;) {
+          const a = num();
+          if (a === null) {
+            if (first) return null;
+            break;
+          }
+          const b = num();
+          if (b === null) return null;
+          const nx = rel && !first ? x + a : a;
+          const ny = rel && !first ? y + b : b;
+          if (first) {
+            if (open) close();
+            x = rel ? x + a : a;
+            y = rel ? y + b : b;
+            sx = x;
+            sy = y;
+            open = true;
+            first = false;
+          } else {
+            line(nx, ny);
+          }
+        }
+        continue;
+      }
+      if (op === "L") {
+        for (;;) {
+          const a = num();
+          if (a === null) break;
+          const b = num();
+          if (b === null) return null;
+          line(rel ? x + a : a, rel ? y + b : b);
+        }
+        continue;
+      }
+      if (op === "H") {
+        for (;;) {
+          const a = num();
+          if (a === null) break;
+          line(rel ? x + a : a, y);
+        }
+        continue;
+      }
+      for (;;) {
+        const a = num();
+        if (a === null) break;
+        line(x, rel ? y + a : a);
+      }
+    }
+    if (open) close();
+    return area;
+  }
+
+  /** A clip coordinate: a percentage or a pixel length. Null when it is neither. */
+  function clipCoord(token) {
+    if (!token) return null;
     const n = Number.parseFloat(token);
-    return Number.isFinite(n) ? n : null;
+    if (!Number.isFinite(n)) return null;
+    return { n, unit: token.endsWith("%") ? "%" : "px" };
   }
 
   /** A percentage, or 0 for a zero length. Null when the value needs a box. */

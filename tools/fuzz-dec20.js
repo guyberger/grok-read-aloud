@@ -283,7 +283,6 @@ export function dec20Scenarios(ctx) {
     },
     {
       name: "dec20-zero-clip",
-      bug: "A zero-area path() or percentage polygon is still read aloud",
       repeats: 2,
       async run(repeat) {
         await play("dec20-clip.html");
@@ -311,16 +310,16 @@ export function dec20Scenarios(ctx) {
           seed: SEED, status: playing.status, view, spoken: text.slice(0, 900), shot,
         });
         const leaked = ["PATHWORD", "POLYPCT", "LINEPOLY", "ELPATHWORD", "ELPOLYWORD"].filter((token) => text.includes(token));
-        const reproduced = playing.status === "playing"
-          && leaked.length === 5
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !text.includes("CIRCLE0")
           && !text.includes("POLY0")
           && text.includes("FULLPOLY")
           && !text.includes(KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `read ${leaked.join(", ")} and left the zero circle and pixel polygon unspoken`
+          ok,
+          detail: ok
+            ? "a zero path and a zero percentage polygon stayed unspoken, and the covering polygon was spoken"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} circle ${text.includes("CIRCLE0")} px ${text.includes("POLY0")} full ${text.includes("FULLPOLY")}`,
           evidence: path,
         };

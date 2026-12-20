@@ -3162,6 +3162,40 @@ async function main() {
   );
   await control("stop");
 
+  // A zero-area path() and a zero-area percentage polygon paint nothing, on
+  // a label and on an element. A polygon that covers its box stays spoken.
+  const clipHtml = `<article><style>
+    .path::before { content: " PATHWORD"; clip-path: path("M0 0 Z"); }
+    .polyp::before { content: " POLYPCT"; clip-path: polygon(0% 0%, 0% 0%, 0% 0%); }
+    .line { clip-path: polygon(0% 0%, 100% 0%, 0% 0%); }
+    .full { clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%); }
+  </style>
+    <p>PATHLEFT<span class="path"></span>PATHRIGHT stays.</p>
+    <p>POLYLEFT<span class="polyp"></span>POLYRIGHT stays.</p>
+    <p class="line">LINEPOLY should vanish from the page.</p>
+    <p class="full">FULLPOLY stays visible on the page and the keeper writes the tide into the ledger before the pond fills.</p>
+  </article>`;
+  await page.evaluate(`document.body.innerHTML = ${JSON.stringify(clipHtml)}`);
+  const beforeClip = (await synthesised()).length;
+  await control("start", { scope: "page", from: "start" });
+  const clipPlaying = await awaitStatus("playing", { timeoutMs: 20000 });
+  let clipText = "";
+  for (let i = 0; i < 20 && !clipText.includes("FULLPOLY"); i += 1) {
+    clipText = (await synthesised()).slice(beforeClip).map((entry) => entry.text).join("\n");
+    if (!clipText.includes("FULLPOLY")) await sleep(200);
+  }
+  check(
+    "a zero-area path or percentage polygon is unspoken",
+    clipPlaying.status === "playing" && !clipText.includes("PATHWORD") && !clipText.includes("POLYPCT") && !clipText.includes("LINEPOLY"),
+    clipText.slice(0, 220),
+  );
+  check(
+    "a polygon that covers its box is spoken",
+    clipText.includes("FULLPOLY"),
+    clipText.slice(0, 180),
+  );
+  await control("stop");
+
   // The tab goes back where the driver found it. Everything above assumes a
   // tab on the fixture server exists when the run starts, and this is the one
   // section that takes it to another origin — so without this, the browser
