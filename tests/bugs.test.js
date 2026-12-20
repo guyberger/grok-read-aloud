@@ -5172,3 +5172,127 @@ describe("labels from the 20261219 fuzz", { skip }, () => {
     }
   });
 });
+
+const FLAT_LABEL_BUG = "A generated label scaled away, parked off the page, or clipped to an empty box is spoken";
+const ZERO_CLIP_BUG = "A zero-area path() or percentage polygon is still read aloud";
+const MISSING_ALPHA_BUG = "Text colored with a missing alpha is spoken";
+
+describe("labels and colors from the 20261220 fuzz", { skip }, () => {
+  test("an element scaled away or parked off the page is left unread", async () => {
+    const text = await extracted(
+      `<article><style>
+        .elscale { display: inline-block; transform: scale(0); transform-origin: left top; }
+        .elpark { position: absolute; left: -9999px; }
+      </style>
+      <p><span class="elscale">ELSCALEWORD</span> ELSCALESEEN stays.</p>
+      <p>ELPARKLEFT<span class="elpark">ELPARKWORD</span>ELPARKRIGHT stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("ELSCALEWORD"), false, text.slice(0, 240));
+    assert.equal(text.includes("ELPARKWORD"), false, text.slice(0, 240));
+    assert.match(text, /ELSCALESEEN/);
+  });
+
+  test(FLAT_LABEL_BUG, { todo: true }, async () => {
+    const html = `<article><style>
+      .scale::before { content: "SCALEWORD"; display: inline-block; transform: scale(0); transform-origin: left top; }
+      .sprop::before { content: "SCALEPWORD"; display: inline-block; scale: 0; }
+      .rot::before { content: "ROTATEWORD"; display: inline-block; rotate: x 90deg; }
+      .park::before { content: "PARKEDWORD"; position: absolute; left: -9999px; }
+      .sr::before { content: "SRONLYWORD"; position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+      .zero::before { content: " ZEROBOX"; display: inline-block; width: 0; height: 0; overflow: hidden; }
+      .vis::before { content: "VISNOTE"; position: absolute; }
+    </style>
+      <p>SCALELEFT<span class="scale"></span>SCALERIGHT stays.</p>
+      <p>SPROPLEFT<span class="sprop"></span>SPROPRIGHT stays.</p>
+      <p>ROTLEFT<span class="rot"></span>ROTRIGHT stays.</p>
+      <p>PARKLEFT<span class="park"></span>PARKRIGHT stays.</p>
+      <p>SRLEFT<span class="sr"></span>SRRIGHT stays.</p>
+      <p>ZEROLEFT<span class="zero"></span>ZERORIGHT stays.</p>
+      <p>VISLEFT<span class="vis"></span>VISRIGHT stays.</p>
+      <div id="host"></div>
+      <p>${SLOT_PAD}</p></article>`;
+    const setup = `document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<style>.x::before{content:"SHADOWPARK";position:absolute;left:-9999px}</style><p>SHLEFT<span class="x"></span>SHRIGHT stays.</p>';`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html, setup));
+    for (const text of results) {
+      for (const token of ["SCALEWORD", "SCALEPWORD", "ROTATEWORD", "PARKEDWORD", "SRONLYWORD", "ZEROBOX", "SHADOWPARK"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 320));
+      }
+      assert.match(text, /VISLEFT\s+VISNOTE\s+VISRIGHT/);
+    }
+  });
+
+  test("a zero circle and a pixel polygon stay unspoken", async () => {
+    const text = await extracted(
+      `<article><style>
+        .circle::before { content: " CIRCLE0"; clip-path: circle(0); }
+        .px::before { content: " POLY0"; clip-path: polygon(0px 0px, 0px 0px, 0px 0px); }
+        .full { clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%); }
+      </style>
+      <p>CIRCLEFT<span class="circle"></span>CIRCRIGHT stays.</p>
+      <p>PXLEFT<span class="px"></span>PXRIGHT stays.</p>
+      <p class="full">FULLPOLY stays visible on the page.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("CIRCLE0"), false, text.slice(0, 240));
+    assert.equal(text.includes("POLY0"), false, text.slice(0, 240));
+    assert.match(text, /FULLPOLY/);
+    assert.match(text, /CIRCLEFT\s+CIRCRIGHT/);
+  });
+
+  test(ZERO_CLIP_BUG, { todo: true }, async () => {
+    const html = `<article><style>
+      .path::before { content: " PATHWORD"; clip-path: path("M0 0 Z"); }
+      .polyp::before { content: " POLYPCT"; clip-path: polygon(0% 0%, 0% 0%, 0% 0%); }
+      .line { clip-path: polygon(0% 0%, 100% 0%, 0% 0%); }
+      .elpath { clip-path: path("M0 0 Z"); }
+      .elpoly { clip-path: polygon(0% 0%, 0% 0%, 0% 0%); }
+    </style>
+      <p>PATHLEFT<span class="path"></span>PATHRIGHT stays.</p>
+      <p>POLYLEFT<span class="polyp"></span>POLYRIGHT stays.</p>
+      <p class="line">LINEPOLY should vanish from the page.</p>
+      <p class="elpath">ELPATHWORD should vanish from the page.</p>
+      <p class="elpoly">ELPOLYWORD should vanish from the page.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      for (const token of ["PATHWORD", "POLYPCT", "LINEPOLY", "ELPATHWORD", "ELPOLYWORD"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 320));
+      }
+    }
+  });
+
+  test("a zero alpha oklch color is left unread", async () => {
+    const text = await extracted(
+      `<article><style>.zero { color: oklch(0.2 0 0 / 0); } .ink { color: oklch(0.2 0 0); }</style>
+      <p class="zero">CLEARZERO the transparent line is not on the page.</p>
+      <p class="ink">OPAQUEWORD the keeper writes the ledger.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("CLEARZERO"), false, text.slice(0, 240));
+    assert.match(text, /OPAQUEWORD/);
+  });
+
+  test(MISSING_ALPHA_BUG, { todo: true }, async () => {
+    const html = `<article><style>
+      .none { color: color(srgb 0 0 0 / none); }
+      .ok { color: oklch(0.2 0 0 / none); }
+      .lab { color: lab(20 0 0 / none); }
+      .rgb { color: rgb(0 0 0 / none); }
+    </style>
+      <p class="none">CLEARNONE the sluice was shut before the pond filled.</p>
+      <p class="ok">CLEAROKNONE the brake was checked before the tide.</p>
+      <p class="lab">CLEARLABNONE the wheel was greased before dawn.</p>
+      <p class="rgb">CLEARRGBNONE the ledger was closed after the tide.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      for (const token of ["CLEARNONE", "CLEAROKNONE", "CLEARLABNONE", "CLEARRGBNONE"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 320));
+      }
+    }
+  });
+});
