@@ -425,6 +425,13 @@ export function dec20Scenarios(ctx) {
           await sleep(60);
         }
         const first = await spoken();
+        // The random walk may have paused. The hand is only present while
+        // playing or loading, so the check resumes first, then pauses.
+        const beforePoint = await evaluate(`globalThis.__readAloud?.reader?.snapshot?.().status`);
+        if (beforePoint !== "playing" && beforePoint !== "loading") {
+          await control("resume");
+          await until((sample) => sample.status === "playing" || sample.status === "loading", 8000);
+        }
         const point = await evaluate(`(() => {
           const rect = document.querySelector("#long").getBoundingClientRect();
           return { x: Math.round(rect.left + 28), y: Math.round(Math.min(rect.top + 12, 700)) };
