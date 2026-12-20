@@ -4,10 +4,11 @@
  *
  * A generated label uses the same hide rules as an element. Scale, rotate,
  * a box parked off the page, a one-pixel clip, and a zero-size clip leave
- * the label unspoken. A zero-area path() or percentage polygon is unspoken.
- * A color whose alpha is the missing component `none` is unspoken. A white
- * label on a dark modern chip, a filter that leaves a gap, and an in-flow
- * float stay as they are.
+ * the label unspoken. A scaled or rotated label that still occupies the
+ * line stays a word boundary. A zero-area path() or percentage polygon is
+ * unspoken. A color whose alpha is the missing component `none` is unspoken.
+ * A white label on a dark modern chip, a filter that leaves a gap, and an
+ * in-flow float stay as they are.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -224,7 +225,6 @@ export function dec20Scenarios(ctx) {
   return [
     {
       name: "dec20-flat-label",
-      bug: "A generated label scaled away, parked off the page, or clipped to an empty box is spoken",
       repeats: 2,
       async run(repeat) {
         await play("dec20-flat.html");
@@ -254,24 +254,29 @@ export function dec20Scenarios(ctx) {
         await control("stop");
         const shot = await screenshot(`dec20-flat-label-${repeat}.png`).catch(() => "");
         const vis = pair(text, "VISLEFT", "VISRIGHT");
+        const scale = pair(text, "SCALELEFT", "SCALERIGHT");
+        const park = pair(text, "PARKLEFT", "PARKRIGHT");
         const path = save(`dec20-flat-label-${repeat}.json`, {
-          seed: SEED, status: playing.status, view, vis, spoken: text.slice(0, 900), shot,
+          seed: SEED, status: playing.status, view, vis, scale, park, spoken: text.slice(0, 900), shot,
         });
         const spokeHidden = hidden.filter((token) => text.includes(token));
         const spokeElements = ["ELSCALEWORD", "ELPARKWORD", "ELSRWORD", "ELZEROWORD"].filter((token) => text.includes(token));
-        const reproduced = playing.status === "playing"
-          && spokeHidden.length === hidden.length
+        const ok = playing.status === "playing"
+          && spokeHidden.length === 0
           && spokeElements.length === 0
           && text.includes("ELSCALESEEN")
           && text.includes("VISNOTE")
           && vis.gapped
           && !vis.split
+          && scale.gapped
+          && !scale.split
+          && park.glued
           && !text.includes(KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `spoke ${spokeHidden.join(", ")} and left the element controls unread`
-            : `status ${playing.status} hidden ${spokeHidden.join(",") || "none"} elements ${spokeElements.join(",") || "none"} vis ${vis.window}`,
+          ok,
+          detail: ok
+            ? "flattened, parked, and clipped labels stayed unspoken and the visible label stayed in the sentence"
+            : `status ${playing.status} hidden ${spokeHidden.join(",") || "none"} elements ${spokeElements.join(",") || "none"} vis ${vis.window} scale ${scale.window} park ${park.window}`,
           evidence: path,
         };
       },
@@ -420,6 +425,13 @@ export function dec20Scenarios(ctx) {
           await sleep(60);
         }
         const first = await spoken();
+        // The random walk may have paused. The hand is only present while
+        // playing or loading, so the check resumes first, then pauses.
+        const beforePoint = await evaluate(`globalThis.__readAloud?.reader?.snapshot?.().status`);
+        if (beforePoint !== "playing" && beforePoint !== "loading") {
+          await control("resume");
+          await until((sample) => sample.status === "playing" || sample.status === "loading", 8000);
+        }
         const point = await evaluate(`(() => {
           const rect = document.querySelector("#long").getBoundingClientRect();
           return { x: Math.round(rect.left + 28), y: Math.round(Math.min(rect.top + 12, 700)) };

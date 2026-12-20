@@ -5193,7 +5193,7 @@ describe("labels and colors from the 20261220 fuzz", { skip }, () => {
     assert.match(text, /ELSCALESEEN/);
   });
 
-  test(FLAT_LABEL_BUG, { todo: true }, async () => {
+  test(FLAT_LABEL_BUG, async () => {
     const html = `<article><style>
       .scale::before { content: "SCALEWORD"; display: inline-block; transform: scale(0); transform-origin: left top; }
       .sprop::before { content: "SCALEPWORD"; display: inline-block; scale: 0; }
@@ -5202,6 +5202,9 @@ describe("labels and colors from the 20261220 fuzz", { skip }, () => {
       .sr::before { content: "SRONLYWORD"; position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
       .zero::before { content: " ZEROBOX"; display: inline-block; width: 0; height: 0; overflow: hidden; }
       .vis::before { content: "VISNOTE"; position: absolute; }
+      .box { position: relative; }
+      .inbox::before { content: "INBOXNOTE"; position: absolute; left: 8px; top: 4px; }
+      .out::before { content: "OUTPARK"; position: absolute; left: -9999px; }
     </style>
       <p>SCALELEFT<span class="scale"></span>SCALERIGHT stays.</p>
       <p>SPROPLEFT<span class="sprop"></span>SPROPRIGHT stays.</p>
@@ -5210,16 +5213,39 @@ describe("labels and colors from the 20261220 fuzz", { skip }, () => {
       <p>SRLEFT<span class="sr"></span>SRRIGHT stays.</p>
       <p>ZEROLEFT<span class="zero"></span>ZERORIGHT stays.</p>
       <p>VISLEFT<span class="vis"></span>VISRIGHT stays.</p>
+      <div class="box">
+        <p>BOXLEFT<span class="inbox"></span>BOXRIGHT stays.</p>
+        <p>OUTLEFT<span class="out"></span>OUTRIGHT stays.</p>
+      </div>
       <div id="host"></div>
       <p>${SLOT_PAD}</p></article>`;
     const setup = `document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<style>.x::before{content:"SHADOWPARK";position:absolute;left:-9999px}</style><p>SHLEFT<span class="x"></span>SHRIGHT stays.</p>';`;
+    const between = (text, left, right) => {
+      const at = text.indexOf(left);
+      if (at < 0) return null;
+      const rest = text.slice(at + left.length);
+      const next = rest.indexOf(right);
+      return next < 0 ? null : rest.slice(0, next);
+    };
     const results = [];
     for (let run = 0; run < 2; run += 1) results.push(await extracted(html, setup));
     for (const text of results) {
-      for (const token of ["SCALEWORD", "SCALEPWORD", "ROTATEWORD", "PARKEDWORD", "SRONLYWORD", "ZEROBOX", "SHADOWPARK"]) {
-        assert.equal(text.includes(token), false, text.slice(0, 320));
+      for (const token of ["SCALEWORD", "SCALEPWORD", "ROTATEWORD", "PARKEDWORD", "SRONLYWORD", "ZEROBOX", "SHADOWPARK", "OUTPARK"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 400));
       }
+      for (const [left, right] of [["SCALELEFT", "SCALERIGHT"], ["SPROPLEFT", "SPROPRIGHT"], ["ROTLEFT", "ROTRIGHT"]]) {
+        const gap = between(text, left, right);
+        assert.equal(gap !== null && /\s/u.test(gap) && !gap.includes("\n"), true, `${left} ${JSON.stringify(gap)}`);
+      }
+      assert.match(text, /PARKLEFTPARKRIGHT/);
+      assert.match(text, /SRLEFTSRRIGHT/);
+      assert.match(text, /ZEROLEFTZERORIGHT/);
+      assert.match(text, /SHLEFTSHRIGHT/);
+      assert.match(text, /OUTLEFTOUTRIGHT/);
+      const vis = between(text, "VISLEFT", "VISRIGHT");
       assert.match(text, /VISLEFT\s+VISNOTE\s+VISRIGHT/);
+      assert.equal(vis !== null && !vis.includes("\n"), true, vis);
+      assert.match(text, /BOXLEFT\s+INBOXNOTE\s+BOXRIGHT/);
     }
   });
 
