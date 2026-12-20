@@ -958,18 +958,20 @@
    * can read. `rgb()` with no alpha is opaque. `transparent` is none.
    *
    * Modern colors write the alpha after a slash: `oklch(0 0 0 / 0)`,
-   * `color(srgb 0 0 0 / 0)`, `rgb(0 0 0 / 0)`. A legacy `rgba()` writes it
-   * as a fourth comma-separated component. A color this cannot parse is
-   * left as null, and the caller treats that as ink rather than guessing
-   * it away.
+   * `color(srgb 0 0 0 / 0)`, `rgb(0 0 0 / 0)`. The missing component `none`
+   * is the same as zero: `oklch(0.2 0 0 / none)` paints nothing. A legacy
+   * `rgba()` writes the alpha as a fourth comma-separated component. A
+   * color this cannot parse is left as null, and the caller treats that as
+   * ink rather than guessing it away. An omitted alpha stays opaque.
    */
   function colorAlpha(color) {
     if (!color) return null;
     const value = String(color).trim().toLowerCase();
     if (value === "transparent") return 0;
     if (value === "currentcolor") return null;
-    const slash = /\/\s*([+-]?[\d.]+%?)\s*\)\s*$/.exec(value);
+    const slash = /\/\s*([+-]?[\d.]+%?|none)\s*\)\s*$/.exec(value);
     if (slash && /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/.test(value)) {
+      if (slash[1] === "none") return 0;
       return alphaOf(slash[1]);
     }
     const legacy = /^rgba?\(\s*[\d.]+[\s,]+[\d.]+[\s,]+[\d.]+(?:[\s,/]+([\d.]+%?))?\s*\)$/.exec(value);

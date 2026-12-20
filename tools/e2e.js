@@ -3196,6 +3196,38 @@ async function main() {
   );
   await control("stop");
 
+  // A missing alpha component paints nothing. An explicit zero stays
+  // unspoken, and an opaque color stays spoken.
+  const alphaHtml = `<article><style>
+    .none { color: color(srgb 0 0 0 / none); }
+    .ok { color: oklch(0.2 0 0 / none); }
+    .ink { color: oklch(0.2 0 0); }
+  </style>
+    <p class="none">CLEARNONE the sluice was shut before the pond filled.</p>
+    <p class="ok">CLEAROKNONE the brake was checked before the tide.</p>
+    <p class="ink">OPAQUEWORD the keeper writes the ledger before the pond fills again and the wheel turns.</p>
+  </article>`;
+  await page.evaluate(`document.body.innerHTML = ${JSON.stringify(alphaHtml)}`);
+  const beforeAlpha = (await synthesised()).length;
+  await control("start", { scope: "page", from: "start" });
+  const alphaPlaying = await awaitStatus("playing", { timeoutMs: 20000 });
+  let alphaText = "";
+  for (let i = 0; i < 20 && !alphaText.includes("OPAQUEWORD"); i += 1) {
+    alphaText = (await synthesised()).slice(beforeAlpha).map((entry) => entry.text).join("\n");
+    if (!alphaText.includes("OPAQUEWORD")) await sleep(200);
+  }
+  check(
+    "text whose alpha is none is unspoken",
+    alphaPlaying.status === "playing" && !alphaText.includes("CLEARNONE") && !alphaText.includes("CLEAROKNONE"),
+    alphaText.slice(0, 200),
+  );
+  check(
+    "an opaque color is spoken",
+    alphaText.includes("OPAQUEWORD"),
+    alphaText.slice(0, 160),
+  );
+  await control("stop");
+
   // The tab goes back where the driver found it. Everything above assumes a
   // tab on the fixture server exists when the run starts, and this is the one
   // section that takes it to another origin — so without this, the browser

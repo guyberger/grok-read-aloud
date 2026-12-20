@@ -5304,7 +5304,7 @@ describe("labels and colors from the 20261220 fuzz", { skip }, () => {
     assert.match(text, /OPAQUEWORD/);
   });
 
-  test(MISSING_ALPHA_BUG, { todo: true }, async () => {
+  test(MISSING_ALPHA_BUG, async () => {
     const html = `<article><style>
       .none { color: color(srgb 0 0 0 / none); }
       .ok { color: oklch(0.2 0 0 / none); }
