@@ -5267,15 +5267,17 @@ describe("labels and colors from the 20261220 fuzz", { skip }, () => {
     assert.match(text, /CIRCLEFT\s+CIRCRIGHT/);
   });
 
-  test(ZERO_CLIP_BUG, { todo: true }, async () => {
+  test(ZERO_CLIP_BUG, async () => {
     const html = `<article><style>
       .path::before { content: " PATHWORD"; clip-path: path("M0 0 Z"); }
+      .cover::before { content: " PATHCOVER"; clip-path: path("M0 0 L40 0 L40 20 Z"); }
       .polyp::before { content: " POLYPCT"; clip-path: polygon(0% 0%, 0% 0%, 0% 0%); }
       .line { clip-path: polygon(0% 0%, 100% 0%, 0% 0%); }
       .elpath { clip-path: path("M0 0 Z"); }
       .elpoly { clip-path: polygon(0% 0%, 0% 0%, 0% 0%); }
     </style>
       <p>PATHLEFT<span class="path"></span>PATHRIGHT stays.</p>
+      <p>COVERLEFT<span class="cover"></span>COVERRIGHT stays.</p>
       <p>POLYLEFT<span class="polyp"></span>POLYRIGHT stays.</p>
       <p class="line">LINEPOLY should vanish from the page.</p>
       <p class="elpath">ELPATHWORD should vanish from the page.</p>
@@ -5287,6 +5289,7 @@ describe("labels and colors from the 20261220 fuzz", { skip }, () => {
       for (const token of ["PATHWORD", "POLYPCT", "LINEPOLY", "ELPATHWORD", "ELPOLYWORD"]) {
         assert.equal(text.includes(token), false, text.slice(0, 320));
       }
+      assert.match(text, /PATHCOVER/);
     }
   });
 
