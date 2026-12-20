@@ -2434,6 +2434,109 @@
   }
 
   /**
+   * The padding edge a positioned pseudo is offset from, in viewport pixels.
+   *
+   * An absolute box uses the ancestor that captures it, or the document
+   * origin when nothing does. A fixed box uses the viewport, unless an
+   * ancestor has captured it. A relative box is offset from its own static
+   * position, which for a generated label is the host. The used `left` and
+   * `top` are already that offset: a visible absolute label's are the
+   * static position, and `left: -9999px` is not.
+   */
+  function pseudoOffsetOrigin(element, position) {
+    const view = viewOf(element);
+    if (position === "fixed") {
+      const captured = containingBlockOf(element, "fixed");
+      if (!captured) return { x: 0, y: 0, fixed: true };
+      return { ...paddingOrigin(captured), fixed: false };
+    }
+    if (position === "absolute") {
+      const captured = containingBlockOf(element, "absolute");
+      if (!captured) return { x: -view.scrollX, y: -view.scrollY, fixed: false };
+      return { ...paddingOrigin(captured), fixed: false };
+    }
+    const rect = element.getBoundingClientRect();
+    return { x: rect.left, y: rect.top, fixed: false };
+  }
+
+  /** The padding edge of `element`, which is where an absolute offset starts. */
+  function paddingOrigin(element) {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return {
+      x: rect.left + (cssPx(style.borderLeftWidth) ?? 0),
+      y: rect.top + (cssPx(style.borderTopWidth) ?? 0),
+    };
+  }
+
+  /** The ancestor that is the containing block for `mode`, or null for the initial one. */
+  function containingBlockOf(element, mode) {
+    for (let current = flatParent(element); isElementNode(current); current = flatParent(current)) {
+      if (capturesPositioned(getComputedStyle(current), mode)) return current;
+    }
+    return null;
+  }
+
+  /**
+   * Whether a positioned generated box lies entirely off the page.
+   *
+   * The pseudo has no box of its own to measure. The used offsets and the
+   * containing block are the same question `parkedOutside` asks of an
+   * element, including a label drawn inside an open shadow.
+   */
+  function pseudoParked(style, element) {
+    const position = style.position;
+    if (position !== "absolute" && position !== "fixed" && position !== "relative") return false;
+    const left = cssPx(style.left);
+    const top = cssPx(style.top);
+    if (left === null && top === null) return false;
+    const origin = pseudoOffsetOrigin(element, position);
+    const width = cssPx(style.width) ?? 0;
+    const height = cssPx(style.height) ?? 0;
+    const rect = {
+      left: origin.x + (left ?? 0),
+      top: origin.y + (top ?? 0),
+      width,
+      height,
+    };
+    const view = viewOf(element);
+    if (origin.fixed) return outsideViewport(rect, 8, view);
+    return outsideDocument(rect, 8, view);
+  }
+
+  /**
+   * Whether the generated box is clipped down to nothing.
+   *
+   * A one-pixel screen-reader clip and a zero-size box with the overflow
+   * cut off are the same recipes an element already drops. A one-pixel box
+   * whose overflow is visible spills its glyphs, and that one stays.
+   */
+  function pseudoClippedEmpty(style) {
+    if (screenReaderClip(style)) return true;
+    if (!overflowClips(style)) return false;
+    const width = cssPx(style.width);
+    const height = cssPx(style.height);
+    return width !== null && height !== null && width <= 1 && height <= 1;
+  }
+
+  /**
+   * Geometry that hides a generated label the way it hides an element.
+   *
+   * A scale or a turn flattens the glyphs and leaves the layout box in the
+   * line, so the words on either side stay apart. A box parked off the page,
+   * a one-pixel clip, and a zero-size clip leave the line, and the words
+   * they sat between touch.
+   */
+  function pseudoGeometry(style, element) {
+    if (pseudoParked(style, element) || pseudoClippedEmpty(style)) return { removed: true, gap: false };
+    const flattened =
+      transformFlattens(style.transform) || scaleFlattens(style.scale) || rotateFlattens(style.rotate);
+    if (!flattened) return { removed: false, gap: false };
+    const inFlow = !outOfFlow(style);
+    return { removed: !inFlow, gap: inFlow };
+  }
+
+  /**
    * The text of `pseudo` (`::before` or `::after`) when it is spoken, or ""
    * when it is absent, hidden, a citation, or only a mark.
    *
@@ -2442,20 +2545,26 @@
    * Text that paints nothing — the same check as a text node, including a
    * color that matches a solid background — is not spoken. A filter of
    * opacity zero, a mask that leaves no ink, and a clip-path that leaves
-   * no area are the same skip an element already takes. When that text
-   * separates words, or it is a citation mark, `gap` is set so the boundary
-   * and the sentence highlight stop at the pseudo. A citation that paints
-   * nothing is still that boundary: the mark is not a word, and the words
-   * beside it stay apart. A photo or a gradient behind it is not that case.
+   * no area are the same skip an element already takes. So is the geometry
+   * an element already uses: a flattened transform, a box parked off the
+   * page, a one-pixel clip, and a zero-size clip. When that text
+   * separates words, or it is a citation mark, or a flattened box still
+   * occupies the line, `gap` is set so the boundary and the sentence
+   * highlight stop at the pseudo. A citation that paints nothing is still
+   * that boundary: the mark is not a word, and the words beside it stay
+   * apart. A photo or a gradient behind it is not that case.
    * `display: none` and a font size of zero take no line and leave no gap.
+   * A parked box and an empty clip do not either.
    */
   function readPseudo(element, pseudo) {
     const style = getComputedStyle(element, pseudo);
     const raw = style?.content;
     if (!raw || raw === "none" || raw === "normal") return { text: "", citation: false, gap: false };
-    const removed = style.display === "none" || (cssPx(style.fontSize) ?? 1) <= 0;
+    const geometry = pseudoGeometry(style, element);
+    const removed = style.display === "none" || (cssPx(style.fontSize) ?? 1) <= 0 || geometry.removed;
     const blank =
       removed ||
+      geometry.gap ||
       style.visibility === "hidden" ||
       style.visibility === "collapse" ||
       Number.parseFloat(style.opacity) === 0 ||
@@ -2477,7 +2586,7 @@
     // boundary, which is what keeps the words on either side apart. A mark
     // the layout dropped — display none, a zero font — does not.
     const citation = !removed && Boolean(compact) && isCitationMark(compact) && !resolved.fromCounter;
-    const gap = !removed && (citation || textSeparatesWords(resolved.text));
+    const gap = !removed && (citation || textSeparatesWords(resolved.text) || geometry.gap);
     return { text: "", citation, gap };
   }
 

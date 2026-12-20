@@ -3109,6 +3109,59 @@ async function main() {
   }
   popupPanel.close();
 
+  // A generated label follows the same geometry as an element. A scale that
+  // flattens the glyphs leaves the layout box, so the words stay apart. A
+  // label parked off the page, clipped to a pixel, or squeezed to nothing
+  // leaves the line. A visible absolute label stays in the sentence.
+  await control("stop");
+  await ui.evaluate(`chrome.storage.local.set({ chunkChars: 8000, autoScroll: false }).then(() => true)`);
+  const flatHtml = `<article><style>
+    .scale::before { content: "SCALEWORD"; display: inline-block; transform: scale(0); transform-origin: left top; }
+    .park::before { content: "PARKEDWORD"; position: absolute; left: -9999px; }
+    .zero::before { content: " ZEROBOX"; display: inline-block; width: 0; height: 0; overflow: hidden; }
+    .vis::before { content: "VISNOTE"; position: absolute; }
+  </style>
+    <p>SCALELEFT<span class="scale"></span>SCALERIGHT stays on the line.</p>
+    <p>PARKLEFT<span class="park"></span>PARKRIGHT stays on the line.</p>
+    <p>ZEROLEFT<span class="zero"></span>ZERORIGHT stays on the line.</p>
+    <p>VISLEFT<span class="vis"></span>VISRIGHT stays on the line.</p>
+    <p>The keeper writes the tide in the ledger and checks the wheel before the pond fills again.</p>
+  </article>`;
+  await page.evaluate(`document.body.innerHTML = ${JSON.stringify(flatHtml)}`);
+  world = await page.isolatedContextId();
+  const beforeFlat = (await synthesised()).length;
+  await control("start", { scope: "page", from: "start" });
+  const flatPlaying = await awaitStatus("playing", { timeoutMs: 20000 });
+  let flatText = "";
+  for (let i = 0; i < 20 && !flatText.includes("VISNOTE"); i += 1) {
+    flatText = (await synthesised()).slice(beforeFlat).map((entry) => entry.text).join("\n");
+    if (!flatText.includes("VISNOTE")) await sleep(200);
+  }
+  const flatBetween = (left, right) => {
+    const at = flatText.indexOf(left);
+    if (at < 0) return "";
+    const rest = flatText.slice(at + left.length);
+    const next = rest.indexOf(right);
+    return next < 0 ? "" : rest.slice(0, next);
+  };
+  const flatScale = flatBetween("SCALELEFT", "SCALERIGHT");
+  check(
+    "a generated label scaled to nothing is unspoken and leaves a word boundary",
+    flatPlaying.status === "playing" && !flatText.includes("SCALEWORD") && /\s/u.test(flatScale) && !flatScale.includes("\n"),
+    flatScale || flatText.slice(0, 180),
+  );
+  check(
+    "a generated label parked off the page or clipped to an empty box is unspoken",
+    !flatText.includes("PARKEDWORD") && !flatText.includes("ZEROBOX") && flatText.includes("PARKLEFTPARKRIGHT") && flatText.includes("ZEROLEFTZERORIGHT"),
+    flatText.slice(0, 220),
+  );
+  check(
+    "a visible absolute label stays in the sentence",
+    /VISLEFT\s+VISNOTE\s+VISRIGHT/.test(flatText) && !flatBetween("VISLEFT", "VISRIGHT").includes("\n"),
+    flatBetween("VISLEFT", "VISRIGHT") || flatText.slice(0, 180),
+  );
+  await control("stop");
+
   // The tab goes back where the driver found it. Everything above assumes a
   // tab on the fixture server exists when the run starts, and this is the one
   // section that takes it to another origin — so without this, the browser
