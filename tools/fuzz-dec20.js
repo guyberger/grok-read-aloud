@@ -327,7 +327,6 @@ export function dec20Scenarios(ctx) {
     },
     {
       name: "dec20-missing-alpha",
-      bug: "Text colored with a missing alpha is spoken",
       repeats: 2,
       async run(repeat) {
         await play("dec20-alpha.html");
@@ -345,15 +344,15 @@ export function dec20Scenarios(ctx) {
           seed: SEED, status: playing.status, view, spoken: text.slice(0, 700), shot,
         });
         const leaked = ["CLEARNONE", "CLEAROKNONE", "CLEARLABNONE", "CLEARRGBNONE"].filter((token) => text.includes(token));
-        const reproduced = playing.status === "playing"
-          && leaked.length === 4
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !text.includes("CLEARZERO")
           && text.includes("OPAQUEWORD")
           && !text.includes(KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `spoke ${leaked.join(", ")} and left the zero alpha unspoken`
+          ok,
+          detail: ok
+            ? "a missing alpha stayed unspoken and the opaque color was spoken"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} zero ${text.includes("CLEARZERO")} ink ${text.includes("OPAQUEWORD")}`,
           evidence: path,
         };
