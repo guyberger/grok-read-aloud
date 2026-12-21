@@ -5500,7 +5500,7 @@ describe("clips and masks from the 20261221 fuzz", { skip }, () => {
     assert.equal(gap !== null && /\s/u.test(gap) && !gap.includes("SCALEWORD"), true, JSON.stringify(gap));
   });
 
-  test(TRANSLATE_LABEL_BUG, { todo: true }, async () => {
+  test(TRANSLATE_LABEL_BUG, async () => {
     const html = `<article><style>
       .tr::before { content: "TRANSWORD"; display: inline-block; transform: translateX(-4000px); }
       .prop::before { content: "TRPROPWORD"; display: inline-block; translate: -4000px 0; }
@@ -5544,7 +5544,7 @@ describe("clips and masks from the 20261221 fuzz", { skip }, () => {
     assert.match(text, /SEENWORD/);
   });
 
-  test(AXIS_CLIP_BUG, { todo: true }, async () => {
+  test(AXIS_CLIP_BUG, async () => {
     const html = `<article><style>
       .h0::before { content: "HZEROWORD"; display: block; height: 0; overflow: hidden; }
       .maxh::before { content: "MAXHWORD"; display: block; max-height: 0; overflow: hidden; }
@@ -5579,7 +5579,7 @@ describe("clips and masks from the 20261221 fuzz", { skip }, () => {
     assert.match(text, /SEENWORD/);
   });
 
-  test(INDENT_LABEL_BUG, { todo: true }, async () => {
+  test(INDENT_LABEL_BUG, async () => {
     const html = `<article><style>
       .ind::before { content: "INDENTWORD"; display: inline-block; width: 80px; overflow: hidden; text-indent: -9999px; white-space: nowrap; }
     </style>

@@ -2846,15 +2846,153 @@
   }
 
   /**
+   * Whether one axis of the generated box is clipped to nothing.
+   *
+   * `height: 0` with the overflow cut off, including `max-height: 0` once
+   * the used height is zero, and `width: 0` on an inline box, are the clips
+   * an element already drops. The other axis can still be the line. A box
+   * whose overflow is visible spills, and that one stays.
+   */
+  function pseudoAxisCollapsed(style) {
+    const clipY = style.overflowY === "hidden" || style.overflowY === "clip";
+    const clipX = style.overflowX === "hidden" || style.overflowX === "clip";
+    if (!clipX && !clipY) return false;
+    const width = cssPx(style.width);
+    const height = cssPx(style.height);
+    const xGone = clipX && width !== null && width <= COLLAPSED_PX;
+    const yGone = clipY && height !== null && height <= COLLAPSED_PX;
+    return xGone || yGone;
+  }
+
+  /**
+   * Whether a nowrap indent pushes the generated glyphs out of their clip.
+   *
+   * `text-indent: -9999px` on an inline-block that clips its overflow is the
+   * recipe an element already drops by measuring glyphs. The pseudo has no
+   * text node to measure. The indent is the whole line when the text cannot
+   * wrap back, and the box itself stays in the line.
+   */
+  function pseudoIndentHides(style) {
+    if (style.overflowX !== "hidden" && style.overflowX !== "clip") return false;
+    const width = cssPx(style.width);
+    if (width === null || width <= 0) return false;
+    if (!largeIndent(style.textIndent, width)) return false;
+    const white = style.whiteSpace || "";
+    return white === "nowrap" || white === "pre";
+  }
+
+  /** A length in pixels, or null when the token is a percentage or anything else. */
+  function lengthPx(token) {
+    if (!token || token === "none") return null;
+    if (token.endsWith("px")) return cssPx(token);
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(token)) {
+      const n = Number(token);
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
+  }
+
+  /**
+   * The translation of a generated box, in pixels, or null when it is not a
+   * pure shift. A scale stays with `transformFlattens`. The `translate`
+   * property is not part of `transform`, so both are added.
+   */
+  function pseudoShift(style) {
+    let x = 0;
+    let y = 0;
+    let any = false;
+    const listed = style.translate;
+    if (listed && listed !== "none") {
+      const parts = listed.trim().split(/\s+/);
+      const tx = lengthPx(parts[0]);
+      const ty = parts.length > 1 ? lengthPx(parts[1]) : 0;
+      if (tx === null || ty === null) return null;
+      x += tx;
+      y += ty;
+      any = true;
+    }
+    const transform = style.transform;
+    if (transform && transform !== "none") {
+      const flat = /^matrix\(\s*([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)\s*\)$/.exec(
+        transform,
+      );
+      let tx = null;
+      let ty = null;
+      let pure = false;
+      if (flat) {
+        const a = Number(flat[1]);
+        const b = Number(flat[2]);
+        const c = Number(flat[3]);
+        const d = Number(flat[4]);
+        pure = Math.abs(a - 1) < 1e-3 && Math.abs(b) < 1e-3 && Math.abs(c) < 1e-3 && Math.abs(d - 1) < 1e-3;
+        tx = Number(flat[5]);
+        ty = Number(flat[6]);
+      } else {
+        const flat3 = /^matrix3d\(\s*([-\d.eE+]+(?:[,\s]+[-\d.eE+]+){15})\s*\)/.exec(transform);
+        if (flat3) {
+          const n = flat3[1].split(/[,\s]+/).map(Number);
+          pure = Math.abs(n[0] - 1) < 1e-3 && Math.abs(n[5] - 1) < 1e-3 && Math.abs(n[1]) < 1e-3 && Math.abs(n[4]) < 1e-3;
+          tx = n[12];
+          ty = n[13];
+        }
+      }
+      if (!pure || tx === null || ty === null || !Number.isFinite(tx) || !Number.isFinite(ty)) return null;
+      x += tx;
+      y += ty;
+      any = true;
+    }
+    return any ? { x, y } : null;
+  }
+
+  /**
+   * Whether a translation parks the generated glyphs off the page.
+   *
+   * The host's border box is where the label was laid out. A transform does
+   * not move that box, which is why the words on either side stay apart, and
+   * it does move the glyphs. The same shift on an element is `parkedOutside`.
+   */
+  function pseudoTranslatedOff(style, element) {
+    const shift = pseudoShift(style);
+    if (!shift || (Math.abs(shift.x) < 0.5 && Math.abs(shift.y) < 0.5)) return false;
+    const host = element.getBoundingClientRect();
+    const width = cssPx(style.width) ?? host.width;
+    const height = cssPx(style.height) ?? host.height;
+    const rect = {
+      left: host.left + shift.x,
+      top: host.top + shift.y,
+      width: Math.max(width, 0),
+      height: Math.max(height, 0),
+    };
+    rect.right = rect.left + rect.width;
+    rect.bottom = rect.top + rect.height;
+    const view = viewOf(element);
+    if (style.position === "fixed") return outsideViewport(rect, 8, view);
+    const port = nearestScrollport(element);
+    if (port) return parkedOutside(port, getComputedStyle(port)) || outsideScrollContent(rect, port, 8);
+    return outsideDocument(rect, 8, view);
+  }
+
+  /**
    * Geometry that hides a generated label the way it hides an element.
    *
-   * A scale or a turn flattens the glyphs and leaves the layout box in the
-   * line, so the words on either side stay apart. A box parked off the page,
-   * a one-pixel clip, and a zero-size clip leave the line, and the words
-   * they sat between touch.
+   * A scale, a turn, a translation, or an indent that shoves the glyphs out
+   * of a clip leaves the layout box in the line, so the words on either side
+   * stay apart. A height of zero on an in-flow block is still that block's
+   * line, and the glyphs are clipped away. A box parked off the page, a
+   * one-pixel clip, a zero-size clip, and a zero width leave the line, and
+   * the words they sat between touch.
    */
   function pseudoGeometry(style, element) {
     if (pseudoParked(style, element) || pseudoClippedEmpty(style)) return { removed: true, gap: false };
+    if (pseudoAxisCollapsed(style)) {
+      if (inFlowBlock(style)) return { removed: false, gap: true };
+      return { removed: true, gap: false };
+    }
+    if (pseudoIndentHides(style)) return { removed: false, gap: true };
+    if (pseudoTranslatedOff(style, element)) {
+      const inFlow = !outOfFlow(style);
+      return { removed: !inFlow, gap: inFlow };
+    }
     const flattened =
       transformFlattens(style.transform) || scaleFlattens(style.scale) || rotateFlattens(style.rotate);
     if (!flattened) return { removed: false, gap: false };
@@ -2872,8 +3010,10 @@
    * color that matches a solid background — is not spoken. A filter of
    * opacity zero, a mask that leaves no ink, and a clip-path that leaves
    * no area are the same skip an element already takes. So is the geometry
-   * an element already uses: a flattened transform, a box parked off the
-   * page, a one-pixel clip, and a zero-size clip. When that text
+   * an element already uses: a flattened transform, a translation off the
+   * page, a box parked with an offset, a one-pixel clip, a zero-size clip,
+   * a clip on one axis, and an indent that shoves the glyphs out of the
+   * box. When that text
    * separates words, or it is a citation mark, or a flattened box still
    * occupies the line, `gap` is set so the boundary and the sentence
    * highlight stop at the pseudo. A citation that paints nothing is still

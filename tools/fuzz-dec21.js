@@ -410,7 +410,6 @@ export function dec21Scenarios(ctx) {
     },
     {
       name: "dec21-translate-label",
-      bug: "A generated label translated off the page is spoken",
       repeats: 2,
       async run(repeat) {
         const { playing, text } = await readPage("dec21-translate.html");
@@ -419,26 +418,31 @@ export function dec21Scenarios(ctx) {
         const path = save(`dec21-translate-label-${repeat}.json`, {
           seed: SEED, status: playing.status, leaked, spoken: text.slice(0, 900), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === 5
+        const leftAt = text.indexOf("TRLEFT");
+        const afterLeft = leftAt < 0 ? "" : text.slice(leftAt + "TRLEFT".length);
+        const rightAt = afterLeft.indexOf("TRRIGHT");
+        const between = rightAt < 0 ? "" : afterLeft.slice(0, rightAt);
+        const apart = /\s/u.test(between) && !between.includes("\n");
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !has(text, "ELTRPROP")
           && !has(text, "SCALEWORD")
           && has(text, "SEENWORD")
           && has(text, "TRLEFT")
           && has(text, "TRRIGHT")
+          && apart
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `read ${leaked.join(", ")} and left the translated element unspoken`
-            : `status ${playing.status} leaked ${leaked.join(",") || "none"} el ${has(text, "ELTRPROP")} scale ${has(text, "SCALEWORD")} seen ${has(text, "SEENWORD")}`,
+          ok,
+          detail: ok
+            ? "left the translated labels unspoken and kept the neighboring words apart"
+            : `status ${playing.status} leaked ${leaked.join(",") || "none"} el ${has(text, "ELTRPROP")} scale ${has(text, "SCALEWORD")} seen ${has(text, "SEENWORD")} apart ${apart}`,
           evidence: path,
         };
       },
     },
     {
       name: "dec21-axis-clip",
-      bug: "A generated label clipped on one axis is spoken",
       repeats: 2,
       async run(repeat) {
         const { playing, text } = await readPage("dec21-axis.html");
@@ -447,42 +451,48 @@ export function dec21Scenarios(ctx) {
         const path = save(`dec21-axis-clip-${repeat}.json`, {
           seed: SEED, status: playing.status, leaked, spoken: text.slice(0, 800), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === 4
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !has(text, "ELHZERO")
           && !has(text, "ELWZERO")
           && has(text, "SEENWORD")
+          && has(text, "WLEFTWRIGHT")
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `read ${leaked.join(", ")} and left the clipped elements unspoken`
-            : `status ${playing.status} leaked ${leaked.join(",") || "none"} elh ${has(text, "ELHZERO")} elw ${has(text, "ELWZERO")} seen ${has(text, "SEENWORD")}`,
+          ok,
+          detail: ok
+            ? "left the one-axis labels unspoken and let the zero-width neighbors touch"
+            : `status ${playing.status} leaked ${leaked.join(",") || "none"} elh ${has(text, "ELHZERO")} elw ${has(text, "ELWZERO")} seen ${has(text, "SEENWORD")} touch ${has(text, "WLEFTWRIGHT")}`,
           evidence: path,
         };
       },
     },
     {
       name: "dec21-indent-label",
-      bug: "A generated label indented out of its clip is spoken",
       repeats: 2,
       async run(repeat) {
         const { playing, text } = await readPage("dec21-indent.html");
         const shot = await screenshot(`dec21-indent-label-${repeat}.png`).catch(() => "");
         const leaked = ["INDENTWORD", "SHADOWINDENT"].filter((token) => has(text, token));
+        const leftAt = text.indexOf("ILEFT");
+        const afterLeft = leftAt < 0 ? "" : text.slice(leftAt + "ILEFT".length);
+        const rightAt = afterLeft.indexOf("IRIGHT");
+        const between = rightAt < 0 ? "" : afterLeft.slice(0, rightAt);
+        const apart = /\s/u.test(between) && !between.includes("\n");
         const path = save(`dec21-indent-label-${repeat}.json`, {
           seed: SEED, status: playing.status, leaked, spoken: text.slice(0, 700), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === 2
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !has(text, "ELINDENT")
           && has(text, "SEENWORD")
+          && apart
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "read the indented label and left the indented element unspoken"
-            : `status ${playing.status} leaked ${leaked.join(",") || "none"} el ${has(text, "ELINDENT")} seen ${has(text, "SEENWORD")}`,
+          ok,
+          detail: ok
+            ? "left the indented labels unspoken and kept the neighboring words apart"
+            : `status ${playing.status} leaked ${leaked.join(",") || "none"} el ${has(text, "ELINDENT")} seen ${has(text, "SEENWORD")} apart ${apart}`,
           evidence: path,
         };
       },
