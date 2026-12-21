@@ -312,7 +312,6 @@ export function dec21Scenarios(ctx) {
   return [
     {
       name: "dec21-round-clip",
-      bug: "A closed clip with a rounded corner is still read aloud",
       repeats: 2,
       async run(repeat) {
         const { view, playing, text } = await readPage("dec21-round.html");
@@ -321,16 +320,17 @@ export function dec21Scenarios(ctx) {
         const path = save(`dec21-round-clip-${repeat}.json`, {
           seed: SEED, status: playing.status, view, leaked, spoken: text.slice(0, 900), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === 6
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !has(text, "INSETPLAIN")
           && !has(text, "CIRCLE0")
           && has(text, "OPENROUND")
+          && has(text, "RNDLEFT")
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? `read ${leaked.join(", ")} and left the plain inset and the zero circle unspoken`
+          ok,
+          detail: ok
+            ? "left the closed rounded clips unspoken and read the open inset"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} plain ${has(text, "INSETPLAIN")} circle ${has(text, "CIRCLE0")} open ${has(text, "OPENROUND")}`,
           evidence: path,
         };
@@ -338,7 +338,6 @@ export function dec21Scenarios(ctx) {
     },
     {
       name: "dec21-shape-clip",
-      bug: "A zero-area shape() clip is still read aloud",
       repeats: 2,
       async run(repeat) {
         const { view, playing, text } = await readPage("dec21-shape.html");
@@ -347,15 +346,15 @@ export function dec21Scenarios(ctx) {
         const path = save(`dec21-shape-clip-${repeat}.json`, {
           seed: SEED, status: playing.status, view, leaked, spoken: text.slice(0, 700), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === 2
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !has(text, "PATHWORD")
           && has(text, "SHAPEFULL")
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "read the zero shape and left the covering shape spoken"
+          ok,
+          detail: ok
+            ? "left the zero shape unspoken and read the covering shape"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} path ${has(text, "PATHWORD")} full ${has(text, "SHAPEFULL")}`,
           evidence: path,
         };
@@ -363,7 +362,6 @@ export function dec21Scenarios(ctx) {
     },
     {
       name: "dec21-svg-clip",
-      bug: "A zero-area SVG clip is still read aloud",
       repeats: 2,
       async run(repeat) {
         const { view, playing, text } = await readPage("dec21-svg.html");
@@ -372,15 +370,15 @@ export function dec21Scenarios(ctx) {
         const path = save(`dec21-svg-clip-${repeat}.json`, {
           seed: SEED, status: playing.status, view, leaked, spoken: text.slice(0, 700), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === 2
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !has(text, "CIRCLE0")
           && has(text, "URLFULL")
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "read the zero svg clip and left the covering clip spoken"
+          ok,
+          detail: ok
+            ? "left the zero svg clip unspoken and read the covering clip"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} circle ${has(text, "CIRCLE0")} full ${has(text, "URLFULL")}`,
           evidence: path,
         };
@@ -388,7 +386,6 @@ export function dec21Scenarios(ctx) {
     },
     {
       name: "dec21-curve-clip",
-      bug: "A zero-area curve in path() is still read aloud",
       repeats: 2,
       async run(repeat) {
         const { view, playing, text } = await readPage("dec21-curve.html");
@@ -397,15 +394,15 @@ export function dec21Scenarios(ctx) {
         const path = save(`dec21-curve-clip-${repeat}.json`, {
           seed: SEED, status: playing.status, view, leaked, spoken: text.slice(0, 700), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === 2
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !has(text, "PATHWORD")
           && has(text, "CURVEOK")
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "read the zero curve and left the enclosing curve spoken"
+          ok,
+          detail: ok
+            ? "left the zero curve unspoken and read the enclosing curve"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} line ${has(text, "PATHWORD")} ok ${has(text, "CURVEOK")}`,
           evidence: path,
         };

@@ -5362,7 +5362,7 @@ describe("clips and masks from the 20261221 fuzz", { skip }, () => {
     assert.match(text, /CIRCLEFT\s+CIRCRIGHT/);
   });
 
-  test(ROUND_CLIP_BUG, { todo: true }, async () => {
+  test(ROUND_CLIP_BUG, async () => {
     const html = `<article><style>
       .inset { clip-path: inset(50% round 8px); }
       .round::before { content: " PSINSETRND"; clip-path: inset(50% round 8px); }
@@ -5402,7 +5402,7 @@ describe("clips and masks from the 20261221 fuzz", { skip }, () => {
     assert.equal(text.includes("PATHWORD"), false, text.slice(0, 240));
   });
 
-  test(SHAPE_CLIP_BUG, { todo: true }, async () => {
+  test(SHAPE_CLIP_BUG, async () => {
     const html = `<article><style>
       .shape { clip-path: shape(from 0px 0px, line to 0px 0px, close); }
       .ps::before { content: " PSSHAPE"; clip-path: shape(from 0px 0px, line to 0px 0px, close); }
@@ -5434,7 +5434,7 @@ describe("clips and masks from the 20261221 fuzz", { skip }, () => {
     assert.equal(text.includes("CIRCLE0"), false, text.slice(0, 240));
   });
 
-  test(SVG_CLIP_BUG, { todo: true }, async () => {
+  test(SVG_CLIP_BUG, async () => {
     const html = `<article>
       <svg width="0" height="0"><defs><clipPath id="zclip"><rect width="0" height="0"/></clipPath></defs></svg>
       <style>
@@ -5466,7 +5466,7 @@ describe("clips and masks from the 20261221 fuzz", { skip }, () => {
     assert.equal(text.includes("PATHWORD"), false, text.slice(0, 240));
   });
 
-  test(CURVE_CLIP_BUG, { todo: true }, async () => {
+  test(CURVE_CLIP_BUG, async () => {
     const html = `<article><style>
       .curve { clip-path: path("M0 0 C0 0 0 0 0 0 Z"); }
       .ps::before { content: " PSCURVE"; clip-path: path("M0 0 C0 0 0 0 0 0 Z"); }

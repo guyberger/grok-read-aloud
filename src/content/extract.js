@@ -862,7 +862,7 @@
     if (Number.parseFloat(style.opacity) === 0 && !ignoreInLine) return true;
     if (filterHides(style.filter) && !ignoreInLine) return true;
     if (maskHides(style)) return true;
-    if (clipPathHides(style.clipPath)) return true;
+    if (clipPathHides(style.clipPath, element)) return true;
     // Where the border box actually landed, whatever moved it: absolute,
     // fixed, a relative offset, or a transform. A paragraph in normal flow
     // sits inside the document and is not parked.
@@ -1056,36 +1056,57 @@
   }
 
   /**
-   * A clip-path that leaves nothing painted. Percentages only: a pixel inset
-   * needs the box it is cutting, and the recipes in use are written in
-   * percentages and a zero radius.
+   * A clip-path that leaves nothing painted.
+   *
+   * `inset(50%)` closes on the percentages. A corner radius does not open it
+   * again: `inset(50% round 8px)` is the same blank box, and an empty
+   * `rect()` or `xywh()` computes to an inset that has already closed, round
+   * corner included. An inset that still leaves a window stays, rounded or
+   * not. `circle(0)` and `ellipse(0px 0px)` are points. A polygon, a
+   * `shape()` drawn with lines, or a `path()` of lines or curves hides only
+   * when the outline encloses nothing. A `url(#id)` clip hides when every
+   * shape in that SVG clip is a point. Anything this cannot read stays.
    */
-  function clipPathHides(clipPath) {
+  function clipPathHides(clipPath, element) {
     if (!clipPath || clipPath === "none") return false;
-    const inset = /^inset\(\s*([^)]+)\)$/.exec(clipPath.trim());
-    if (inset) {
-      const parts = inset[1].trim().split(/\s+/);
-      if (parts.length < 1 || parts.length > 4) return false;
-      // A bare `0` computes to `0px`. Anything else in pixels needs the box
-      // it cuts, which this does not have, so it is left alone.
-      const n = parts.map(insetPercent);
-      if (n.some((part) => part === null)) return false;
-      const top = n[0];
-      const right = n.length > 1 ? n[1] : n[0];
-      const bottom = n.length > 2 ? n[2] : n[0];
-      const left = n.length > 3 ? n[3] : right;
-      // Either axis closing leaves no ink. `inset(50%)` closes both;
-      // `inset(50% 0)` closes only the block axis and is just as blank.
-      return top + bottom >= 100 || left + right >= 100;
-    }
-    const circle = /^circle\(\s*([-\d.]+)(px|%)\b/.exec(clipPath.trim());
+    const value = clipPath.trim();
+    if (/^inset\(/i.test(value)) return insetHides(value);
+    const circle = /^circle\(\s*([-\d.]+)(px|%)\b/.exec(value);
     if (circle) return Number.parseFloat(circle[1]) <= 0;
     // A zero radius on either axis of an ellipse is a line, which has no
     // area. `ellipse(0px 0px)` is the point a page uses to clip a label away.
-    const ellipse = /^ellipse\(\s*([+-]?[\d.]+)(px|%)\s+([+-]?[\d.]+)(px|%)\b/i.exec(clipPath.trim());
+    const ellipse = /^ellipse\(\s*([+-]?[\d.]+)(px|%)\s+([+-]?[\d.]+)(px|%)\b/i.exec(value);
     if (ellipse) return Number.parseFloat(ellipse[1]) <= 0 || Number.parseFloat(ellipse[3]) <= 0;
-    if (/^path\(/i.test(clipPath.trim())) return pathHides(clipPath);
-    return polygonHides(clipPath);
+    if (/^path\(/i.test(value)) return pathHides(value);
+    if (/^shape\(/i.test(value)) return shapeHides(value);
+    if (/^url\(/i.test(value)) return svgClipUrlHides(value, element);
+    return polygonHides(value);
+  }
+
+  /**
+   * Whether an `inset()` leaves no window.
+   *
+   * The round corner is a radius on that window, not a new one. Stripping
+   * it leaves the same four offsets. Either axis closing leaves no ink.
+   * `inset(50%)` closes both; `inset(50% 0)` closes only the block axis.
+   * `inset(8% round 8px)` still has a window.
+   */
+  function insetHides(clipPath) {
+    const match = /^inset\(\s*([\s\S]*)\)$/i.exec(clipPath.trim());
+    if (!match) return false;
+    const roundAt = match[1].search(/\sround\b/i);
+    const body = (roundAt >= 0 ? match[1].slice(0, roundAt) : match[1]).trim();
+    const parts = body.split(/\s+/).filter(Boolean);
+    if (parts.length < 1 || parts.length > 4) return false;
+    // A bare `0` computes to `0px`. Anything else in pixels needs the box
+    // it cuts, which this does not have, so it is left alone.
+    const n = parts.map(insetPercent);
+    if (n.some((part) => part === null)) return false;
+    const top = n[0];
+    const right = n.length > 1 ? n[1] : n[0];
+    const bottom = n.length > 2 ? n[2] : n[0];
+    const left = n.length > 3 ? n[3] : right;
+    return top + bottom >= 100 || left + right >= 100;
   }
 
   /**
@@ -1127,11 +1148,94 @@
   }
 
   /**
+   * A `shape()` of lines that encloses nothing.
+   *
+   * `shape(from 0px 0px, line to 0px 0px, close)` is a point. The same walk
+   * in percentages that goes around the box still has area, and stays. A
+   * curve, an arc, or a unit this cannot compare is left alone.
+   */
+  function shapeHides(clipPath) {
+    const match = /^shape\(\s*([\s\S]*)\)$/i.exec(clipPath.trim());
+    if (!match) return false;
+    const body = match[1].trim().replace(/^(?:nonzero|evenodd)\s*,?\s*/i, "");
+    const tokens = body.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?(?:px|%)?|[a-zA-Z]+/gi);
+    if (!tokens || tokens[0]?.toLowerCase() !== "from") return false;
+    let i = 1;
+    let unit = null;
+    const take = () => {
+      const token = tokens[i++];
+      if (!token) return null;
+      const parsed = /^([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)(px|%)?$/i.exec(token);
+      if (!parsed) return null;
+      const n = Number(parsed[1]);
+      if (!Number.isFinite(n)) return null;
+      const part = { n, unit: parsed[2] === "%" ? "%" : "px" };
+      if (part.n !== 0) {
+        if (unit === null) unit = part.unit;
+        else if (unit !== part.unit) return null;
+      }
+      return part;
+    };
+    const originX = take();
+    const originY = take();
+    if (!originX || !originY) return false;
+    let x = originX.n;
+    let y = originY.n;
+    let sx = x;
+    let sy = y;
+    let area = 0;
+    let open = true;
+    const lineTo = (nx, ny) => {
+      area += x * ny - nx * y;
+      x = nx;
+      y = ny;
+    };
+    while (i < tokens.length) {
+      const cmd = tokens[i++].toLowerCase();
+      if (cmd === "close") {
+        lineTo(sx, sy);
+        open = false;
+        continue;
+      }
+      if (cmd !== "line" && cmd !== "move" && cmd !== "hline" && cmd !== "vline") return false;
+      const how = tokens[i++]?.toLowerCase();
+      if (how !== "to" && how !== "by") return false;
+      const rel = how === "by";
+      if (cmd === "hline" || cmd === "vline") {
+        const part = take();
+        if (!part) return false;
+        if (cmd === "hline") lineTo(rel ? x + part.n : part.n, y);
+        else lineTo(x, rel ? y + part.n : part.n);
+        continue;
+      }
+      const px = take();
+      const py = take();
+      if (!px || !py) return false;
+      const nx = rel ? x + px.n : px.n;
+      const ny = rel ? y + py.n : py.n;
+      if (cmd === "move") {
+        if (open) lineTo(sx, sy);
+        x = nx;
+        y = ny;
+        sx = x;
+        sy = y;
+        open = true;
+      } else {
+        lineTo(nx, ny);
+      }
+    }
+    if (open) lineTo(sx, sy);
+    if (unit === "%") return Math.abs(area) <= 1e-6;
+    return Math.abs(area) <= 1;
+  }
+
+  /**
    * A `path()` whose subpaths enclose nothing.
    *
    * `path("M 0 0 Z")` is a point. A path of lines with no area is the same.
-   * A curve can enclose ink between its endpoints, so a path this cannot
-   * reduce to lines is left alone rather than guessed away.
+   * A curve encloses ink only when its controls leave the chord, so a cubic
+   * that sits on one point is blank and a cubic that bows around the line
+   * stays. An arc this cannot measure is left alone.
    */
   function pathHides(clipPath) {
     const match = /^path\(\s*(?:(?:nonzero|evenodd)\s*,\s*)?["']([^"']*)["']\s*\)$/i.exec(clipPath.trim());
@@ -1141,7 +1245,88 @@
     return Math.abs(area) <= 1e-4;
   }
 
-  /** Shoelace area of a path made of lines, or null when a curve is in it. */
+  /**
+   * A `url(#id)` clip whose SVG shapes enclose nothing.
+   *
+   * The reference is the `<clipPath>` in this document, including one the
+   * host can see from inside a shadow. A zero-size rect is a point. A rect
+   * that still has both axes covers the line and stays. A shape this cannot
+   * measure stays too.
+   */
+  function svgClipUrlHides(clipPath, element) {
+    const match = /^url\(\s*["']?([^"')]+)["']?\s*\)$/i.exec(clipPath.trim());
+    if (!match || !element) return false;
+    const hash = match[1].lastIndexOf("#");
+    if (hash < 0) return false;
+    let id = match[1].slice(hash + 1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      // The fragment is already the id.
+    }
+    if (!id) return false;
+    const target = svgClipTarget(element, id);
+    if (!target) return false;
+    return svgClipEmpty(target);
+  }
+
+  function svgClipTarget(element, id) {
+    const doc = element.ownerDocument;
+    const inDoc = doc?.getElementById?.(id);
+    if (inDoc) return inDoc;
+    const root = typeof element.getRootNode === "function" ? element.getRootNode() : null;
+    if (root && root !== doc && typeof root.getElementById === "function") return root.getElementById(id);
+    return null;
+  }
+
+  /** Whether every shape under `node` is a point. Unknown shapes are not. */
+  function svgClipEmpty(node) {
+    const tag = (node.localName || "").toLowerCase();
+    if (tag !== "clippath") return svgShapeEmpty(node);
+    const kids = [];
+    for (const child of node.children) {
+      const name = (child.localName || "").toLowerCase();
+      if (name === "title" || name === "desc") continue;
+      kids.push(child);
+    }
+    if (!kids.length) return false;
+    for (const child of kids) {
+      if (!svgShapeEmpty(child)) return false;
+    }
+    return true;
+  }
+
+  function svgShapeEmpty(node) {
+    const tag = (node.localName || "").toLowerCase();
+    if (tag !== "rect" && tag !== "circle" && tag !== "ellipse" && tag !== "path" && tag !== "polygon" && tag !== "polyline") {
+      return false;
+    }
+    if (typeof node.getBBox !== "function") return false;
+    try {
+      const box = node.getBBox();
+      return box.width <= 0.5 && box.height <= 0.5;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Shoelace contribution of one cubic, in the same units as a straight line.
+   *
+   * The controls are the two middle points. A cubic whose controls sit on
+   * the chord contributes the chord. One that leaves it contributes the
+   * area between the bow and the chord as well.
+   */
+  function cubicShoelace(x0, y0, x1, y1, x2, y2, x3, y3) {
+    return (
+      x0 * (6 * y1 + 3 * y2 + y3) +
+      x1 * (-6 * y0 + 3 * y2 + 3 * y3) +
+      x2 * (-3 * y0 - 3 * y1 + 6 * y3) +
+      x3 * (-y0 - 3 * y1 - 6 * y2)
+    ) / 10;
+  }
+
+  /** Shoelace area of a path of lines and cubics, or null when an arc is in it. */
   function svgPathArea(data) {
     const tokens = String(data).match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);
     if (!tokens || !tokens.length) return 0;
@@ -1173,6 +1358,28 @@
       const op = cmd.toUpperCase();
       if (op === "Z") {
         close();
+        continue;
+      }
+      if (op === "C") {
+        for (;;) {
+          const ax = num();
+          if (ax === null) break;
+          const ay = num();
+          const bx = num();
+          const by = num();
+          const cx = num();
+          const cy = num();
+          if (ay === null || bx === null || by === null || cx === null || cy === null) return null;
+          const x1 = rel ? x + ax : ax;
+          const y1 = rel ? y + ay : ay;
+          const x2 = rel ? x + bx : bx;
+          const y2 = rel ? y + by : by;
+          const x3 = rel ? x + cx : cx;
+          const y3 = rel ? y + cy : cy;
+          area += cubicShoelace(x, y, x1, y1, x2, y2, x3, y3);
+          x = x3;
+          y = y3;
+        }
         continue;
       }
       if (op !== "M" && op !== "L" && op !== "H" && op !== "V") return null;
@@ -2689,7 +2896,7 @@
       Number.parseFloat(style.opacity) === 0 ||
       filterHides(style.filter) ||
       maskHides(style) ||
-      clipPathHides(style.clipPath) ||
+      clipPathHides(style.clipPath, element) ||
       stylePaintsNothing(style, element);
     const resolved = resolveContent(raw, element, { applyQuotes: !blank, pseudo });
     const shaped = pseudoShape(style, resolved.text);
