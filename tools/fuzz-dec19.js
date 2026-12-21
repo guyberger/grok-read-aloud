@@ -675,6 +675,13 @@ export function dec19Scenarios(ctx) {
           return { x: Math.round(rect.left + 24), y: Math.round(rect.top + 8), top: rect.top };
         })()`);
         if (hovered.top > 600) await evaluate(`document.querySelector("#scroll").scrollIntoView({ block: "center" })`);
+        // The random walk may have paused. The hand is only present while
+        // playing or loading, so the check resumes first, then pauses.
+        const beforePoint = await evaluate(`globalThis.__readAloud?.reader?.snapshot?.().status`);
+        if (beforePoint !== "playing" && beforePoint !== "loading") {
+          await control("resume");
+          await until((sample) => sample.status === "playing" || sample.status === "loading", 8000);
+        }
         const point = await evaluate(`(() => {
           const rect = document.querySelector("#scroll").getBoundingClientRect();
           return { x: Math.round(rect.left + 24), y: Math.round(rect.top + 8) };
