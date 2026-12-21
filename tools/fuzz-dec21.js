@@ -499,7 +499,6 @@ export function dec21Scenarios(ctx) {
     },
     {
       name: "dec21-empty-mask",
-      bug: "A mask that covers nothing is still read aloud",
       repeats: 2,
       async run(repeat) {
         const { view, playing, text } = await readPage("dec21-mask.html");
@@ -508,15 +507,15 @@ export function dec21Scenarios(ctx) {
         const path = save(`dec21-empty-mask-${repeat}.json`, {
           seed: SEED, status: playing.status, view, leaked, spoken: text.slice(0, 700), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === 3
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !has(text, "MASKCLEAR")
           && has(text, "MASKFULL")
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "read the empty masks and left the transparent mask unspoken"
+          ok,
+          detail: ok
+            ? "left the empty masks unspoken and read the covering mask"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} clear ${has(text, "MASKCLEAR")} full ${has(text, "MASKFULL")}`,
           evidence: path,
         };

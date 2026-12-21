@@ -5613,7 +5613,7 @@ describe("clips and masks from the 20261221 fuzz", { skip }, () => {
     assert.match(text, /MASKFULL/);
   });
 
-  test(EMPTY_MASK_BUG, { todo: true }, async () => {
+  test(EMPTY_MASK_BUG, async () => {
     const html = `<article><style>
       .size, .ps::before, .pos {
         mask-image: linear-gradient(black, black);

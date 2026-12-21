@@ -861,7 +861,7 @@
     // page — those are not the line.
     if (Number.parseFloat(style.opacity) === 0 && !ignoreInLine) return true;
     if (filterHides(style.filter) && !ignoreInLine) return true;
-    if (maskHides(style)) return true;
+    if (maskHides(style, element)) return true;
     if (clipPathHides(style.clipPath, element)) return true;
     // Where the border box actually landed, whatever moved it: absolute,
     // fixed, a relative offset, or a transform. A paragraph in normal flow
@@ -1019,11 +1019,13 @@
   /**
    * Whether a mask leaves no ink.
    *
-   * A gradient whose every stop is transparent paints nothing. A stop that
-   * has any alpha, or a mask that is an image, may still show the text, and
-   * those stay. A mask does not inherit; a parent is asked on the way up.
+   * A gradient whose every stop is transparent paints nothing. So does a
+   * gradient that has ink but covers none of the box: a size of zero, or a
+   * single copy parked entirely off the glyphs. A stop that has any alpha
+   * and still overlaps the box stays, and so does a mask that is an image.
+   * A mask does not inherit; a parent is asked on the way up.
    */
-  function maskHides(style) {
+  function maskHides(style, element) {
     const image = maskImageOf(style);
     if (!image || image === "none") return false;
     if (/url\(|element\(/i.test(image)) return false;
@@ -1031,11 +1033,92 @@
     const stops = image.match(
       /rgba?\([^)]*\)|hsla?\([^)]*\)|oklch\([^)]*\)|oklab\([^)]*\)|lch\([^)]*\)|lab\([^)]*\)|hwb\([^)]*\)|color\([^)]*\)|transparent/gi,
     );
-    if (!stops || !stops.length) return false;
-    return stops.every((stop) => {
-      const alpha = colorAlpha(stop);
-      return alpha !== null && alpha <= 0.001;
-    });
+    if (
+      stops &&
+      stops.length &&
+      stops.every((stop) => {
+        const alpha = colorAlpha(stop);
+        return alpha !== null && alpha <= 0.001;
+      })
+    ) {
+      return true;
+    }
+    return maskMisses(style, element);
+  }
+
+  /** A computed mask longhand, preferring the prefixed value Chrome fills in. */
+  function maskValue(style, prefixed, plain) {
+    const first = style[prefixed];
+    if (first && first !== "none") return first;
+    const second = style[plain];
+    return second && second !== "none" ? second : "";
+  }
+
+  /**
+   * Whether the mask image misses the border box.
+   *
+   * `mask-size: 0 0` is a point. A no-repeat image whose box sits entirely
+   * outside the element, such as 20px at -4000px, covers no glyph. A size
+   * of `auto`, a repeated image, or more than one layer is left alone.
+   */
+  function maskMisses(style, element) {
+    const size = maskValue(style, "webkitMaskSize", "maskSize");
+    if (!size || size.includes(",")) return false;
+    const parts = size.trim().split(/\s+/);
+    if (parts.some((part) => part === "auto" || part === "cover" || part === "contain")) return false;
+    const box = element && typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : null;
+    const areaW = box ? box.width : null;
+    const areaH = box ? box.height : null;
+    const width = maskExtent(parts[0], areaW);
+    const height = maskExtent(parts[1] || parts[0], areaH);
+    if (width === null || height === null) return false;
+    if (width <= 0.5 || height <= 0.5) return true;
+    const repeat = maskValue(style, "webkitMaskRepeat", "maskRepeat") || "repeat";
+    if (repeat.includes(",")) return false;
+    const rep = repeat.trim().split(/\s+/);
+    const noX = (rep[0] || "repeat") === "no-repeat";
+    const noY = (rep[1] || rep[0] || "repeat") === "no-repeat";
+    if (!noX && !noY) return false;
+    const position = maskValue(style, "webkitMaskPosition", "maskPosition");
+    if (!position || position.includes(",")) return false;
+    const pos = position.trim().split(/\s+/);
+    const x = maskOffset(pos[0], areaW, width);
+    const y = maskOffset(pos[1] || "center", areaH, height);
+    if (x === null || y === null || areaW === null || areaH === null) return false;
+    const missX = noX && (x + width <= 0.5 || x >= areaW - 0.5);
+    const missY = noY && (y + height <= 0.5 || y >= areaH - 0.5);
+    return missX || missY;
+  }
+
+  /** A mask size in pixels, or null when it depends on a box this does not have. */
+  function maskExtent(token, area) {
+    if (!token) return null;
+    if (token.endsWith("%")) {
+      const n = Number.parseFloat(token);
+      if (!Number.isFinite(n)) return null;
+      if (Math.abs(n) <= 0.001) return 0;
+      if (area === null) return null;
+      return (area * n) / 100;
+    }
+    if (token.endsWith("px")) return cssPx(token);
+    return null;
+  }
+
+  /** Where a mask image's edge sits, relative to the border box. */
+  function maskOffset(token, area, image) {
+    if (!token) return null;
+    if (token === "center") {
+      if (area === null || image === null) return null;
+      return (area - image) / 2;
+    }
+    if (token.endsWith("%")) {
+      if (area === null || image === null) return null;
+      const n = Number.parseFloat(token);
+      if (!Number.isFinite(n)) return null;
+      return ((area - image) * n) / 100;
+    }
+    if (token.endsWith("px")) return cssPx(token);
+    return null;
   }
 
   function overflowClips(style) {
@@ -3035,7 +3118,7 @@
       style.visibility === "collapse" ||
       Number.parseFloat(style.opacity) === 0 ||
       filterHides(style.filter) ||
-      maskHides(style) ||
+      maskHides(style, element) ||
       clipPathHides(style.clipPath, element) ||
       stylePaintsNothing(style, element);
     const resolved = resolveContent(raw, element, { applyQuotes: !blank, pseudo });
