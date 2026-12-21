@@ -131,7 +131,7 @@ final class PlaybackQueueTests: XCTestCase {
         let done = queue.finishedCurrent()
         XCTAssertEqual(queue.status, .idle)
         XCTAssertTrue(done.accepted)
-        XCTAssertEqual(done.engine, .none)
+        XCTAssertEqual(done.engine, .stop)
     }
 
     func testFinishOfAMiddleChunkPlaysTheCachedNextOne() {
@@ -259,6 +259,66 @@ final class PlaybackQueueTests: XCTestCase {
             XCTAssertEqual(queue.session, session)
             XCTAssertEqual(queue.chunks, chunks)
         }
+    }
+
+    func testPauseAtTheEndOfAChunkAdvancesAndStaysPaused() {
+        var queue = PlaybackQueue()
+        _ = queue.start(text: page, title: "Notes", sourceApp: "Pages")
+        let session = queue.session
+        _ = queue.supply(index: 0, requestSession: session, duration: 2)
+        _ = queue.supply(index: 1, requestSession: session, duration: 2)
+        XCTAssertTrue(queue.pause().accepted)
+        let effect = queue.finishedCurrent()
+        XCTAssertEqual(queue.index, 1)
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertEqual(effect.engine, .stop)
+        let resumed = queue.resume()
+        XCTAssertEqual(queue.status, .playing)
+        XCTAssertEqual(resumed.engine, .play(index: 1, fromStart: false))
+    }
+
+    func testPauseAtTheEndOfAnUncachedChunkDoesNotStartIt() {
+        var queue = PlaybackQueue()
+        _ = queue.start(text: page, title: "Notes", sourceApp: "Pages")
+        let session = queue.session
+        _ = queue.supply(index: 0, requestSession: session, duration: 2)
+        XCTAssertTrue(queue.pause().accepted)
+        let effect = queue.finishedCurrent()
+        XCTAssertEqual(queue.index, 1)
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertTrue(effect.fetchIndexes.contains(1))
+        let supplied = queue.supply(index: 1, requestSession: session, duration: 2)
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertEqual(supplied.engine, .none)
+    }
+
+    func testSeekWhilePlayingMovesInsideTheReadAndSeekWhilePausedDoesNot() {
+        var queue = PlaybackQueue()
+        _ = queue.start(text: page, title: "Notes", sourceApp: "Pages")
+        let session = queue.session
+        _ = queue.supply(index: 0, requestSession: session, duration: 2)
+        let inside = queue.seek(toProgress: 0.01)
+        XCTAssertTrue(inside.accepted)
+        XCTAssertEqual(queue.index, 0)
+        XCTAssertEqual(inside.engine, .none)
+        XCTAssertNotNil(inside.seekFraction)
+        XCTAssertTrue(queue.pause().accepted)
+        XCTAssertFalse(queue.seek(toProgress: 0.5).accepted)
+        XCTAssertEqual(queue.index, 0)
+        _ = queue.resume()
+        let jump = queue.seek(toProgress: 0.99)
+        XCTAssertTrue(jump.accepted)
+        XCTAssertGreaterThan(queue.index, 0)
+        XCTAssertEqual(queue.status, .loading)
+        XCTAssertTrue(PlaybackSilence.stopsEngine(engine: jump.engine, status: queue.status))
+    }
+
+    func testSilenceHoldsOnlyAListenerPause() {
+        XCTAssertFalse(PlaybackSilence.stopsEngine(engine: .pause, status: .paused))
+        XCTAssertTrue(PlaybackSilence.stopsEngine(engine: .pause, status: .loading))
+        XCTAssertTrue(PlaybackSilence.stopsEngine(engine: .pause, status: .error))
+        XCTAssertTrue(PlaybackSilence.stopsEngine(engine: .stop, status: .paused))
+        XCTAssertFalse(PlaybackSilence.stopsEngine(engine: .none, status: .playing))
     }
 
     func testFinishKeepsTheSourceTextAndStopClearsIt() {

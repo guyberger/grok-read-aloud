@@ -15,6 +15,7 @@ final class SpeechPlayer {
     private let playerNode = AVAudioPlayerNode()
     private var connectedFormat: AVAudioFormat?
     private var source: PCM?
+    private var stretched: [Float]?
     private var synthesisLead = 0.0
     private var rate = 1.0
     private var epoch = 0
@@ -38,7 +39,14 @@ final class SpeechPlayer {
             rate: next,
             sampleRate: source.sampleRate
         ) else { return }
+        stretched = rendered
         try? schedule(rendered, sampleRate: source.sampleRate, fromFraction: position, play: playing)
+    }
+
+    /// Moves within the chunk already stretched at the current rate. Pitch does not change.
+    func seek(to fraction: Double) {
+        guard let source, let stretched else { return }
+        try? schedule(stretched, sampleRate: source.sampleRate, fromFraction: fraction, play: playerNode.isPlaying)
     }
 
     var fraction: Double {
@@ -52,7 +60,7 @@ final class SpeechPlayer {
         return lastFraction
     }
 
-    func play(data: Data, lead: Double) throws {
+    func play(data: Data, lead: Double, fromFraction: Double = 0) throws {
         epoch += 1
         let decoded = try decode(data)
         source = decoded
@@ -63,7 +71,8 @@ final class SpeechPlayer {
             rate: rate,
             sampleRate: decoded.sampleRate
         )
-        try schedule(rendered, sampleRate: decoded.sampleRate, fromFraction: 0, play: true)
+        stretched = rendered
+        try schedule(rendered, sampleRate: decoded.sampleRate, fromFraction: fromFraction, play: true)
     }
 
     func pause() {
@@ -81,6 +90,7 @@ final class SpeechPlayer {
         epoch += 1
         playerNode.stop()
         source = nil
+        stretched = nil
         synthesisLead = 0
         originFrames = 0
         spokenFrames = 0

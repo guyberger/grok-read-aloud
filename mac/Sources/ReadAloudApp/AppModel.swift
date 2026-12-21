@@ -36,6 +36,10 @@ final class AppModel: ObservableObject {
     @Published var panelHovered = false
     @Published var isFinished = false
     @Published var accessNotice = false
+    @Published var panelNotice = false
+    /// UTF-16 offsets into `excerpt`. Negative when the sentence has no spoken word.
+    @Published var spokenWordStart = -1
+    @Published var spokenWordEnd = -1
 
     private var queue: PlaybackQueue
     private var panel = PanelClock()
@@ -49,11 +53,20 @@ final class AppModel: ObservableObject {
     private let miniPlayer = MiniPlayerController()
     let frontApps = FrontAppTracker()
     private var tasks: [Int: Task<Void, Never>] = [:]
+    private var ledger = FetchLedger()
+    private var readAttempt = ReadAttempt()
     private var audio: [Int: PreparedAudio] = [:]
     private var loadedIndex: Int?
+    private var pendingSeek: (index: Int, fraction: Double)?
+    private var preparingTitle = ""
+    private var preparingApp = ""
     private var notice = ""
     private var clock: Timer?
     private var started = false
+    /// Holds a fixture still while a screenshot harness is open. Hover and
+    /// publish would otherwise replace it with the empty queue.
+    private var screenshotLock = false
+    private var screenshotCard = false
 
     init() {
         let rate = Preferences.rate
@@ -105,9 +118,10 @@ final class AppModel: ObservableObject {
     }
 
     func readClipboard() {
+        _ = readAttempt.start()
         setBridgeDocument(false)
         guard let text = ClipboardFallback.read() else {
-            show("The clipboard has no text.")
+            showOnPanel("The clipboard has no text.")
             return
         }
         let app = frontApps.target()
@@ -116,6 +130,7 @@ final class AppModel: ObservableObject {
 
     /// Replays the text the finished read just spoke, from the first word.
     func readAgain() {
+        _ = readAttempt.start()
         let text = queue.sourceText
         guard !text.isEmpty else { return }
         let replayTitle = queue.title.isEmpty ? title : queue.title
@@ -124,9 +139,73 @@ final class AppModel: ObservableObject {
     }
 
     func setPanelHovered(_ hovering: Bool) {
+        if screenshotLock {
+            let show = screenshotCard || hovering
+            panelHovered = show
+            miniPlayer.noteHover(show)
+            return
+        }
         panel.setHovering(hovering, now: Date())
         miniPlayer.noteHover(hovering)
         publish()
+    }
+
+    /// Shows the floating player and the menu with sample copy, for screenshots.
+    /// It does not start a read or touch the network.
+    func presentScreenshotFixture(kind: String) {
+        screenshotLock = true
+        let failed = kind == "error"
+        screenshotCard = kind == "card" || failed
+        title = "Weekly review"
+        sourceApp = "Notes"
+        let sentence = "The pond fills slowly while the wheel turns and the afternoon stays quiet."
+        excerpt = sentence
+        if let range = sentence.range(of: "wheel"),
+           let lower = range.lowerBound.samePosition(in: sentence.utf16),
+           let upper = range.upperBound.samePosition(in: sentence.utf16) {
+            spokenWordStart = sentence.utf16.distance(from: sentence.utf16.startIndex, to: lower)
+            spokenWordEnd = sentence.utf16.distance(from: sentence.utf16.startIndex, to: upper)
+        }
+        status = failed ? .error : .playing
+        message = failed ? "The request failed (500)." : ""
+        rate = 1.25
+        progress = failed ? 0.42 : 0.36
+        chunkLabel = "Part 2 of 6"
+        timeLeft = failed ? "" : "about 4 min left"
+        showsReadAgain = !failed
+        isFinished = false
+        accessNotice = false
+        panelNotice = false
+        panelHovered = screenshotCard
+        voices = VoiceCatalog.names(for: VoiceCatalog.fallback, ensuring: voiceId)
+        miniPlayer.setVisible(true, model: self)
+        miniPlayer.moveToScreenshotOrigin()
+    }
+
+    func screenshotPanelPNG() -> Data? {
+        miniPlayer.snapshotPNG()
+    }
+
+    /// Writes the pill, the open panel, the error state, and the menu in both appearances.
+    func writeScreenshotSet(to directory: String) async {
+        let root = URL(fileURLWithPath: directory, isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let appearances: [(NSAppearance.Name, String)] = [(.aqua, "light"), (.darkAqua, "dark")]
+        for (appearance, appearanceName) in appearances {
+            NSApp.appearance = NSAppearance(named: appearance)
+            ScreenshotMenus.applyAppearance()
+            miniPlayer.applyAppearance()
+            for kind in ["pill", "card", "error"] {
+                presentScreenshotFixture(kind: kind)
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                if let data = screenshotPanelPNG() {
+                    try? data.write(to: root.appendingPathComponent("panel-\(kind)-\(appearanceName).png"))
+                }
+                if kind == "card", let data = ScreenshotMenus.snapshotPNG() {
+                    try? data.write(to: root.appendingPathComponent("menu-\(appearanceName).png"))
+                }
+            }
+        }
     }
 
     func togglePlayPause() {
@@ -141,6 +220,11 @@ final class AppModel: ObservableObject {
     }
 
     func pause() {
+        // Nothing is playing yet. Pause cancels the lookup instead of waiting it out.
+        if panel.mode == .preparing {
+            closePanel()
+            return
+        }
         apply(queue.pause())
     }
 
@@ -158,9 +242,18 @@ final class AppModel: ObservableObject {
 
     /// Stops the current read and hides the panel. The next read shows it again.
     func closePanel() {
+        _ = readAttempt.start()
         cancelFetches()
         audio.removeAll()
+        pendingSeek = nil
         apply(PanelClose.apply(clock: &panel, queue: &queue))
+    }
+
+    /// Click-to-jump. Ignored unless the read is loading or playing.
+    func jumpTo(progress value: Double) {
+        let effect = queue.seek(toProgress: value)
+        guard effect.accepted else { return }
+        apply(effect)
     }
 
     func next() {
@@ -180,20 +273,37 @@ final class AppModel: ObservableObject {
     }
 
     func setVoice(_ value: String) {
-        cancelPrefetch()
-        let effect = queue.setVoice(value)
-        voiceId = queue.voiceId
-        Preferences.voiceId = queue.voiceId
-        audio = audio.filter { $0.key == queue.index }
-        apply(effect)
+        retargetVoice {
+            let effect = queue.setVoice(value)
+            voiceId = queue.voiceId
+            Preferences.voiceId = queue.voiceId
+            return effect
+        }
     }
 
     func setLanguage(_ value: String) {
-        cancelPrefetch()
-        let effect = queue.setLanguage(value)
-        language = queue.language
-        Preferences.language = queue.language
-        audio = audio.filter { $0.key == queue.index }
+        retargetVoice {
+            let effect = queue.setLanguage(value)
+            language = queue.language
+            Preferences.language = queue.language
+            return effect
+        }
+    }
+
+    /// Audio already in hand keeps its voice. A request that has not arrived is
+    /// cancelled, so the late response cannot start the old voice.
+    private func retargetVoice(_ change: () -> QueueEffect) {
+        let keepCurrent = queue.available.contains(queue.index)
+        if keepCurrent {
+            cancelPrefetch()
+        } else {
+            cancelFetches()
+            audio.removeAll()
+        }
+        let effect = change()
+        if keepCurrent {
+            audio = audio.filter { $0.key == queue.index }
+        }
         apply(effect)
     }
 
@@ -285,30 +395,38 @@ final class AppModel: ObservableObject {
     }
 
     private func readFrontmost() async {
+        let token = readAttempt.start()
         guard credential() != nil else {
-            show("Add an xAI API key in Settings to start.")
+            showOnPanel("Add an xAI API key in Settings to start.")
             return
         }
         guard let app = frontApps.target() else {
-            show("Nothing is in front to read.")
+            showOnPanel("Nothing is in front to read.")
             return
         }
+        let appName = app.localizedName ?? ""
+        beginPreparing(title: appName.isEmpty ? "Read Aloud" : appName, sourceApp: appName)
+        await Task.yield()
+        guard readAttempt.isCurrent(token) else { return }
         // The page highlight does not need Accessibility. The extension returns
         // the document string, and the Mac player speaks it.
         if BrowserBridge.isChromium(bundleID: app.bundleIdentifier ?? ""),
            let page = await ChromeBridgeClient.shared.prepare() {
+            guard readAttempt.isCurrent(token) else { return }
             beginReading(
                 text: page.text,
-                title: page.title.isEmpty ? (app.localizedName ?? "Chrome") : page.title,
-                sourceApp: app.localizedName ?? "Chrome",
+                title: page.title.isEmpty ? (appName.isEmpty ? "Chrome" : appName) : page.title,
+                sourceApp: appName.isEmpty ? "Chrome" : appName,
                 prepare: false
             )
             return
         }
+        guard readAttempt.isCurrent(token) else { return }
         setBridgeDocument(false)
         let trusted = AccessibilityExtractor.isTrusted()
         accessibilityTrusted = trusted
         guard trusted else {
+            guard readAttempt.isCurrent(token) else { return }
             // The menu is closed when the shortcut fires, so a stored string
             // never reaches the listener. The panel is the surface they can see.
             AccessibilityExtractor.promptForAccess()
@@ -318,20 +436,22 @@ final class AppModel: ObservableObject {
             return
         }
         let extracted = await AccessibilityExtractor.extract(app: app)
+        guard readAttempt.isCurrent(token) else { return }
         if let extracted, !extracted.text.isEmpty {
             beginReading(text: extracted.text, title: extracted.title, sourceApp: extracted.appName)
             return
         }
         if clipboardFallback, let copied = await ClipboardFallback.copySelection() {
-            beginReading(text: copied, title: extracted?.title ?? "Selection", sourceApp: app.localizedName ?? "")
+            guard readAttempt.isCurrent(token) else { return }
+            beginReading(text: copied, title: extracted?.title ?? "Selection", sourceApp: appName)
             return
         }
-        show("Nothing to read in the frontmost window.")
+        showOnPanel("Nothing to read in the frontmost window.")
     }
 
     private func beginReading(text: String, title: String, sourceApp: String, prepare: Bool = true) {
         guard credential() != nil else {
-            show("Add an xAI API key in Settings to start.")
+            showOnPanel("Add an xAI API key in Settings to start.")
             return
         }
         if prepare {
@@ -344,7 +464,7 @@ final class AppModel: ObservableObject {
             do {
                 spoken = try ReadingEngine.shared.prepareText(text)
             } catch {
-                show("The reading engine failed.")
+                showOnPanel("The reading engine failed.")
                 return
             }
         } else {
@@ -361,20 +481,33 @@ final class AppModel: ObservableObject {
     }
 
     private func apply(_ effect: QueueEffect) {
+        if let fraction = effect.seekFraction {
+            pendingSeek = (queue.index, fraction)
+        }
         switch effect.engine {
         case .stop:
             player.stop()
             loadedIndex = nil
         case .pause:
-            player.pause()
+            if PlaybackSilence.stopsEngine(engine: .pause, status: queue.status) {
+                player.stop()
+                loadedIndex = nil
+            } else {
+                player.pause()
+            }
         case .play(let index, let fromStart):
-            if fromStart || loadedIndex != index {
+            let restart = fromStart || loadedIndex != index || pendingSeek?.index == index
+            if restart {
                 startAudio(index)
             } else {
+                pendingSeek = nil
                 player.resume()
             }
         case .none:
-            break
+            if let pending = pendingSeek, pending.index == queue.index {
+                player.seek(to: pending.fraction)
+                pendingSeek = nil
+            }
         }
         publish()
         if queue.status != .error {
@@ -385,8 +518,10 @@ final class AppModel: ObservableObject {
 
     private func startAudio(_ index: Int) {
         guard let prepared = audio[index] else { return }
+        let fraction = pendingSeek?.index == index ? pendingSeek?.fraction ?? 0 : 0
+        pendingSeek = nil
         do {
-            try player.play(data: prepared.data, lead: prepared.lead)
+            try player.play(data: prepared.data, lead: prepared.lead, fromFraction: fraction)
             loadedIndex = index
         } catch {
             let secret = credential() ?? ""
@@ -396,7 +531,8 @@ final class AppModel: ObservableObject {
                 message: error.localizedDescription,
                 secrets: [secret]
             )
-            player.pause()
+            player.stop()
+            loadedIndex = nil
             publish()
             if effect.accepted {
                 message = queue.errorMessage
@@ -407,16 +543,17 @@ final class AppModel: ObservableObject {
 
     private func fetch(_ indexes: [Int]) {
         for index in indexes {
-            guard tasks[index] == nil, queue.chunks.indices.contains(index) else { continue }
+            guard !ledger.isOpen(index), queue.chunks.indices.contains(index) else { continue }
             let chunk = queue.chunks[index]
             let session = queue.session
             let voice = queue.voiceId
             let language = queue.language
             let secret = credential() ?? ""
             guard !secret.isEmpty else {
-                show("Add an xAI API key in Settings to start.")
+                showOnPanel("Add an xAI API key in Settings to start.")
                 return
             }
+            let ticket = ledger.issue(index: index, session: session, voiceId: voice, language: language)
             tasks[index] = Task { [weak self] in
                 guard let self else { return }
                 do {
@@ -436,10 +573,7 @@ final class AppModel: ObservableObject {
                     )
                     let spoken = prepared.duration > 0 ? prepared.duration : max(0, synthesis.duration - prepared.lead)
                     self.receive(
-                        index: index,
-                        session: session,
-                        voice: voice,
-                        language: language,
+                        ticket: ticket,
                         audio: PreparedAudio(
                             data: synthesis.audio,
                             lead: prepared.lead,
@@ -450,36 +584,47 @@ final class AppModel: ObservableObject {
                 } catch is CancellationError {
                     return
                 } catch {
-                    self.receiveFailure(index: index, session: session, error: error, secret: secret)
+                    self.receiveFailure(ticket: ticket, error: error, secret: secret)
                 }
             }
         }
     }
 
-    private func receive(index: Int, session: Int, voice: String, language: String, audio prepared: PreparedAudio) {
-        tasks[index] = nil
-        guard session == queue.session else { return }
-        let sameVoice = voice == queue.voiceId && language == queue.language
-        if !sameVoice && index != queue.index {
+    private func receive(ticket: FetchTicket, audio prepared: PreparedAudio) {
+        switch ledger.arrive(ticket, session: queue.session, voiceId: queue.voiceId, language: queue.language) {
+        case .stale:
+            return
+        case .supersededVoice:
+            tasks[ticket.index] = nil
             fetch(queue.fetchIndexes)
             return
+        case .accept:
+            tasks[ticket.index] = nil
+            audio[ticket.index] = prepared
+            let effect = queue.supply(index: ticket.index, requestSession: ticket.session, duration: prepared.duration)
+            apply(effect)
         }
-        audio[index] = prepared
-        let effect = queue.supply(index: index, requestSession: session, duration: prepared.duration)
-        apply(effect)
     }
 
-    private func receiveFailure(index: Int, session: Int, error: Error, secret: String) {
-        tasks[index] = nil
-        guard session == queue.session else { return }
-        let text = Redactor.publicError(error, secrets: [secret])
-        let effect = queue.fail(index: index, requestSession: session, message: text, secrets: [secret])
-        if effect.accepted {
-            SafeLog.error(queue.errorMessage, secrets: [secret])
-        }
-        apply(effect)
-        if !effect.accepted {
+    private func receiveFailure(ticket: FetchTicket, error: Error, secret: String) {
+        let arrival = ledger.arrive(ticket, session: queue.session, voiceId: queue.voiceId, language: queue.language)
+        switch arrival {
+        case .stale:
+            return
+        case .supersededVoice:
+            tasks[ticket.index] = nil
             fetch(queue.fetchIndexes)
+        case .accept:
+            tasks[ticket.index] = nil
+            let text = Redactor.publicError(error, secrets: [secret])
+            let effect = queue.fail(index: ticket.index, requestSession: ticket.session, message: text, secrets: [secret])
+            if effect.accepted {
+                SafeLog.error(queue.errorMessage, secrets: [secret])
+            }
+            apply(effect)
+            if !effect.accepted {
+                fetch(queue.fetchIndexes)
+            }
         }
     }
 
@@ -491,6 +636,7 @@ final class AppModel: ObservableObject {
     private func cancelFetches() {
         for task in tasks.values { task.cancel() }
         tasks.removeAll()
+        ledger.cancelAll()
     }
 
     private func cancelPrefetch() {
@@ -498,9 +644,14 @@ final class AppModel: ObservableObject {
             task.cancel()
             tasks[index] = nil
         }
+        ledger.cancelExcept(queue.index)
     }
 
     private func publish() {
+        if panel.mode == .preparing {
+            publishPreparing()
+            return
+        }
         status = queue.status
         title = queue.title
         sourceApp = queue.sourceApp
@@ -515,6 +666,8 @@ final class AppModel: ObservableObject {
         notePanel()
         if panel.mode == .accessPrompt && !notice.isEmpty {
             message = notice
+        } else if panel.mode == .notice && !notice.isEmpty {
+            message = notice
         } else {
             message = queue.errorMessage.isEmpty ? notice : queue.errorMessage
         }
@@ -526,6 +679,7 @@ final class AppModel: ObservableObject {
         panelHovered = panel.hovering
         isFinished = panel.mode == .finished
         accessNotice = panel.mode == .accessPrompt
+        panelNotice = panel.mode == .notice
         miniPlayer.setVisible(panel.isVisible, model: self)
         syncLingerTimer()
         let sourceDuration = queue.durations[queue.index] ?? 0
@@ -571,12 +725,23 @@ final class AppModel: ObservableObject {
     }
 
     private func followExcerpt(fraction: Double) -> String {
-        if let prepared = audio[queue.index], let time = spokenSynthesisTime(fraction: fraction),
-           let sentence = try? ReadingEngine.shared.sentenceText(trackJSON: prepared.trackJSON, time: time),
-           !sentence.isEmpty {
-            return sentence
+        guard let prepared = audio[queue.index], let time = spokenSynthesisTime(fraction: fraction),
+              let sentence = try? ReadingEngine.shared.sentenceSpan(trackJSON: prepared.trackJSON, time: time),
+              !sentence.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            spokenWordStart = -1
+            spokenWordEnd = -1
+            return queue.excerpt(fraction: fraction)
         }
-        return queue.excerpt(fraction: fraction)
+        let word = try? ReadingEngine.shared.wordSpan(trackJSON: prepared.trackJSON, time: time)
+        let line = SpokenWord.line(sentence: sentence, word: word)
+        if let start = line.wordStart, let end = line.wordEnd {
+            spokenWordStart = start
+            spokenWordEnd = end
+        } else {
+            spokenWordStart = -1
+            spokenWordEnd = -1
+        }
+        return line.text
     }
 
     /// Paint the word `wordAt` returns. The span is the engine's. This does
@@ -635,7 +800,7 @@ final class AppModel: ObservableObject {
             }
         case .idle:
             switch panel.mode {
-            case .hidden, .finished, .accessPrompt:
+            case .hidden, .finished, .accessPrompt, .notice, .preparing:
                 break
             case .live:
                 if !queue.chunks.isEmpty && !queue.sourceText.isEmpty {
@@ -645,6 +810,55 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+    }
+
+    /// The panel is up before the page lookup. Publish must not replace it with the idle queue.
+    private func publishPreparing() {
+        status = .loading
+        title = preparingTitle
+        sourceApp = preparingApp
+        excerpt = "Reading the front window…"
+        message = ""
+        progress = 0
+        chunkLabel = "Reading…"
+        timeLeft = ""
+        showsReadAgain = false
+        panelHovered = panel.hovering
+        isFinished = false
+        accessNotice = false
+        panelNotice = false
+        spokenWordStart = -1
+        spokenWordEnd = -1
+        miniPlayer.setVisible(true, model: self)
+        syncLingerTimer()
+        nowPlaying.update(
+            title: preparingTitle,
+            appName: preparingApp,
+            status: .loading,
+            fraction: 0,
+            duration: nil
+        )
+    }
+
+    /// Stops the current audio and shows the pill while the front window is read.
+    private func beginPreparing(title: String, sourceApp: String) {
+        cancelFetches()
+        audio.removeAll()
+        loadedIndex = nil
+        pendingSeek = nil
+        player.stop()
+        _ = queue.stop()
+        preparingTitle = title
+        preparingApp = sourceApp
+        notice = ""
+        panel.beginPreparing()
+        publish()
+    }
+
+    private func showOnPanel(_ text: String) {
+        notice = text
+        panel.showNotice()
+        publish()
     }
 
     private func syncLingerTimer() {

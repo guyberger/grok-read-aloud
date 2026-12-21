@@ -70,6 +70,23 @@ final class PanelClockTests: XCTestCase {
         XCTAssertNil(clock.deadline)
     }
 
+    func testPreparingAndNoticeStayUpUntilAReadOrAStop() {
+        var clock = PanelClock()
+        clock.beginPreparing()
+        XCTAssertEqual(clock.mode, .preparing)
+        XCTAssertTrue(clock.isVisible)
+        XCTAssertFalse(clock.tick(now: start.addingTimeInterval(30)))
+        clock.showNotice()
+        XCTAssertEqual(clock.mode, .notice)
+        XCTAssertTrue(clock.isVisible)
+        XCTAssertFalse(clock.showsReadAgain)
+        clock.readingStarted()
+        XCTAssertEqual(clock.mode, .live)
+        clock.showNotice()
+        clock.stopped()
+        XCTAssertEqual(clock.mode, .hidden)
+    }
+
     func testANewReadReplacesTheFinishedPanel() {
         var clock = PanelClock()
         clock.readingFinished(now: start)
