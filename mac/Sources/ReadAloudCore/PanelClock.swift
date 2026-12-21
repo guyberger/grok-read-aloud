@@ -10,6 +10,10 @@ public enum PanelMode: Equatable, Sendable {
     case live
     case finished
     case accessPrompt
+    /// The shortcut landed and the page lookup has not returned yet.
+    case preparing
+    /// A failure the listener can read, with no read underneath it.
+    case notice
 }
 
 public struct PanelClock: Equatable, Sendable {
@@ -25,7 +29,7 @@ public struct PanelClock: Equatable, Sendable {
         switch mode {
         case .hidden:
             return false
-        case .live, .finished, .accessPrompt:
+        case .live, .finished, .accessPrompt, .preparing, .notice:
             return true
         }
     }
@@ -52,6 +56,16 @@ public struct PanelClock: Equatable, Sendable {
 
     public mutating func showAccessPrompt() {
         mode = .accessPrompt
+        deadline = nil
+    }
+
+    public mutating func beginPreparing() {
+        mode = .preparing
+        deadline = nil
+    }
+
+    public mutating func showNotice() {
+        mode = .notice
         deadline = nil
     }
 

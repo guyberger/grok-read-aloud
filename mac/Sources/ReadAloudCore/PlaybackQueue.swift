@@ -15,11 +15,14 @@ public struct QueueEffect: Equatable, Sendable {
     /// Chunk indexes that still need audio: the current one and the next two,
     /// skipping anything already in hand.
     public var fetchIndexes: [Int]
+    /// Where to start inside the current chunk, when a click moved the playhead.
+    public var seekFraction: Double?
 
-    public init(accepted: Bool, engine: QueueEngine, fetchIndexes: [Int]) {
+    public init(accepted: Bool, engine: QueueEngine, fetchIndexes: [Int], seekFraction: Double? = nil) {
         self.accepted = accepted
         self.engine = engine
         self.fetchIndexes = fetchIndexes
+        self.seekFraction = seekFraction
     }
 
     static let ignored = QueueEffect(accepted: false, engine: .none, fetchIndexes: [])
@@ -231,19 +234,51 @@ public struct PlaybackQueue: Equatable, Sendable {
     }
 
     /// The current chunk's audio ran out.
+    ///
+    /// A pause that lands in the gap after the buffer ends still advances.
+    /// Leaving that pause ignored resumes a buffer that will never start again.
     public mutating func finishedCurrent() -> QueueEffect {
-        guard status == .playing else { return .ignored }
+        let endedWhileHeld = status == .paused && held
+        guard status == .playing || endedWhileHeld else { return .ignored }
         guard index + 1 < chunks.count else {
             _ = transport.dispatch(.finish)
-            return QueueEffect(accepted: true, engine: .none, fetchIndexes: [])
+            return QueueEffect(accepted: true, engine: .stop, fetchIndexes: [])
         }
         index += 1
         prefetchFailures.remove(index)
+        if endedWhileHeld {
+            if !available.contains(index) {
+                _ = transport.dispatch(.load)
+            }
+            return QueueEffect(accepted: true, engine: .stop, fetchIndexes: fetchIndexes)
+        }
         if available.contains(index) {
             return QueueEffect(accepted: true, engine: .play(index: index, fromStart: true), fetchIndexes: fetchIndexes)
         }
         _ = transport.dispatch(.load)
-        return QueueEffect(accepted: true, engine: .none, fetchIndexes: fetchIndexes)
+        return QueueEffect(accepted: true, engine: .stop, fetchIndexes: fetchIndexes)
+    }
+
+    /// Moves the playhead to `progress` of the whole read. Only while loading or playing.
+    public mutating func seek(toProgress progress: Double) -> QueueEffect {
+        guard ClickToJump.isActive(status: status) else { return .ignored }
+        guard !chunks.isEmpty else { return .ignored }
+        let clamped = min(0.999, max(0, progress))
+        let scaled = clamped * Double(chunks.count)
+        let target = min(chunks.count - 1, Int(scaled))
+        let local = min(0.999, max(0, scaled - Double(target)))
+        if target == index {
+            return QueueEffect(accepted: true, engine: .none, fetchIndexes: fetchIndexes, seekFraction: local)
+        }
+        index = target
+        prefetchFailures.remove(target)
+        _ = transport.dispatch(.jump)
+        if available.contains(target) {
+            let outcome = transport.dispatch(.chunkReady(generation: transport.state.generation))
+            let engine: QueueEngine = outcome.engine == .play ? .play(index: target, fromStart: true) : .stop
+            return QueueEffect(accepted: true, engine: engine, fetchIndexes: fetchIndexes, seekFraction: local)
+        }
+        return QueueEffect(accepted: true, engine: .stop, fetchIndexes: fetchIndexes, seekFraction: local)
     }
 
     /// The sentence the follow-along panel shows for `fraction` of the current chunk.

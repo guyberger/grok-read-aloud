@@ -245,9 +245,9 @@ public struct PlaybackTransport: Equatable, Sendable {
 
     private func onFinish(_ state: TransportState) -> TransportOutcome {
         switch state.status {
-        case .playing:
+        case .playing, .paused:
             return outcome(state, status: .idle, held: false, audible: false, accepted: true)
-        case .idle, .loading, .paused, .error:
+        case .idle, .loading, .error:
             return reject(state)
         }
     }

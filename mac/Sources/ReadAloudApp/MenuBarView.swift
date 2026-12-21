@@ -22,6 +22,13 @@ struct MenuBarView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            if !model.excerpt.isEmpty && model.status != .error && !model.panelNotice && !model.accessNotice {
+                FollowSentence(
+                    text: model.excerpt,
+                    wordStart: model.spokenWordStart,
+                    wordEnd: model.spokenWordEnd
+                )
+            }
             progress
             transport
             controls
@@ -63,17 +70,10 @@ struct MenuBarView: View {
     }
 
     private var progress: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.08))
-                    Capsule()
-                        .fill(ReadAloudColor.accent)
-                        .frame(width: max(0, proxy.size.width * model.progress))
-                }
+        VStack(alignment: .leading, spacing: 2) {
+            ScrubBar(progress: model.progress, active: ClickToJump.isActive(status: model.status)) { fraction in
+                model.jumpTo(progress: fraction)
             }
-            .frame(height: 6)
-            .accessibilityLabel("Reading progress")
             HStack {
                 Text(model.chunkLabel)
                 Spacer()
@@ -94,14 +94,17 @@ struct MenuBarView: View {
             .disabled(!canSkip)
             .help("Previous part")
             Button {
-                model.togglePlayPause()
+                if model.status == .loading {
+                    model.stop()
+                } else {
+                    model.togglePlayPause()
+                }
             } label: {
                 Text(playLabel)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .tint(ReadAloudColor.accent)
-            .disabled(model.status == .loading)
             Button {
                 model.next()
             } label: {
@@ -190,7 +193,7 @@ struct MenuBarView: View {
         switch model.status {
         case .playing: return "Pause"
         case .paused: return "Resume"
-        case .loading: return "Loading…"
+        case .loading: return "Stop"
         case .error: return "Try again"
         case .idle: return "Read"
         }

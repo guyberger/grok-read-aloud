@@ -169,6 +169,12 @@ public struct TtsClient: Sendable {
         )
         let body = try JSONSerialization.data(withJSONObject: payload)
         let data = try await send(url: endpoint("tts"), method: "POST", apiKey: key, body: body)
+        return try Self.decodeSynthesis(data)
+    }
+
+    /// The audio payload, or a failure that names no credential.
+    /// Malformed JSON, a missing field, and empty or truncated audio all fail here.
+    public static func decodeSynthesis(_ data: Data) throws -> SpeechSynthesis {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw TtsFailure(message: "API response contained no audio.")
         }
@@ -178,11 +184,11 @@ public struct TtsClient: Sendable {
             throw TtsFailure(message: "API response contained no audio.")
         }
         let contentType = (json["content_type"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "audio/mpeg"
-        let duration = Self.number(json["duration"]) ?? 0
+        let duration = number(json["duration"]) ?? 0
         let timestamps = json["audio_timestamps"] as? [String: Any]
         let graphChars = timestamps?["graph_chars"] as? [String]
         let graphTimes = (timestamps?["graph_times"] as? [[Any]])?.compactMap { pair -> [Double]? in
-            let numbers = pair.compactMap { Self.number($0) }
+            let numbers = pair.compactMap { number($0) }
             return numbers.count >= 2 ? [numbers[0], numbers[1]] : nil
         }
         return SpeechSynthesis(

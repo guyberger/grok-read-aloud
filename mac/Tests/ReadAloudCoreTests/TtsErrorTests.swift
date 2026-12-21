@@ -40,6 +40,30 @@ final class TtsErrorTests: XCTestCase {
         XCTAssertTrue(failure.message.contains("upstream said"))
     }
 
+    func testMalformedPayloadsHaveNoAudioAndNoKey() throws {
+        let key = "xai-supersecretvalue"
+        let cases = [
+            Data(),
+            Data("{".utf8),
+            Data(#"{"error":"nope \#(key)"}"#.utf8),
+            Data(#"{"audio":""}"#.utf8),
+            Data(#"{"audio":"@@@@"}"#.utf8),
+            Data(#"{"audio":"\#(key)"}"#.utf8),
+        ]
+        for data in cases {
+            XCTAssertThrowsError(try TtsClient.decodeSynthesis(data)) { error in
+                let text = Redactor.publicError(error, secrets: [key])
+                XCTAssertFalse(text.contains(key))
+                XCTAssertFalse(text.contains("supersecret"))
+            }
+        }
+        let audio = Data([0xFF, 0xFB, 0x90, 0x00])
+        let payload = #"{"audio":"\#(audio.base64EncodedString())","duration":1.5}"#
+        let decoded = try TtsClient.decodeSynthesis(Data(payload.utf8))
+        XCTAssertEqual(decoded.audio, audio)
+        XCTAssertEqual(decoded.duration, 1.5)
+    }
+
     func testSpeechFormatMatchesTheExtension() {
         XCTAssertEqual(SpeechFormat.apiBase, "https://api.x.ai/v1")
         XCTAssertEqual(SpeechFormat.codec, "mp3")

@@ -36,14 +36,11 @@ final class ChromeBridgeClient {
         let id = freshID()
         let box = WaitBox()
         box.id = id
-        lock.lock()
-        waiter = box
-        lock.unlock()
+        let previous = replaceWaiter(box)
+        previous?.finish(nil)
         let wrote = write(BrowserBridge.prepareMessage(id: id))
         if !wrote {
-            lock.lock()
-            if waiter === box { waiter = nil }
-            lock.unlock()
+            clearWaiter(box)
             return nil
         }
         Task {
@@ -51,10 +48,22 @@ final class ChromeBridgeClient {
             box.finish(nil)
         }
         let page = await box.value()
+        clearWaiter(box)
+        return page
+    }
+
+    private func replaceWaiter(_ box: WaitBox) -> WaitBox? {
+        lock.lock()
+        let previous = waiter
+        waiter = box
+        lock.unlock()
+        return previous
+    }
+
+    private func clearWaiter(_ box: WaitBox) {
         lock.lock()
         if waiter === box { waiter = nil }
         lock.unlock()
-        return page
     }
 
     func highlight(wordStart: Int, wordEnd: Int, sentenceStart: Int, sentenceEnd: Int) {

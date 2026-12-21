@@ -67,67 +67,56 @@ struct MiniPlayerView: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
         .frame(height: CGFloat(PanelMetrics.pillHeight))
-        .overlay(alignment: .bottomLeading) {
-            pillProgress
-                .padding(.leading, 14)
-                .padding(.trailing, 108)
-                .padding(.bottom, 6)
-        }
-    }
-
-    private var pillProgress: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.16))
-                Capsule()
-                    .fill(ReadAloudColor.accent)
-                    .frame(width: max(0, proxy.size.width * model.progress))
+        .overlay(alignment: .bottom) {
+            ScrubBar(progress: model.progress, active: ClickToJump.isActive(status: model.status)) { fraction in
+                model.jumpTo(progress: fraction)
             }
+            .padding(.leading, 14)
+            .padding(.trailing, 112)
+            .padding(.bottom, 1)
+            .allowsHitTesting(ClickToJump.isActive(status: model.status))
         }
-        .frame(height: 3)
-        .accessibilityHidden(true)
     }
 
     private var pillTransport: some View {
         Button {
-            model.togglePlayPause()
+            if model.status == .loading {
+                model.stop()
+            } else {
+                model.togglePlayPause()
+            }
         } label: {
-            Image(systemName: transportSymbol)
+            Image(systemName: pillSymbol)
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 28, height: 28)
                 .background(ReadAloudColor.accent, in: Circle())
         }
         .buttonStyle(.plain)
-        .disabled(model.status == .loading)
-        .accessibilityLabel(playLabel)
-        .help(playLabel)
+        .accessibilityLabel(pillHelp)
+        .help(pillHelp)
     }
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(titleText)
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
-                    Text(subtitle)
+                    Text(metaLine)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                statusPill
                 closeButton
             }
-            Text(followText)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.primary)
-                .lineLimit(model.accessNotice ? 6 : 3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 4) {
-                progressBar
+            followBlock
+            VStack(alignment: .leading, spacing: 2) {
+                ScrubBar(progress: model.progress, active: ClickToJump.isActive(status: model.status)) { fraction in
+                    model.jumpTo(progress: fraction)
+                }
                 HStack {
                     Text(model.chunkLabel)
                     Spacer()
@@ -153,7 +142,6 @@ struct MiniPlayerView: View {
                     .background(ReadAloudColor.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .disabled(model.status == .loading)
                 iconButton("stop.fill", help: "Stop") { model.stop() }
             }
             if model.showsReadAgain {
@@ -226,31 +214,31 @@ struct MiniPlayerView: View {
         .help("Close")
     }
 
-    private var statusPill: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(statusIsLive ? ReadAloudColor.accent : Color.secondary)
-                .frame(width: 8, height: 8)
-            Text(statusLabel)
-                .font(.system(size: 12, weight: .semibold))
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 28)
-        .foregroundStyle(statusIsLive ? ReadAloudColor.accent : Color.secondary)
-        .background(Color.primary.opacity(0.08), in: Capsule())
-    }
-
-    private var progressBar: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.12))
-                Capsule()
-                    .fill(ReadAloudColor.accent)
-                    .frame(width: max(0, proxy.size.width * model.progress))
+    private var followBlock: some View {
+        let notice = model.accessNotice || model.panelNotice || (model.status == .error && !model.message.isEmpty)
+        return Group {
+            if notice {
+                Text(model.message.isEmpty ? " " : model.message)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(
+                        model.status == .error && !model.accessNotice
+                            ? Color.red.opacity(0.14)
+                            : Color.primary.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
+            } else {
+                FollowSentence(
+                    text: model.excerpt.isEmpty ? " " : model.excerpt,
+                    wordStart: model.spokenWordStart,
+                    wordEnd: model.spokenWordEnd
+                )
             }
         }
-        .frame(height: 5)
-        .accessibilityLabel("Reading progress")
     }
 
     private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
@@ -270,36 +258,42 @@ struct MiniPlayerView: View {
     }
 
     private var transportSymbol: String {
-        model.status == .playing ? "pause.fill" : "play.fill"
+        switch model.status {
+        case .playing, .loading:
+            return "pause.fill"
+        case .paused, .idle, .error:
+            return "play.fill"
+        }
     }
 
-    private var statusIsLive: Bool {
-        model.status == .playing || model.isFinished
-    }
-
-    private var followText: String {
-        if model.accessNotice && !model.message.isEmpty { return model.message }
-        if model.status == .error && !model.message.isEmpty { return model.message }
-        if model.excerpt.isEmpty { return " " }
-        return model.excerpt
+    private var pillSymbol: String {
+        switch model.status {
+        case .playing:
+            return "pause.fill"
+        case .loading:
+            return "stop.fill"
+        case .paused, .idle, .error:
+            return "play.fill"
+        }
     }
 
     private var playLabel: String {
         switch model.status {
-        case .playing: return "Pause"
+        case .playing, .loading: return "Pause"
         case .paused: return "Resume"
-        case .loading: return "Loading…"
         case .idle, .error: return "Play"
         }
     }
 
-    private var subtitle: String {
-        var parts: [String] = []
-        if !model.sourceApp.isEmpty { parts.append(model.sourceApp) }
-        parts.append(statusLabel)
-        parts.append(model.hotkey.plainDisplay)
-        parts.append(Hotkey.pause.plainDisplay)
-        return parts.joined(separator: " · ")
+    private var pillHelp: String {
+        model.status == .loading ? "Stop" : playLabel
+    }
+
+    private var metaLine: String {
+        if model.accessNotice { return "Needs Accessibility" }
+        if model.panelNotice { return "Read Aloud" }
+        if !model.sourceApp.isEmpty { return model.sourceApp }
+        return statusLabel
     }
 
     private var statusLabel: String {
@@ -352,6 +346,32 @@ final class MiniPlayerController {
 
     func noteHover(_ hovering: Bool) {
         keys.isHovered = hovering
+    }
+
+    func applyAppearance() {
+        panel?.appearance = NSApp.appearance
+    }
+
+    /// Pixels of the panel, including the material. Screen capture on this
+    /// machine does not composite the floating window, so the harness asks
+    /// the view to draw itself.
+    func snapshotPNG() -> Data? {
+        guard let view = panel?.contentView else { return nil }
+        view.layoutSubtreeIfNeeded()
+        let bounds = view.bounds
+        guard bounds.width > 1, bounds.height > 1,
+              let rep = view.bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
+        view.cacheDisplay(in: bounds, to: rep)
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    /// Centers the panel on the main screen so a screenshot lands on it.
+    func moveToScreenshotOrigin() {
+        guard let panel, let visible = NSScreen.main?.visibleFrame else { return }
+        panel.setFrameOrigin(NSPoint(
+            x: visible.midX - panel.frame.width / 2,
+            y: visible.midY - panel.frame.height / 2
+        ))
     }
 
     func setVisible(_ visible: Bool, model: AppModel) {
@@ -432,12 +452,7 @@ final class MiniPlayerController {
         let fitted = host.fittingSize
         let width = CGFloat(PanelMetrics.width)
         let height = max(CGFloat(PanelMetrics.pillHeight), fitted.height > 20 ? fitted.height : CGFloat(PanelMetrics.pillHeight))
-        let frame = NSRect(
-            x: panel.frame.minX,
-            y: panel.frame.maxY - height,
-            width: width,
-            height: height
-        )
+        let frame = placedFrame(panel: panel, width: width, height: height)
         if abs(panel.frame.width - width) < 1 && abs(panel.frame.height - height) < 1 {
             return
         }
@@ -460,11 +475,30 @@ final class MiniPlayerController {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
-        let size = panel.frame.size
-        panel.setFrameOrigin(NSPoint(
-            x: visible.maxX - size.width - 16,
-            y: visible.maxY - size.height - 12
-        ))
+        let fitted = PanelPlacement.initial(
+            visible: PanelRect(x: visible.minX, y: visible.minY, width: visible.width, height: visible.height),
+            width: Double(panel.frame.width),
+            height: Double(panel.frame.height)
+        )
+        panel.setFrameOrigin(NSPoint(x: fitted.x, y: fitted.y))
+    }
+
+    /// Top-right of the screen under the pointer, then pulled back inside the visible frame.
+    private func placedFrame(panel: NSPanel, width: CGFloat, height: CGFloat) -> NSRect {
+        let mouse = NSEvent.mouseLocation
+        let screen = panel.screen ?? NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        guard let visible = screen?.visibleFrame else {
+            return NSRect(x: panel.frame.minX, y: panel.frame.maxY - height, width: width, height: height)
+        }
+        let current = PanelRect(
+            x: Double(panel.frame.minX),
+            y: Double(panel.frame.minY),
+            width: Double(panel.frame.width),
+            height: Double(panel.frame.height)
+        )
+        let bounds = PanelRect(x: visible.minX, y: visible.minY, width: visible.width, height: visible.height)
+        let fitted = PanelPlacement.fitted(current: current, visible: bounds, width: Double(width), height: Double(height))
+        return NSRect(x: fitted.x, y: fitted.y, width: fitted.width, height: fitted.height)
     }
 }
 
