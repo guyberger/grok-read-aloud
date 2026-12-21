@@ -5325,3 +5325,316 @@ describe("labels and colors from the 20261220 fuzz", { skip }, () => {
     }
   });
 });
+
+const ROUND_CLIP_BUG = "A closed clip with a rounded corner is still read aloud";
+const SHAPE_CLIP_BUG = "A zero-area shape() clip is still read aloud";
+const SVG_CLIP_BUG = "A zero-area SVG clip is still read aloud";
+const CURVE_CLIP_BUG = "A zero-area curve in path() is still read aloud";
+const TRANSLATE_LABEL_BUG = "A generated label translated off the page is spoken";
+const AXIS_CLIP_BUG = "A generated label clipped on one axis is spoken";
+const INDENT_LABEL_BUG = "A generated label indented out of its clip is spoken";
+const EMPTY_MASK_BUG = "A mask that covers nothing is still read aloud";
+
+function betweenWords(text, left, right) {
+  const at = text.indexOf(left);
+  if (at < 0) return null;
+  const rest = text.slice(at + left.length);
+  const next = rest.indexOf(right);
+  return next < 0 ? null : rest.slice(0, next);
+}
+
+describe("clips and masks from the 20261221 fuzz", { skip }, () => {
+  test("a plain inset and a zero circle stay unspoken", async () => {
+    const text = await extracted(
+      `<article><style>
+        .plain { clip-path: inset(50%); }
+        .open { clip-path: inset(8% round 8px); }
+        .circle::before { content: " CIRCLE0"; clip-path: circle(0); }
+      </style>
+      <p class="plain">INSETPLAIN vanishes with no corner.</p>
+      <p class="open">OPENROUND stays visible inside the rounded inset.</p>
+      <p>CIRCLEFT<span class="circle"></span>CIRCRIGHT stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("INSETPLAIN"), false, text.slice(0, 240));
+    assert.equal(text.includes("CIRCLE0"), false, text.slice(0, 240));
+    assert.match(text, /OPENROUND/);
+    assert.match(text, /CIRCLEFT\s+CIRCRIGHT/);
+  });
+
+  test(ROUND_CLIP_BUG, { todo: true }, async () => {
+    const html = `<article><style>
+      .inset { clip-path: inset(50% round 8px); }
+      .round::before { content: " PSINSETRND"; clip-path: inset(50% round 8px); }
+      .rect { clip-path: rect(0px 0px 0px 0px round 8px); }
+      .rectp::before { content: " PSRECTRND"; clip-path: rect(0px 0px 0px 0px round 8px); }
+      .xy { clip-path: xywh(0px 0px 0px 0px round 8px); }
+    </style>
+      <p class="inset">INSETROUND vanishes from the page.</p>
+      <p>RNDLEFT<span class="round"></span>RNDRIGHT stays.</p>
+      <p class="rect">RECTROUND vanishes from the page.</p>
+      <p>RRECTLEFT<span class="rectp"></span>RRECTRIGHT stays.</p>
+      <p class="xy">XYWHRND vanishes from the page.</p>
+      <div id="host"></div>
+      <p>${SLOT_PAD}</p></article>`;
+    const setup = `document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<style>.x::before{content:" SHADOWRND";clip-path:inset(50% round 8px)}</style><p>SHLEFT<span class="x"></span>SHRIGHT stays.</p>';`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html, setup));
+    for (const text of results) {
+      for (const token of ["INSETROUND", "PSINSETRND", "RECTROUND", "PSRECTRND", "XYWHRND", "SHADOWRND"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 400));
+      }
+      assert.match(text, /RNDLEFT\s+RNDRIGHT/);
+    }
+  });
+
+  test("a covering shape stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>
+        .full { clip-path: shape(from 0% 0%, line to 100% 0%, line to 100% 100%, line to 0% 100%, close); }
+        .path::before { content: " PATHWORD"; clip-path: path("M0 0 Z"); }
+      </style>
+      <p class="full">SHAPEFULL stays inside the covering shape.</p>
+      <p>PATHLEFT<span class="path"></span>PATHRIGHT stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /SHAPEFULL/);
+    assert.equal(text.includes("PATHWORD"), false, text.slice(0, 240));
+  });
+
+  test(SHAPE_CLIP_BUG, { todo: true }, async () => {
+    const html = `<article><style>
+      .shape { clip-path: shape(from 0px 0px, line to 0px 0px, close); }
+      .ps::before { content: " PSSHAPE"; clip-path: shape(from 0px 0px, line to 0px 0px, close); }
+    </style>
+      <p class="shape">SHAPEWORD vanishes from the page.</p>
+      <p>SHLEFT<span class="ps"></span>SHRIGHT stays.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(text.includes("SHAPEWORD"), false, text.slice(0, 240));
+      assert.equal(text.includes("PSSHAPE"), false, text.slice(0, 240));
+    }
+  });
+
+  test("a covering svg clip stays spoken", async () => {
+    const text = await extracted(
+      `<article>
+      <svg width="0" height="0"><defs><clipPath id="fclip"><rect width="800" height="200"/></clipPath></defs></svg>
+      <style>
+        .full { clip-path: url(#fclip); }
+        .circle::before { content: " CIRCLE0"; clip-path: circle(0); }
+      </style>
+      <p class="full">URLFULL stays inside the covering clip.</p>
+      <p>CIRCLEFT<span class="circle"></span>CIRCRIGHT stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /URLFULL/);
+    assert.equal(text.includes("CIRCLE0"), false, text.slice(0, 240));
+  });
+
+  test(SVG_CLIP_BUG, { todo: true }, async () => {
+    const html = `<article>
+      <svg width="0" height="0"><defs><clipPath id="zclip"><rect width="0" height="0"/></clipPath></defs></svg>
+      <style>
+        .url { clip-path: url(#zclip); }
+        .ps::before { content: " PSURLCLIP"; clip-path: url(#zclip); }
+      </style>
+      <p class="url">URLCLIP vanishes from the page.</p>
+      <p>URLLEFT<span class="ps"></span>URLRIGHT stays.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(text.includes("URLCLIP"), false, text.slice(0, 240));
+      assert.equal(text.includes("PSURLCLIP"), false, text.slice(0, 240));
+    }
+  });
+
+  test("a curve that encloses area stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>
+        .ok { clip-path: path("M0 20 C 40 -20, 80 60, 120 20 L 120 40 C 80 80, 40 0, 0 40 Z"); }
+        .line::before { content: " PATHWORD"; clip-path: path("M0 0 Z"); }
+      </style>
+      <p class="ok">CURVEOK stays inside the curved clip.</p>
+      <p>PATHLEFT<span class="line"></span>PATHRIGHT stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /CURVEOK/);
+    assert.equal(text.includes("PATHWORD"), false, text.slice(0, 240));
+  });
+
+  test(CURVE_CLIP_BUG, { todo: true }, async () => {
+    const html = `<article><style>
+      .curve { clip-path: path("M0 0 C0 0 0 0 0 0 Z"); }
+      .ps::before { content: " PSCURVE"; clip-path: path("M0 0 C0 0 0 0 0 0 Z"); }
+    </style>
+      <p class="curve">CURVEPATH vanishes from the page.</p>
+      <p>CLEFT<span class="ps"></span>CRIGHT stays.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(text.includes("CURVEPATH"), false, text.slice(0, 240));
+      assert.equal(text.includes("PSCURVE"), false, text.slice(0, 240));
+    }
+  });
+
+  test("an element translated off the page stays unspoken", async () => {
+    const text = await extracted(
+      `<article><style>
+        .el { translate: -4000px 0; }
+        .scale::before { content: "SCALEWORD"; display: inline-block; transform: scale(0); transform-origin: left top; }
+      </style>
+      <p class="el">ELTRPROP the element moved off the page.</p>
+      <p>SCALELEFT<span class="scale"></span>SCALERIGHT stays.</p>
+      <p>SEENWORD the keeper writes the ledger.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("ELTRPROP"), false, text.slice(0, 240));
+    assert.equal(text.includes("SCALEWORD"), false, text.slice(0, 240));
+    assert.match(text, /SEENWORD/);
+    const gap = betweenWords(text, "SCALELEFT", "SCALERIGHT");
+    assert.equal(gap !== null && /\s/u.test(gap) && !gap.includes("SCALEWORD"), true, JSON.stringify(gap));
+  });
+
+  test(TRANSLATE_LABEL_BUG, { todo: true }, async () => {
+    const html = `<article><style>
+      .tr::before { content: "TRANSWORD"; display: inline-block; transform: translateX(-4000px); }
+      .prop::before { content: "TRPROPWORD"; display: inline-block; translate: -4000px 0; }
+      .tr3::before { content: "TR3DWORD"; display: inline-block; transform: translate3d(-4000px, 0, 0); }
+      .after::after { content: "AFTERTRANS"; display: inline-block; transform: translateX(-4000px); }
+    </style>
+      <p>TRLEFT<span class="tr"></span>TRRIGHT stays.</p>
+      <p>TPLEFT<span class="prop"></span>TPRIGHT stays.</p>
+      <p>TDLEFT<span class="tr3"></span>TDRIGHT stays.</p>
+      <p>AFLEFT<span class="after"></span>AFRIGHT stays.</p>
+      <div id="host"></div>
+      <p>${SLOT_PAD}</p></article>`;
+    const setup = `document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<style>.x::before{content:"SHADOWTRANS";display:inline-block;transform:translateX(-4000px)}</style><p>SHLEFT<span class="x"></span>SHRIGHT stays.</p>';`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html, setup));
+    for (const text of results) {
+      for (const token of ["TRANSWORD", "TRPROPWORD", "TR3DWORD", "AFTERTRANS", "SHADOWTRANS"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 400));
+      }
+      for (const [left, right] of [["TRLEFT", "TRRIGHT"], ["TPLEFT", "TPRIGHT"], ["TDLEFT", "TDRIGHT"], ["AFLEFT", "AFRIGHT"], ["SHLEFT", "SHRIGHT"]]) {
+        const gap = betweenWords(text, left, right);
+        assert.equal(gap !== null && /\s/u.test(gap) && !gap.includes("\n"), true, `${left} ${JSON.stringify(gap)}`);
+      }
+    }
+  });
+
+  test("an element clipped on one axis stays unspoken", async () => {
+    const text = await extracted(
+      `<article><style>
+        .elh { height: 0; overflow: hidden; }
+        .elw { display: inline-block; width: 0; overflow: hidden; white-space: nowrap; }
+      </style>
+      <p class="elh">ELHZERO the element line is clipped.</p>
+      <p>ELWLEFT<span class="elw">ELWZERO</span>ELWRIGHT stays.</p>
+      <p>SEENWORD the keeper writes the ledger.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("ELHZERO"), false, text.slice(0, 240));
+    assert.equal(text.includes("ELWZERO"), false, text.slice(0, 240));
+    assert.match(text, /ELWLEFTELWRIGHT/);
+    assert.match(text, /SEENWORD/);
+  });
+
+  test(AXIS_CLIP_BUG, { todo: true }, async () => {
+    const html = `<article><style>
+      .h0::before { content: "HZEROWORD"; display: block; height: 0; overflow: hidden; }
+      .maxh::before { content: "MAXHWORD"; display: block; max-height: 0; overflow: hidden; }
+      .cliph::before { content: "CLIPHWORD"; display: block; height: 0; overflow: clip; }
+      .w0::before { content: "WZEROWORD"; display: inline-block; width: 0; overflow: hidden; white-space: nowrap; }
+    </style>
+      <p>HLEFT<span class="h0"></span>HRIGHT stays.</p>
+      <p>MLEFT<span class="maxh"></span>MRIGHT stays.</p>
+      <p>CLEFT<span class="cliph"></span>CRIGHT stays.</p>
+      <p>WLEFT<span class="w0"></span>WRIGHT stays.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      for (const token of ["HZEROWORD", "MAXHWORD", "CLIPHWORD", "WZEROWORD"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 400));
+      }
+      assert.match(text, /WLEFTWRIGHT/);
+    }
+  });
+
+  test("an element indented out of its clip stays unspoken", async () => {
+    const text = await extracted(
+      `<article><style>
+        .el { display: inline-block; width: 80px; overflow: hidden; text-indent: -9999px; white-space: nowrap; }
+      </style>
+      <p>ELILEFT<span class="el">ELINDENT</span>ELIRIGHT stays.</p>
+      <p>SEENWORD the keeper writes the ledger.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("ELINDENT"), false, text.slice(0, 240));
+    assert.match(text, /SEENWORD/);
+  });
+
+  test(INDENT_LABEL_BUG, { todo: true }, async () => {
+    const html = `<article><style>
+      .ind::before { content: "INDENTWORD"; display: inline-block; width: 80px; overflow: hidden; text-indent: -9999px; white-space: nowrap; }
+    </style>
+      <p>ILEFT<span class="ind"></span>IRIGHT stays.</p>
+      <div id="host"></div>
+      <p>${SLOT_PAD}</p></article>`;
+    const setup = `document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<style>.x::before{content:"SHADOWINDENT";display:inline-block;width:80px;overflow:hidden;text-indent:-9999px;white-space:nowrap}</style><p>SHLEFT<span class="x"></span>SHRIGHT stays.</p>';`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html, setup));
+    for (const text of results) {
+      assert.equal(text.includes("INDENTWORD"), false, text.slice(0, 300));
+      assert.equal(text.includes("SHADOWINDENT"), false, text.slice(0, 300));
+      for (const [left, right] of [["ILEFT", "IRIGHT"], ["SHLEFT", "SHRIGHT"]]) {
+        const gap = betweenWords(text, left, right);
+        assert.equal(gap !== null && /\s/u.test(gap) && !gap.includes("\n"), true, `${left} ${JSON.stringify(gap)}`);
+      }
+    }
+  });
+
+  test("a transparent mask stays unspoken and a full mask stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>
+        .clear { mask-image: linear-gradient(transparent, transparent); -webkit-mask-image: linear-gradient(transparent, transparent); }
+        .full { mask-image: linear-gradient(black, black); -webkit-mask-image: linear-gradient(black, black); }
+      </style>
+      <p class="clear">MASKCLEAR the transparent mask is not on the page.</p>
+      <p class="full">MASKFULL stays under the covering mask.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("MASKCLEAR"), false, text.slice(0, 240));
+    assert.match(text, /MASKFULL/);
+  });
+
+  test(EMPTY_MASK_BUG, { todo: true }, async () => {
+    const html = `<article><style>
+      .size, .ps::before, .pos {
+        mask-image: linear-gradient(black, black);
+        -webkit-mask-image: linear-gradient(black, black);
+        mask-repeat: no-repeat;
+        -webkit-mask-repeat: no-repeat;
+      }
+      .size { mask-size: 0 0; -webkit-mask-size: 0 0; }
+      .ps::before { content: " PSMASKSZ"; mask-size: 0 0; -webkit-mask-size: 0 0; }
+      .pos { mask-size: 20px 20px; -webkit-mask-size: 20px 20px; mask-position: -4000px 0; -webkit-mask-position: -4000px 0; }
+    </style>
+      <p class="size">MASKSIZE the element mask is a point.</p>
+      <p>MSLEFT<span class="ps"></span>MSRIGHT stays.</p>
+      <p class="pos">MASKPOS the element mask sits off the glyphs.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      for (const token of ["MASKSIZE", "PSMASKSZ", "MASKPOS"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 300));
+      }
+    }
+  });
+});
