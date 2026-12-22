@@ -42,12 +42,8 @@ struct MenuBarView: View {
                 permission
             }
             Divider()
-            Button("Settings…") { model.openSettings() }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-            Button("Quit") { NSApp.terminate(nil) }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+            MacButton(title: "Settings…") { model.openSettings() }
+            MacButton(title: "Quit") { NSApp.terminate(nil) }
         }
         .padding(14)
         .frame(width: 320)
@@ -88,36 +84,19 @@ struct MenuBarView: View {
 
     private var transport: some View {
         HStack(spacing: 8) {
-            Button {
-                model.previous()
-            } label: {
-                Image(systemName: "backward.fill")
-            }
-            .disabled(!canSkip)
-            .help("Previous part")
-            Button {
+            MacButton(title: "", symbol: "backward.fill", enabled: canSkip) { model.previous() }
+                .help("Previous part")
+            MacButton(title: playLabel, enabled: true, prominent: true) {
                 if model.status == .loading {
                     model.stop()
                 } else {
                     model.togglePlayPause()
                 }
-            } label: {
-                Text(playLabel)
-                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(ReadAloudColor.accent)
-            Button {
-                model.next()
-            } label: {
-                Image(systemName: "forward.fill")
-            }
-            .disabled(!canSkip)
-            .help("Next part")
-            Button("Stop") { model.stop() }
-                .disabled(model.status == .idle)
+            MacButton(title: "", symbol: "forward.fill", enabled: canSkip) { model.next() }
+                .help("Next part")
+            MacButton(title: "Stop", enabled: model.status != .idle) { model.stop() }
         }
-        .controlSize(.regular)
     }
 
     private var controls: some View {
@@ -130,20 +109,17 @@ struct MenuBarView: View {
                     .foregroundStyle(.secondary)
             }
             .font(.system(size: 12))
-            Slider(
+            MacSlider(
                 value: Binding(get: { model.rate }, set: { model.setRate($0) }),
-                in: PlaybackQueue.minimumRate...PlaybackQueue.maximumRate,
+                range: PlaybackQueue.minimumRate...PlaybackQueue.maximumRate,
                 step: 0.05
             )
-            Picker("Voice", selection: Binding(get: { model.voiceId }, set: { model.setVoice($0) })) {
-                ForEach(model.voices) { voice in
-                    Text(voice.name).tag(voice.voiceId)
-                }
-            }
-            .pickerStyle(.menu)
-            Button {
-                model.readActiveWindow()
-            } label: {
+            MacPopup(
+                items: model.voices.map { ($0.voiceId, $0.name) },
+                selection: model.voiceId,
+                onSelect: { model.setVoice($0) }
+            )
+            ClickControl(action: { model.readActiveWindow() }) {
                 HStack {
                     Text("Read Active Window")
                     Spacer()
@@ -151,10 +127,9 @@ struct MenuBarView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .buttonStyle(.plain)
-            Button {
+            ClickControl(enabled: model.status == .playing || model.status == .paused || model.status == .loading, action: {
                 model.pauseHotkeyPressed()
-            } label: {
+            }) {
                 HStack {
                     Text(model.status == .paused ? "Resume" : "Pause")
                     Spacer()
@@ -162,12 +137,8 @@ struct MenuBarView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .buttonStyle(.plain)
-            .disabled(model.status != .playing && model.status != .paused && model.status != .loading)
-            Button("Close panel") { model.closePanel() }
-                .buttonStyle(.plain)
-            Button("Read Clipboard") { model.readClipboard() }
-                .buttonStyle(.plain)
+            MacButton(title: "Close panel") { model.closePanel() }
+            MacButton(title: "Read Clipboard") { model.readClipboard() }
         }
     }
 
@@ -177,7 +148,7 @@ struct MenuBarView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Open Accessibility Settings") { model.requestAccessibility() }
+            MacButton(title: "Open Accessibility Settings") { model.requestAccessibility() }
         }
     }
 

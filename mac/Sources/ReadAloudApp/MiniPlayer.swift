@@ -11,8 +11,7 @@ struct MiniPlayerView: View {
     var body: some View {
         let width = CGFloat(PanelMetrics.width)
         let collapsed = CGFloat(DockLayout.minimizedHeight)
-        let revealed = showCard ? extensionHeight : 0
-        let contentHeight = collapsed + revealed
+        let revealed = CGFloat(DockLayout.resolvedExtension(Double(extensionHeight), expanded: showCard))
         VStack(alignment: .leading, spacing: 0) {
             anchored
                 .frame(width: width, height: collapsed)
@@ -47,28 +46,40 @@ struct MiniPlayerView: View {
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: PanelMetrics.expandDuration), value: showCard)
         .animation(reduceMotion ? nil : .easeInOut(duration: PanelMetrics.expandDuration), value: revealed)
-        .onPreferenceChange(PanelExtensionHeightKey.self) { extensionHeight = $0 }
+        .onPreferenceChange(PanelExtensionHeightKey.self) { measured in
+            guard measured >= 40 else { return }
+            extensionHeight = measured
+        }
         .onHover { hovering in
             model.setPanelHovered(hovering)
         }
-        .onAppear {
-            Task { @MainActor in
-                model.noteDockHeight(contentHeight)
-            }
-        }
-        .onChange(of: contentHeight) { _, height in
-            Task { @MainActor in
-                model.noteDockHeight(height)
-            }
-        }
+        .onAppear { reportHeight() }
+        .onChange(of: extensionHeight) { _, _ in reportHeight() }
+        .onChange(of: showCard) { _, _ in reportHeight() }
+    }
+
+    /// SwiftUI is already on the main actor here. A `Task` hop was late, and
+    /// `animator().setFrame` on this borderless panel never committed, so the
+    /// window stayed 44pt while the card changed.
+    private func reportHeight() {
+        let extra = DockLayout.resolvedExtension(extensionHeight, expanded: showCard)
+        let height = DockLayout.chrome(expanded: showCard, extensionHeight: extra).height
+        model.noteDockHeight(CGFloat(height))
     }
 
     /// The top row is always the dock. Hover reveals the block under it.
     /// An access or error message is already extended so it can be read.
     private var showCard: Bool {
-        model.panelHovered
-            || model.accessNotice
-            || (model.status == .error && !model.message.isEmpty)
+        model.panelHovered || showingNotice
+    }
+
+    private var showingNotice: Bool {
+        ReadSurface.showsNotice(
+            status: model.status,
+            message: model.message,
+            access: model.accessNotice,
+            panelNotice: model.panelNotice
+        )
     }
 
     /// Same frames minimized and extended: sentence, rate, play, duration bar.
@@ -105,22 +116,19 @@ struct MiniPlayerView: View {
     }
 
     private var pillTransport: some View {
-        Button {
+        ClickControl(helpText: pillHelp, action: {
             if model.status == .loading {
                 model.stop()
             } else {
                 model.togglePlayPause()
             }
-        } label: {
+        }) {
             Image(systemName: pillSymbol)
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 28, height: 28)
                 .background(ReadAloudColor.accent, in: Circle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(pillHelp)
-        .help(pillHelp)
     }
 
     /// Opens under the anchored row. Nothing in here repeats that row's controls.
@@ -154,9 +162,7 @@ struct MiniPlayerView: View {
                 iconButton("stop.fill", help: "Stop") { model.stop() }
             }
             if model.showsReadAgain {
-                Button {
-                    model.readAgain()
-                } label: {
+                ClickControl(helpText: "Read again", action: { model.readAgain() }) {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.clockwise")
                         Text("Read again")
@@ -166,7 +172,6 @@ struct MiniPlayerView: View {
                     .frame(height: 28)
                     .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
-                .buttonStyle(.plain)
             }
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
@@ -187,19 +192,17 @@ struct MiniPlayerView: View {
                         }
                     }
                 }
-                Slider(
+                MacSlider(
                     value: Binding(get: { model.rate }, set: { model.setRate($0) }),
-                    in: PlaybackQueue.minimumRate...PlaybackQueue.maximumRate,
+                    range: PlaybackQueue.minimumRate...PlaybackQueue.maximumRate,
                     step: 0.05
                 )
             }
-            Picker("Voice", selection: Binding(get: { model.voiceId }, set: { model.setVoice($0) })) {
-                ForEach(model.voices) { voice in
-                    Text(voice.name).tag(voice.voiceId)
-                }
-            }
-            .pickerStyle(.menu)
-            .font(.system(size: 13, weight: .semibold))
+            MacPopup(
+                items: model.voices.map { ($0.voiceId, $0.name) },
+                selection: model.voiceId,
+                onSelect: { model.setVoice($0) }
+            )
             .frame(minHeight: 28)
         }
         .padding(16)
@@ -208,9 +211,7 @@ struct MiniPlayerView: View {
 
     /// 44pt is the hit target. The glyph stays small so the row still fits the shared width.
     private var closeButton: some View {
-        Button {
-            model.closePanel()
-        } label: {
+        ClickControl(helpText: "Close", action: { model.closePanel() }) {
             Image(systemName: "xmark")
                 .font(.system(size: 11, weight: .bold))
                 .frame(width: 28, height: 28)
@@ -218,13 +219,10 @@ struct MiniPlayerView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Close")
-        .help("Close")
     }
 
     private var followBlock: some View {
-        let notice = model.accessNotice || model.panelNotice || (model.status == .error && !model.message.isEmpty)
+        let notice = showingNotice
         return Group {
             if notice {
                 Text(model.message.isEmpty ? " " : model.message)
@@ -251,15 +249,12 @@ struct MiniPlayerView: View {
     }
 
     private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        ClickControl(helpText: help, action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
                 .frame(width: 28, height: 28)
                 .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(help)
     }
 
     private var titleText: String {
@@ -271,7 +266,7 @@ struct MiniPlayerView: View {
             excerpt: model.excerpt,
             title: model.title,
             notice: model.message,
-            showingNotice: model.accessNotice || model.panelNotice || (model.status == .error && !model.message.isEmpty)
+            showingNotice: showingNotice
         )
     }
 
@@ -332,7 +327,7 @@ private struct SpeedChip: View {
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        ClickControl(action: action) {
             Text(title)
                 .font(.system(size: 12, weight: .semibold))
                 .monospacedDigit()
@@ -341,8 +336,7 @@ private struct SpeedChip: View {
                 .foregroundStyle(selected ? Color.white : Color.primary)
                 .background(selected ? ReadAloudColor.accent : Color.primary.opacity(0.08), in: Capsule())
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : .isButton)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -356,6 +350,7 @@ final class MiniPlayerController {
     /// screen, and that button's main-actor check crashed.
     private var contentHeight = CGFloat(PanelMetrics.pillHeight)
     private let keys = PanelKeyMonitor()
+    private let frames = FrameAnimator()
 
     func noteHover(_ hovering: Bool) {
         keys.isHovered = hovering
@@ -389,7 +384,10 @@ final class MiniPlayerController {
 
     func setVisible(_ visible: Bool, model: AppModel) {
         keys.isVisible = visible
-        if !visible { keys.isKey = false }
+        if !visible {
+            keys.isKey = false
+            frames.stop()
+        }
         if visible {
             let panel = ensurePanel(model: model)
             let firstShow = !positioned
@@ -413,7 +411,10 @@ final class MiniPlayerController {
         let width = CGFloat(PanelMetrics.width)
         let height = CGFloat(PanelMetrics.pillHeight)
         let host = ClearHostingView(rootView: AnyView(MiniPlayerView().environmentObject(model)))
-        host.sizingOptions = [.intrinsicContentSize]
+        // Intrinsic sizing laid the card out at its full height and AppKit
+        // centered that tall view in the 44pt pill. Lay out to the panel frame
+        // instead, and grow the panel to match.
+        host.sizingOptions = []
         host.wantsLayer = true
         host.layer?.isOpaque = false
         host.layer?.backgroundColor = NSColor.clear.cgColor
@@ -452,42 +453,33 @@ final class MiniPlayerController {
         return panel
     }
 
-    /// SwiftUI reports the height it laid out. Apply it on the main actor;
-    /// a GCD hop from `invalidateIntrinsicContentSize` never ran, because this
-    /// view is not in Auto Layout, and it called main-actor code with no executor.
+    /// SwiftUI reports the height it laid out. Apply it on the main actor.
+    /// The live frame is what matters: `animator().setFrame` on a borderless
+    /// non-key panel drops the change and the next call used to treat it as done.
     func noteContentHeight(_ height: CGFloat) {
         let next = height.isFinite
             ? max(CGFloat(PanelMetrics.pillHeight), height)
             : CGFloat(PanelMetrics.pillHeight)
-        let changed = abs(next - contentHeight) > 0.5
         contentHeight = next
-        guard changed, let panel, panel.isVisible else { return }
+        guard let panel, panel.isVisible else { return }
+        guard DockPin.needsFrameChange(frameHeight: Double(panel.frame.height), targetHeight: Double(next))
+            || abs(panel.frame.width - CGFloat(PanelMetrics.width)) > 1 else { return }
         let jump = abs(panel.frame.height - next) > 8
         fit(panel, animated: positioned && jump)
     }
 
     /// Keeps the left and right edges fixed. Only the height changes, and it
-    /// eases unless Reduce Motion is on.
+    /// eases unless Reduce Motion is on. Each step calls `setFrame` directly.
     private func fit(_ panel: NSPanel, animated: Bool) {
         let width = CGFloat(PanelMetrics.width)
         let height = max(CGFloat(PanelMetrics.pillHeight), contentHeight)
         let frame = placedFrame(panel: panel, width: width, height: height)
-        if abs(panel.frame.width - width) < 1 && abs(panel.frame.height - height) < 1 {
+        if !DockPin.needsFrameChange(frameHeight: Double(panel.frame.height), targetHeight: Double(height)),
+           abs(panel.frame.width - width) < 1 {
             return
         }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if animated && !reduceMotion {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = PanelMetrics.expandDuration
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                panel.animator().setFrame(frame, display: true)
-            } completionHandler: {
-                panel.invalidateShadow()
-            }
-        } else {
-            panel.setFrame(frame, display: true)
-            panel.invalidateShadow()
-        }
+        frames.start(panel: panel, to: frame, animated: animated && !reduceMotion)
     }
 
     private func place(_ panel: NSPanel) {
@@ -518,6 +510,78 @@ final class MiniPlayerController {
         let bounds = PanelRect(x: visible.minX, y: visible.minY, width: visible.width, height: visible.height)
         let fitted = PanelPlacement.fitted(current: current, visible: bounds, width: Double(width), height: Double(height))
         return NSRect(x: fitted.x, y: fitted.y, width: fitted.width, height: fitted.height)
+    }
+}
+
+/// Eases a panel frame by calling `setFrame` on each tick.
+///
+/// `animator().setFrame` does not commit on a borderless panel that is not key,
+/// so the dock stayed 44pt while the card inside it changed. This type is not
+/// isolated to the main actor: the timer fires on the main thread and only
+/// touches the panel.
+private final class FrameAnimator {
+    private weak var panel: NSPanel?
+    private var from = NSRect.zero
+    private var to = NSRect.zero
+    private var began = 0.0
+    private var timer: Timer?
+    private var destination = NSRect.zero
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    func start(panel: NSPanel, to target: NSRect, animated: Bool) {
+        if let timer, timer.isValid, nearly(destination, target), self.panel === panel {
+            return
+        }
+        stop()
+        self.panel = panel
+        destination = target
+        guard animated else {
+            panel.setFrame(target, display: true)
+            panel.invalidateShadow()
+            return
+        }
+        from = panel.frame
+        to = target
+        began = CACurrentMediaTime()
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
+            self?.tick(timer)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func tick(_ timer: Timer) {
+        guard let panel else {
+            timer.invalidate()
+            self.timer = nil
+            return
+        }
+        let raw = min(1, (CACurrentMediaTime() - began) / PanelMetrics.expandDuration)
+        let eased = raw * raw * (3 - 2 * raw)
+        let rect = NSRect(
+            x: from.minX + (to.minX - from.minX) * eased,
+            y: from.minY + (to.minY - from.minY) * eased,
+            width: from.width + (to.width - from.width) * eased,
+            height: from.height + (to.height - from.height) * eased
+        )
+        panel.setFrame(rect, display: true)
+        if raw >= 1 {
+            panel.setFrame(to, display: true)
+            panel.invalidateShadow()
+            timer.invalidate()
+            self.timer = nil
+        }
+    }
+
+    private func nearly(_ lhs: NSRect, _ rhs: NSRect) -> Bool {
+        abs(lhs.height - rhs.height) < 0.5
+            && abs(lhs.width - rhs.width) < 0.5
+            && abs(lhs.minX - rhs.minX) < 0.5
+            && abs(lhs.minY - rhs.minY) < 0.5
     }
 }
 

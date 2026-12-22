@@ -31,6 +31,7 @@ final class AppModel: ObservableObject {
     @Published var clipboardFallback: Bool
     @Published var hasAPIKey = false
     @Published var usingEnvironmentKey = false
+    @Published var apiKeyPhase: ApiKeyTestPhase = .idle
     @Published var hotkey: Hotkey
     @Published var showsReadAgain = false
     @Published var panelHovered = false
@@ -63,6 +64,8 @@ final class AppModel: ObservableObject {
     private var scrubbing = false
     private var preparingTitle = ""
     private var preparingApp = ""
+    private var preparingWatch: Task<Void, Never>?
+    private var apiKeyTestGeneration = 0
     private var notice = ""
     private var clock: Timer?
     private var started = false
@@ -358,8 +361,35 @@ final class AppModel: ObservableObject {
 
     func removeAPIKey() {
         KeychainStore.delete()
+        apiKeyTestGeneration += 1
+        apiKeyPhase = .idle
         refreshCredentialFlag()
         publish()
+    }
+
+    /// Checks the typed key, or the saved one when the field is empty.
+    /// The key is sent once and never stored in `apiKeyPhase` or the log.
+    func testAPIKey(_ typed: String) {
+        apiKeyTestGeneration += 1
+        let generation = apiKeyTestGeneration
+        let decision = ApiKeyTest.start(typedKey: typed, savedKey: credential())
+        apiKeyPhase = decision.phase
+        guard let key = decision.key else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await self.client.listVoices(apiKey: key)
+                guard self.apiKeyTestGeneration == generation else { return }
+                self.apiKeyPhase = ApiKeyTest.finish(error: nil, secrets: [key])
+            } catch is CancellationError {
+                return
+            } catch {
+                guard self.apiKeyTestGeneration == generation else { return }
+                let text = Redactor.publicError(error, secrets: [key])
+                self.apiKeyPhase = ApiKeyTest.finish(error: error, secrets: [key])
+                SafeLog.error(text, secrets: [key])
+            }
+        }
     }
 
     func openSettings() {
@@ -666,10 +696,12 @@ final class AppModel: ObservableObject {
     }
 
     private func publish() {
-        if panel.mode == .preparing {
+        if ReadSurface.keepsPreparingPlaceholder(mode: panel.mode, status: queue.status) {
             publishPreparing()
             return
         }
+        preparingWatch?.cancel()
+        preparingWatch = nil
         status = queue.status
         title = queue.title
         sourceApp = queue.sourceApp
@@ -846,10 +878,10 @@ final class AppModel: ObservableObject {
         status = .loading
         title = preparingTitle
         sourceApp = preparingApp
-        excerpt = "Reading the front window…"
+        excerpt = ReadSurface.preparingExcerpt
         message = ""
         progress = 0
-        chunkLabel = "Reading…"
+        chunkLabel = ReadSurface.preparingLabel
         timeLeft = ""
         showsReadAgain = false
         panelHovered = panel.hovering
@@ -883,6 +915,18 @@ final class AppModel: ObservableObject {
         notice = ""
         panel.beginPreparing()
         publish()
+        armPreparingWatch()
+    }
+
+    /// A lookup that never returns used to leave the dock on "Reading…" with no audio and no error.
+    private func armPreparingWatch() {
+        preparingWatch?.cancel()
+        preparingWatch = Task { [weak self] in
+            let seconds = ReadSurface.lookupTimeoutSeconds
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard let self, self.panel.mode == .preparing else { return }
+            self.showOnPanel(ReadSurface.lookupTimeoutMessage)
+        }
     }
 
     private func showOnPanel(_ text: String) {
