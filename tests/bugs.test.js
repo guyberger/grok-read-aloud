@@ -5838,7 +5838,7 @@ describe("clips and labels from the 20261222 fuzz", { skip }, () => {
     assert.equal(gap !== null && /\s/u.test(gap), true, JSON.stringify(gap));
   });
 
-  test(SHIFT_LABEL_BUG, { todo: true }, async () => {
+  test(SHIFT_LABEL_BUG, async () => {
     const html = `<article><style>
       .rot::before { content: " ROTWORD"; display: inline-block; transform: translateX(-4000px) rotate(12deg); }
       .after::after { content: " ROTAFTER"; display: inline-block; transform: translateY(-4000px) rotate(8deg); }
@@ -5901,7 +5901,7 @@ describe("clips and labels from the 20261222 fuzz", { skip }, () => {
     }
   });
 
-  test(INDENT_WRAP_BUG, { todo: true }, async () => {
+  test(INDENT_WRAP_BUG, async () => {
     const html = `<article><style>
       .wrap::before { content: " INDWRAP"; display: inline-block; width: 80px; overflow: hidden; text-indent: -9999px; }
       .after::after { content: " INDAFTER"; display: inline-block; width: 80px; overflow: hidden; text-indent: -9999px; }

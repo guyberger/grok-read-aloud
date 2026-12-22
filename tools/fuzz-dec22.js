@@ -449,7 +449,6 @@ export function dec22Scenarios(ctx) {
     },
     {
       name: "dec22-shift-label",
-      bug: "A generated label shifted off the page by a turn or a scale is spoken",
       repeats: 2,
       async run(repeat) {
         const { playing, text } = await readPage("dec22-shift.html");
@@ -463,8 +462,8 @@ export function dec22Scenarios(ctx) {
         const path = save(`dec22-shift-label-${repeat}.json`, {
           seed: SEED, status: playing.status, leaked, apart, spoken: text.slice(0, 800), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === SHIFT_LEAK.length
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !has(text, "PUREWORD")
           && !has(text, "ELROT")
           && !has(text, "SCALE0")
@@ -472,9 +471,9 @@ export function dec22Scenarios(ctx) {
           && apart
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "read the turned labels and left the pure shift and the element"
+          ok,
+          detail: ok
+            ? "left the turned labels unspoken and kept the words beside them apart"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} pure ${has(text, "PUREWORD")} el ${has(text, "ELROT")} apart ${apart}`,
           evidence: path,
         };
@@ -482,7 +481,6 @@ export function dec22Scenarios(ctx) {
     },
     {
       name: "dec22-indent-wrap",
-      bug: "A generated label indented out of its clip is spoken when the line can wrap",
       repeats: 2,
       async run(repeat) {
         const { playing, text } = await readPage("dec22-indent.html");
@@ -496,17 +494,17 @@ export function dec22Scenarios(ctx) {
         const path = save(`dec22-indent-wrap-${repeat}.json`, {
           seed: SEED, status: playing.status, leaked, apart, spoken: text.slice(0, 700), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === INDENT_LEAK.length
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !has(text, "NOWWORD")
           && !has(text, "ELIND")
           && has(text, "SEENWORD")
           && apart
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "read the wrapping indents and left the nowrap label and the element"
+          ok,
+          detail: ok
+            ? "left the wrapping indents unspoken and kept the words beside them apart"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} now ${has(text, "NOWWORD")} el ${has(text, "ELIND")} apart ${apart}`,
           evidence: path,
         };
