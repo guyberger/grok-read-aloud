@@ -5752,7 +5752,7 @@ describe("clips and labels from the 20261222 fuzz", { skip }, () => {
     assert.match(text, /COVERCLIP/);
   });
 
-  test(SVG_MISS_BUG, { todo: true }, async () => {
+  test(SVG_MISS_BUG, async () => {
     const html = `<article>
       <svg width="0" height="0"><defs>
         <clipPath id="g0"><g><rect width="0" height="0"/></g></clipPath>
@@ -5800,7 +5800,7 @@ describe("clips and labels from the 20261222 fuzz", { skip }, () => {
     assert.equal(text.includes("PXHALF"), false, text.slice(0, 240));
   });
 
-  test(PIXEL_INSET_BUG, { todo: true }, async () => {
+  test(PIXEL_INSET_BUG, async () => {
     const html = `<article><style>
       .line { clip-path: inset(40px); }
       .tall { clip-path: inset(40px); }
