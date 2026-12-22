@@ -351,7 +351,6 @@ export function dec22Scenarios(ctx) {
   return [
     {
       name: "dec22-path-curve",
-      bug: "A path() of quadratics, smooth curves, or arcs with no area is still read aloud",
       repeats: 2,
       async run(repeat) {
         const { playing, text } = await readPage("dec22-path.html");
@@ -360,17 +359,17 @@ export function dec22Scenarios(ctx) {
         const path = save(`dec22-path-curve-${repeat}.json`, {
           seed: SEED, status: playing.status, leaked, spoken: text.slice(0, 900), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === PATH_LEAK.length
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && has(text, "QAREA")
           && has(text, "ARCAREA")
           && !has(text, "CUBIC0")
           && !has(text, "PATHZ")
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "read the empty curves and left the cubic point and the covering curves"
+          ok,
+          detail: ok
+            ? "left the empty curves unspoken and read the curves with area"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} area ${has(text, "QAREA")} cubic ${has(text, "CUBIC0")}`,
           evidence: path,
         };
@@ -378,7 +377,6 @@ export function dec22Scenarios(ctx) {
     },
     {
       name: "dec22-shape-curve",
-      bug: "A shape() curve, smooth, or arc with no area is still read aloud",
       repeats: 2,
       async run(repeat) {
         const { playing, text } = await readPage("dec22-shape.html");
@@ -387,15 +385,15 @@ export function dec22Scenarios(ctx) {
         const path = save(`dec22-shape-curve-${repeat}.json`, {
           seed: SEED, status: playing.status, leaked, spoken: text.slice(0, 800), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === SHAPE_LEAK.length
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && has(text, "SHAREA")
           && !has(text, "SHLINE")
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "read the empty shape curves and left the line and the covering curve"
+          ok,
+          detail: ok
+            ? "left the empty shape curves unspoken and read the covering curve"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} area ${has(text, "SHAREA")} line ${has(text, "SHLINE")}`,
           evidence: path,
         };

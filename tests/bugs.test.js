@@ -5667,7 +5667,7 @@ describe("clips and labels from the 20261222 fuzz", { skip }, () => {
     assert.equal(text.includes("PATHZ"), false, text.slice(0, 240));
   });
 
-  test(PATH_CURVE_BUG, { todo: true }, async () => {
+  test(PATH_CURVE_BUG, async () => {
     const html = `<article><style>
       .q { clip-path: path("M0 0 Q0 0 0 0 Z"); }
       .qb::before { content: " QBEFORE"; clip-path: path("M0 0 Q0 0 0 0 Z"); }
@@ -5708,7 +5708,7 @@ describe("clips and labels from the 20261222 fuzz", { skip }, () => {
     assert.equal(text.includes("SHLINE"), false, text.slice(0, 240));
   });
 
-  test(SHAPE_CURVE_BUG, { todo: true }, async () => {
+  test(SHAPE_CURVE_BUG, async () => {
     const html = `<article><style>
       .c { clip-path: shape(from 0px 0px, curve to 0px 0px with 0px 0px / 0px 0px, close); }
       .b::before { content: " SHBEFORE"; clip-path: shape(from 0px 0px, curve to 0px 0px with 0px 0px / 0px 0px, close); }
