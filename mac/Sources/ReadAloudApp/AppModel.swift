@@ -58,6 +58,9 @@ final class AppModel: ObservableObject {
     private var audio: [Int: PreparedAudio] = [:]
     private var loadedIndex: Int?
     private var pendingSeek: (index: Int, fraction: Double)?
+    /// The duration bar is following the pointer. The playhead clock must not
+    /// paint over that position until the scrub is committed.
+    private var scrubbing = false
     private var preparingTitle = ""
     private var preparingApp = ""
     private var notice = ""
@@ -246,11 +249,20 @@ final class AppModel: ObservableObject {
         cancelFetches()
         audio.removeAll()
         pendingSeek = nil
+        scrubbing = false
         apply(PanelClose.apply(clock: &panel, queue: &queue))
+    }
+
+    /// The bar follows the pointer. The audio moves when the scrub ends.
+    func previewJump(progress value: Double) {
+        guard ClickToJump.isActive(status: status) else { return }
+        scrubbing = true
+        progress = min(0.999, max(0, value))
     }
 
     /// Click-to-jump. Ignored unless the read is loading or playing.
     func jumpTo(progress value: Double) {
+        scrubbing = false
         let effect = queue.seek(toProgress: value)
         guard effect.accepted else { return }
         apply(effect)
@@ -504,7 +516,7 @@ final class AppModel: ObservableObject {
                 player.resume()
             }
         case .none:
-            if let pending = pendingSeek, pending.index == queue.index {
+            if let pending = pendingSeek, pending.index == queue.index, player.hasListeningAudio {
                 player.seek(to: pending.fraction)
                 pendingSeek = nil
             }
@@ -659,9 +671,11 @@ final class AppModel: ObservableObject {
         voiceId = queue.voiceId
         language = queue.language
         chunkLabel = queue.chunkLabel
-        let fraction = loadedIndex == queue.index ? player.fraction : 0
+        let fraction = displayedFraction()
         excerpt = followExcerpt(fraction: fraction)
-        progress = queue.progress(fraction: fraction)
+        if !scrubbing {
+            progress = queue.progress(fraction: fraction)
+        }
         timeLeft = queue.timeLeft(fraction: fraction)
         notePanel()
         if panel.mode == .accessPrompt && !notice.isEmpty {
@@ -693,9 +707,18 @@ final class AppModel: ObservableObject {
         )
     }
 
+    private func displayedFraction() -> Double {
+        let pending = pendingSeek?.index == queue.index ? pendingSeek?.fraction : nil
+        return DockProgress.displayed(
+            playhead: player.fraction,
+            pending: pending,
+            playheadReady: loadedIndex == queue.index
+        )
+    }
+
     private func refreshClock() {
-        guard status == .playing else { return }
-        let fraction = player.fraction
+        guard status == .playing, !scrubbing else { return }
+        let fraction = displayedFraction()
         excerpt = followExcerpt(fraction: fraction)
         forwardHighlight(fraction: fraction)
         progress = queue.progress(fraction: fraction)
@@ -846,6 +869,7 @@ final class AppModel: ObservableObject {
         audio.removeAll()
         loadedIndex = nil
         pendingSeek = nil
+        scrubbing = false
         player.stop()
         _ = queue.stop()
         preparingTitle = title

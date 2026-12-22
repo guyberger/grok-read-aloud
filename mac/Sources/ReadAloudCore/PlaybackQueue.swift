@@ -263,10 +263,9 @@ public struct PlaybackQueue: Equatable, Sendable {
     public mutating func seek(toProgress progress: Double) -> QueueEffect {
         guard ClickToJump.isActive(status: status) else { return .ignored }
         guard !chunks.isEmpty else { return .ignored }
-        let clamped = min(0.999, max(0, progress))
-        let scaled = clamped * Double(chunks.count)
-        let target = min(chunks.count - 1, Int(scaled))
-        let local = min(0.999, max(0, scaled - Double(target)))
+        let spot = ReadProgress.locate(progress: progress, count: chunks.count, durations: durations)
+        let target = spot.index
+        let local = spot.fraction
         if target == index {
             return QueueEffect(accepted: true, engine: .none, fetchIndexes: fetchIndexes, seekFraction: local)
         }
@@ -293,9 +292,7 @@ public struct PlaybackQueue: Equatable, Sendable {
     }
 
     public func progress(fraction: Double) -> Double {
-        guard !chunks.isEmpty else { return 0 }
-        let clamped = min(1, max(0, fraction))
-        return min(1, (Double(index) + clamped) / Double(chunks.count))
+        ReadProgress.progress(index: index, fraction: fraction, count: chunks.count, durations: durations)
     }
 
     /// Seconds of listening left, or nil before the first chunk's duration is known.

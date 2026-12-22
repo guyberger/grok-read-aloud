@@ -1,3 +1,4 @@
+import AppKit
 import ReadAloudCore
 import SwiftUI
 
@@ -31,9 +32,14 @@ struct FollowSentence: View {
 }
 
 /// The shared progress bar. A click seeks only while loading or playing.
+///
+/// The hit target is an AppKit view. A SwiftUI drag on this panel never sees
+/// the mouse: the borderless window treats the background as a drag, so the
+/// gesture ends without a jump and the bar appears dead.
 struct ScrubBar: View {
     var progress: Double
     var active: Bool
+    var onPreview: ((Double) -> Void)? = nil
     var onJump: (Double) -> Void
 
     var body: some View {
@@ -44,20 +50,69 @@ struct ScrubBar: View {
                 Capsule()
                     .fill(ReadAloudColor.accent)
                     .frame(width: max(0, proxy.size.width * min(1, max(0, progress))), height: 5)
+                ScrubCatcher(active: active, onPreview: onPreview, onJump: onJump)
             }
             .frame(maxHeight: .infinity, alignment: .center)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onEnded { value in
-                        guard active, proxy.size.width > 0 else { return }
-                        let fraction = min(0.999, max(0, value.location.x / proxy.size.width))
-                        onJump(fraction)
-                    }
-            )
         }
         .frame(height: 14)
         .accessibilityLabel("Reading progress")
         .help(active ? "Jump to this point" : "")
+    }
+}
+
+/// Claims the mouse so a scrub is not turned into a window drag.
+private struct ScrubCatcher: NSViewRepresentable {
+    var active: Bool
+    var onPreview: ((Double) -> Void)?
+    var onJump: (Double) -> Void
+
+    func makeNSView(context: Context) -> ScrubHitView {
+        let view = ScrubHitView()
+        view.onPreview = onPreview
+        view.onCommit = onJump
+        view.scrubbingEnabled = active
+        return view
+    }
+
+    func updateNSView(_ view: ScrubHitView, context: Context) {
+        view.onPreview = onPreview
+        view.onCommit = onJump
+        view.scrubbingEnabled = active
+    }
+}
+
+private final class ScrubHitView: NSView {
+    var scrubbingEnabled = false
+    var onPreview: ((Double) -> Void)?
+    var onCommit: (Double) -> Void = { _ in }
+
+    override var isOpaque: Bool { false }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        bounds.contains(point) ? self : nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        scrub(event, commit: false)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        scrub(event, commit: false)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        scrub(event, commit: true)
+    }
+
+    private func scrub(_ event: NSEvent, commit: Bool) {
+        guard scrubbingEnabled, bounds.width > 1 else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let fraction = min(0.999, max(0, point.x / bounds.width))
+        if commit {
+            onCommit(fraction)
+        } else {
+            onPreview?(fraction)
+        }
     }
 }

@@ -12,6 +12,9 @@ final class ReadAloudPanel: NSPanel {
 /// Hosting view with no rectangular fill of its own. The panel material sits
 /// behind it; an opaque hosting layer is the light square outside the capsule.
 final class ClearHostingView<Content: View>: NSHostingView<Content> {
+    /// The dock's revealed block changes the ideal height after the first layout.
+    var onIntrinsicChange: (() -> Void)?
+
     override var isOpaque: Bool { false }
 
     override func viewDidMoveToWindow() {
@@ -19,6 +22,14 @@ final class ClearHostingView<Content: View>: NSHostingView<Content> {
         wantsLayer = true
         layer?.isOpaque = false
         layer?.backgroundColor = NSColor.clear.cgColor
+    }
+
+    override func invalidateIntrinsicContentSize() {
+        super.invalidateIntrinsicContentSize()
+        let callback = onIntrinsicChange
+        DispatchQueue.main.async {
+            callback?()
+        }
     }
 }
 
