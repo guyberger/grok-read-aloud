@@ -12,39 +12,53 @@ struct SettingsView: View {
             Section("xAI API key") {
                 SecureField("API key", text: $apiKey)
                 HStack {
-                    Button("Save key") {
+                    MacButton(title: "Save key", enabled: !typedKey.isEmpty) {
                         model.saveAPIKey(apiKey)
                         apiKey = ""
                     }
-                    .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("Remove key") { model.removeAPIKey() }
-                        .disabled(!model.hasAPIKey || model.usingEnvironmentKey)
+                    MacButton(title: "Remove key", enabled: model.hasAPIKey && !model.usingEnvironmentKey) {
+                        model.removeAPIKey()
+                    }
+                    MacButton(title: "Test API key", enabled: !testingKey) {
+                        model.testAPIKey(apiKey)
+                    }
+                    if testingKey {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
                 }
                 Text(keyStatus)
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                if !apiKeyResult.isEmpty {
+                    Text(apiKeyResult)
+                        .font(.callout)
+                        .foregroundStyle(apiKeyFailed ? Color.red : Color.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text("The key is stored in the Keychain. It is not shown again, and it never appears in an error.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
             Section("Voice") {
-                Picker("Voice", selection: Binding(get: { model.voiceId }, set: { model.setVoice($0) })) {
-                    ForEach(model.voices) { voice in
-                        Text(voice.name).tag(voice.voiceId)
-                    }
+                MacPopup(
+                    items: model.voices.map { ($0.voiceId, $0.name) },
+                    selection: model.voiceId,
+                    onSelect: { model.setVoice($0) }
+                )
+                MacPopup(
+                    items: VoiceCatalog.languages.map { ($0.code, $0.label) },
+                    selection: model.language,
+                    onSelect: { model.setLanguage($0) }
+                )
+                MacButton(title: "Refresh voices", enabled: model.hasAPIKey) {
+                    model.refreshVoices(reportError: true)
                 }
-                Picker("Language", selection: Binding(get: { model.language }, set: { model.setLanguage($0) })) {
-                    ForEach(VoiceCatalog.languages) { language in
-                        Text(language.label).tag(language.code)
-                    }
-                }
-                Button("Refresh voices") { model.refreshVoices(reportError: true) }
-                    .disabled(!model.hasAPIKey)
                 HStack {
                     Text("Default speed")
-                    Slider(
+                    MacSlider(
                         value: Binding(get: { model.rate }, set: { model.setRate($0) }),
-                        in: PlaybackQueue.minimumRate...PlaybackQueue.maximumRate,
+                        range: PlaybackQueue.minimumRate...PlaybackQueue.maximumRate,
                         step: 0.05
                     )
                     Text(RateLabel.text(model.rate))
@@ -56,7 +70,7 @@ struct SettingsView: View {
                 HStack {
                     Text(listening ? "Press a shortcut…" : model.hotkey.display)
                     Spacer()
-                    Button(listening ? "Cancel" : "Change") {
+                    MacButton(title: listening ? "Cancel" : "Change") {
                         listening.toggle()
                     }
                 }
@@ -69,8 +83,8 @@ struct SettingsView: View {
                 }
             }
             Section("Reading") {
-                Toggle(
-                    "If Accessibility returns nothing, copy the selection",
+                MacToggle(
+                    title: "If Accessibility returns nothing, copy the selection",
                     isOn: Binding(get: { model.clipboardFallback }, set: { model.setClipboardFallback($0) })
                 )
                 Text("Off unless you turn it on. The clipboard is restored afterwards. Read Clipboard in the menu reads whatever is already copied.")
@@ -80,7 +94,7 @@ struct SettingsView: View {
             Section("Accessibility") {
                 Text(model.accessibilityTrusted ? "Accessibility access is on." : "Accessibility access is off.")
                     .foregroundStyle(.secondary)
-                Button("Open Accessibility Settings") { model.requestAccessibility() }
+                MacButton(title: "Open Accessibility Settings") { model.requestAccessibility() }
                 Text("System Settings → Privacy & Security → Accessibility. Turn on Read Aloud, then try the shortcut again.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -95,6 +109,24 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 460, height: 560)
         .padding(8)
+    }
+
+    private var typedKey: String {
+        apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var testingKey: Bool {
+        if case .testing = model.apiKeyPhase { return true }
+        return false
+    }
+
+    private var apiKeyFailed: Bool {
+        if case .failed = model.apiKeyPhase { return true }
+        return false
+    }
+
+    private var apiKeyResult: String {
+        ApiKeyTest.message(for: model.apiKeyPhase)
     }
 
     private var keyStatus: String {

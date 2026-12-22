@@ -9,6 +9,25 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
+# Drop LC_RPATH entries that point at an Xcode toolchain. The app must load
+# /usr/lib/swift/libswift_Concurrency.dylib, not a second copy from the toolchain.
+strip_toolchain_rpaths() {
+  local bin="$1"
+  local rpaths rpath
+  rpaths="$(otool -l "$bin" | awk '
+    $1 == "cmd" && $2 == "LC_RPATH" { want = 1; next }
+    want && $1 == "path" { print $2; want = 0 }
+  ')"
+  while IFS= read -r rpath; do
+    [[ -z "$rpath" ]] && continue
+    case "$rpath" in
+      *Xcode*.app*|*Toolchains*|*swift-*)
+        install_name_tool -delete_rpath "$rpath" "$bin"
+        ;;
+    esac
+  done <<< "$rpaths"
+}
+
 # shellcheck source=tools/sign-identity.sh
 source "$ROOT/tools/sign-identity.sh"
 
@@ -26,6 +45,12 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/ReadAloudApp" "$APP/Contents/MacOS/Read Aloud"
 cp "$ROOT/Support/Info.plist" "$APP/Contents/Info.plist"
 chmod +x "$APP/Contents/MacOS/Read Aloud"
+
+# SwiftPM records the Xcode toolchain as an rpath. Loading that copy of
+# libswift_Concurrency beside the OS one makes SwiftUI's MainActor.assumeIsolated
+# fault (SIGSEGV at 0x30) when a button click arrives from AppKit. Keep the
+# system runtime and drop toolchain rpaths before signing.
+strip_toolchain_rpaths "$APP/Contents/MacOS/Read Aloud"
 
 if ! command -v codesign >/dev/null 2>&1; then
   echo "codesign is not on PATH. The app was assembled at: $APP" >&2

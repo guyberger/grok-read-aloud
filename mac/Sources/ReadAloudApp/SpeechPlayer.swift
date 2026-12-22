@@ -183,7 +183,11 @@ final class SpeechPlayer {
         renderBaselineHost = playerNode.lastRenderTime?.hostTime
         try connect(format: format)
         if !engine.isRunning {
+            engine.prepare()
             try engine.start()
+        }
+        if !engine.isRunning {
+            throw PlayerError.engine
         }
         playerNode.scheduleBuffer(buffer, at: nil, options: []) { [weak self] in
             Task { @MainActor in
@@ -197,7 +201,16 @@ final class SpeechPlayer {
     }
 
     private func connect(format: AVAudioFormat) throws {
+        // A menu-bar app's mixer stays silent until the output device is open.
+        // Referencing the output node does that. Connecting it when nothing
+        // else has is what actually reaches the speakers.
+        let output = engine.outputNode
+        engine.mainMixerNode.outputVolume = 1
+        playerNode.volume = 1
         if connectedFormat?.sampleRate == format.sampleRate && connectedFormat?.channelCount == format.channelCount {
+            if engine.outputConnectionPoints(for: engine.mainMixerNode, outputBus: 0).isEmpty {
+                engine.connect(engine.mainMixerNode, to: output, format: nil)
+            }
             return
         }
         if engine.isRunning { engine.stop() }
@@ -207,6 +220,9 @@ final class SpeechPlayer {
             engine.disconnectNodeOutput(playerNode)
         }
         engine.connect(playerNode, to: engine.mainMixerNode, format: format)
+        if engine.outputConnectionPoints(for: engine.mainMixerNode, outputBus: 0).isEmpty {
+            engine.connect(engine.mainMixerNode, to: output, format: nil)
+        }
         connectedFormat = format
     }
 
@@ -246,8 +262,14 @@ final class SpeechPlayer {
 
 enum PlayerError: LocalizedError {
     case undecodable
+    case engine
 
     var errorDescription: String? {
-        "The audio for this part could not be played."
+        switch self {
+        case .undecodable:
+            return "The audio for this part could not be played."
+        case .engine:
+            return "The audio engine didn't start."
+        }
     }
 }

@@ -62,6 +62,17 @@ public enum DockLayout {
     public static let lineHeight = 20.0
     public static let scrubHeight = 14.0
     public static let lineToScrub = 2.0
+    /// Used when hover opens the card before SwiftUI has measured it.
+    /// A zero measurement used to leave the window at 44pt with the card clipped inside it.
+    public static let fallbackExtension = 400.0
+
+    /// The block under the dock. A measurement that has not landed yet still
+    /// opens the card, so the window cannot stay pill-height while the content changes.
+    public static func resolvedExtension(_ measured: Double, expanded: Bool) -> Double {
+        guard expanded else { return 0 }
+        guard measured.isFinite, measured >= 40 else { return fallbackExtension }
+        return measured
+    }
 
     public static func chrome(
         expanded: Bool,
@@ -130,5 +141,25 @@ public enum DockCopy {
         case .idle, .error:
             return false
         }
+    }
+}
+
+/// Where a card taller than its window sits, and when the window still has to move.
+///
+/// AppKit's origin is the bottom-left and y grows upward. Pinning the child to
+/// the top keeps the reading line in the pill. Centering it (`(host - child) / 2`)
+/// is what put "Reading…" and the transport buttons in the 44pt slice.
+public enum DockPin {
+    public static func topOriginY(childHeight: Double, hostHeight: Double) -> Double {
+        guard childHeight.isFinite, hostHeight.isFinite, hostHeight > 0 else { return 0 }
+        if childHeight <= hostHeight + 0.5 { return 0 }
+        return hostHeight - childHeight
+    }
+
+    /// Compare the live window, not the last height that was requested.
+    /// A frame the animator dropped used to look applied and then never retry.
+    public static func needsFrameChange(frameHeight: Double, targetHeight: Double) -> Bool {
+        guard frameHeight.isFinite, targetHeight.isFinite else { return true }
+        return abs(frameHeight - targetHeight) > 0.5
     }
 }
