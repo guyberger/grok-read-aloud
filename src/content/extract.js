@@ -3302,6 +3302,46 @@
     return white === "nowrap" || white === "pre";
   }
 
+  /** The width of generated glyphs in `style`'s font, or null when it cannot be measured. */
+  function generatedWidth(style, text) {
+    const ctx = channelContextOf();
+    if (!ctx || text == null) return null;
+    const font = style.font;
+    if (!font) return null;
+    ctx.font = font;
+    const width = ctx.measureText(String(text)).width;
+    return Number.isFinite(width) ? width : null;
+  }
+
+  /**
+   * Whether a wrapping indent still leaves every glyph outside the clip.
+   *
+   * `text-indent` only shifts the first line. A line that can wrap stays
+   * when the run is long enough to come back into the box. A label shorter
+   * than the indent never gets there, and the box itself stays in the line.
+   * `nowrap` is already decided by `pseudoIndentHides`.
+   */
+  function pseudoWrapIndentHides(style, text) {
+    const white = style.whiteSpace || "";
+    if (white === "nowrap" || white === "pre") return false;
+    if (style.overflowX !== "hidden" && style.overflowX !== "clip") return false;
+    const width = cssPx(style.width);
+    if (width === null || width <= 0) return false;
+    const indent = largeIndent(style.textIndent, width);
+    if (!indent || !indent.negative) return false;
+    const token = (style.textIndent || "").trim().split(/\s+/)[0] || "";
+    let amount = null;
+    if (token.endsWith("px")) amount = cssPx(token);
+    else if (token.endsWith("%")) {
+      const pct = Number.parseFloat(token);
+      amount = Number.isFinite(pct) ? (width * pct) / 100 : null;
+    }
+    if (amount === null || !(amount < 0)) return false;
+    const glyphs = generatedWidth(style, text);
+    if (glyphs === null) return false;
+    return glyphs <= Math.abs(amount) - 0.5;
+  }
+
   /** A length in pixels, or null when the token is a percentage or anything else. */
   function lengthPx(token) {
     if (!token || token === "none") return null;
@@ -3314,75 +3354,72 @@
   }
 
   /**
-   * The translation of a generated box, in pixels, or null when it is not a
-   * pure shift. A scale stays with `transformFlattens`. The `translate`
-   * property is not part of `transform`, so both are added.
+   * The 2D part of a computed `transform`, or null when it is not a matrix.
+   *
+   * `matrix(a, b, c, d, e, f)` maps a local point to `a·x + c·y + e` and
+   * `b·x + d·y + f`. A turn or a scale is in `a`–`d`; the shift is `e` and
+   * `f`. A 3D matrix keeps that same plane.
    */
-  function pseudoShift(style) {
-    let x = 0;
-    let y = 0;
-    let any = false;
+  function cssMatrix(transform) {
+    if (!transform || transform === "none") return null;
+    const flat = /^matrix\(\s*([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)\s*\)$/.exec(
+      transform,
+    );
+    if (flat) return flat.slice(1, 7).map(Number);
+    const flat3 = /^matrix3d\(\s*([-\d.eE+]+(?:[,\s]+[-\d.eE+]+){15})\s*\)/.exec(transform);
+    if (!flat3) return null;
+    const n = flat3[1].split(/[,\s]+/).map(Number);
+    if (n.length < 16 || n.some((part) => !Number.isFinite(part))) return null;
+    return [n[0], n[1], n[4], n[5], n[12], n[13]];
+  }
+
+  /**
+   * Whether a transform parks the generated glyphs off the page.
+   *
+   * The host's border box is where the label was laid out. A transform does
+   * not move that box, which is why the words on either side stay apart, and
+   * it does move the glyphs. A turn or a scale rides along with the shift:
+   * the painted corners are what leave the page. A pure shift is that same
+   * question. The `translate` property is not part of `transform`, so it is
+   * added. A scale that flattens the glyphs stays with `transformFlattens`.
+   */
+  function pseudoTranslatedOff(style, element) {
+    const host = element.getBoundingClientRect();
+    const width = Math.max(cssPx(style.width) ?? host.width, 0);
+    const height = Math.max(cssPx(style.height) ?? host.height, 0);
+    let corners = [
+      [0, 0],
+      [width, 0],
+      [width, height],
+      [0, height],
+    ];
+    let moved = false;
+    if (style.transform && style.transform !== "none") {
+      const matrix = cssMatrix(style.transform);
+      if (!matrix) return false;
+      const [a, b, c, d, e, f] = matrix;
+      corners = corners.map(([x, y]) => [a * x + c * y + e, b * x + d * y + f]);
+      moved = true;
+    }
     const listed = style.translate;
     if (listed && listed !== "none") {
       const parts = listed.trim().split(/\s+/);
       const tx = lengthPx(parts[0]);
       const ty = parts.length > 1 ? lengthPx(parts[1]) : 0;
-      if (tx === null || ty === null) return null;
-      x += tx;
-      y += ty;
-      any = true;
+      if (tx === null || ty === null) return false;
+      corners = corners.map(([x, y]) => [x + tx, y + ty]);
+      moved = true;
     }
-    const transform = style.transform;
-    if (transform && transform !== "none") {
-      const flat = /^matrix\(\s*([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)[,\s]+([-\d.eE+]+)\s*\)$/.exec(
-        transform,
-      );
-      let tx = null;
-      let ty = null;
-      let pure = false;
-      if (flat) {
-        const a = Number(flat[1]);
-        const b = Number(flat[2]);
-        const c = Number(flat[3]);
-        const d = Number(flat[4]);
-        pure = Math.abs(a - 1) < 1e-3 && Math.abs(b) < 1e-3 && Math.abs(c) < 1e-3 && Math.abs(d - 1) < 1e-3;
-        tx = Number(flat[5]);
-        ty = Number(flat[6]);
-      } else {
-        const flat3 = /^matrix3d\(\s*([-\d.eE+]+(?:[,\s]+[-\d.eE+]+){15})\s*\)/.exec(transform);
-        if (flat3) {
-          const n = flat3[1].split(/[,\s]+/).map(Number);
-          pure = Math.abs(n[0] - 1) < 1e-3 && Math.abs(n[5] - 1) < 1e-3 && Math.abs(n[1]) < 1e-3 && Math.abs(n[4]) < 1e-3;
-          tx = n[12];
-          ty = n[13];
-        }
-      }
-      if (!pure || tx === null || ty === null || !Number.isFinite(tx) || !Number.isFinite(ty)) return null;
-      x += tx;
-      y += ty;
-      any = true;
-    }
-    return any ? { x, y } : null;
-  }
-
-  /**
-   * Whether a translation parks the generated glyphs off the page.
-   *
-   * The host's border box is where the label was laid out. A transform does
-   * not move that box, which is why the words on either side stay apart, and
-   * it does move the glyphs. The same shift on an element is `parkedOutside`.
-   */
-  function pseudoTranslatedOff(style, element) {
-    const shift = pseudoShift(style);
-    if (!shift || (Math.abs(shift.x) < 0.5 && Math.abs(shift.y) < 0.5)) return false;
-    const host = element.getBoundingClientRect();
-    const width = cssPx(style.width) ?? host.width;
-    const height = cssPx(style.height) ?? host.height;
+    if (!moved) return false;
+    const xs = corners.map((point) => point[0]);
+    const ys = corners.map((point) => point[1]);
+    const left = host.left + Math.min(...xs);
+    const top = host.top + Math.min(...ys);
     const rect = {
-      left: host.left + shift.x,
-      top: host.top + shift.y,
-      width: Math.max(width, 0),
-      height: Math.max(height, 0),
+      left,
+      top,
+      width: Math.max(host.left + Math.max(...xs) - left, 0),
+      height: Math.max(host.top + Math.max(...ys) - top, 0),
     };
     rect.right = rect.left + rect.width;
     rect.bottom = rect.top + rect.height;
@@ -3460,9 +3497,11 @@
       clipPathHides(style.clipPath, element) ||
       stylePaintsNothing(style, element);
     const resolved = resolveContent(raw, element, { applyQuotes: !blank, pseudo });
+    const wrapIndent = !removed && !geometry.gap && pseudoWrapIndentHides(style, resolved.text);
     const shaped = pseudoShape(style, resolved.text);
     const spoken =
       !blank &&
+      !wrapIndent &&
       speaksGenerated(shaped.text, { quote: resolved.fromQuote, fromCounter: resolved.fromCounter });
     if (spoken) return { text: shaped.text, citation: false, gap: false };
     // The break is the line the page kept. The words on it are not spoken
@@ -3473,7 +3512,7 @@
     // boundary, which is what keeps the words on either side apart. A mark
     // the layout dropped — display none, a zero font — does not.
     const citation = !removed && Boolean(compact) && isCitationMark(compact) && !resolved.fromCounter;
-    const gap = !removed && (citation || textSeparatesWords(resolved.text) || geometry.gap);
+    const gap = !removed && (citation || textSeparatesWords(resolved.text) || geometry.gap || wrapIndent);
     return { text: "", citation, gap };
   }
 
