@@ -22,6 +22,12 @@ final class SpeechPlayer {
     private var originFrames: Int64 = 0
     private var spokenFrames: Int64 = 0
     private var lastFraction = 0.0
+    private var fractionAnchor = 0.0
+    private var fractionAnchorDate = Date()
+    /// Host time of the render quantum that scheduled the current buffer.
+    /// A sample from that same quantum is the buffer from before the seek.
+    private var renderBaselineHost: UInt64?
+    private var playbackSampleRate = 0.0
 
     private struct PCM {
         var samples: [Float]
@@ -43,6 +49,17 @@ final class SpeechPlayer {
         try? schedule(rendered, sampleRate: source.sampleRate, fromFraction: position, play: playing)
     }
 
+    /// The stretched buffer is in the player, so a scrub can land in it.
+    var hasListeningAudio: Bool {
+        stretched != nil && spokenFrames > 0
+    }
+
+    /// Listening length of the buffer now scheduled, after the lead-in and the stretch.
+    var listeningDuration: Double {
+        guard spokenFrames > 0, playbackSampleRate > 0 else { return 0 }
+        return Double(spokenFrames) / playbackSampleRate
+    }
+
     /// Moves within the chunk already stretched at the current rate. Pitch does not change.
     func seek(to fraction: Double) {
         guard let source, let stretched else { return }
@@ -50,14 +67,38 @@ final class SpeechPlayer {
     }
 
     var fraction: Double {
+        let rendered = renderedFraction()
+        let value = PlayheadClock.fraction(
+            anchor: fractionAnchor,
+            rendered: rendered,
+            elapsed: Date().timeIntervalSince(fractionAnchorDate),
+            duration: listeningDuration,
+            playing: playerNode.isPlaying
+        )
+        if let rendered {
+            let device = min(1, max(0, rendered))
+            let start = min(1, max(0, fractionAnchor))
+            if device + 0.02 >= start, abs(device - start) >= 0.001 {
+                fractionAnchor = device
+                fractionAnchorDate = Date()
+            }
+        }
+        lastFraction = value
+        return value
+    }
+
+    /// Device playhead, or nil when the render clock has not moved since the last seek.
+    private func renderedFraction() -> Double? {
         guard spokenFrames > 0,
               let nodeTime = playerNode.lastRenderTime,
               let playerTime = playerNode.playerTime(forNodeTime: nodeTime) else {
-            return lastFraction
+            return nil
+        }
+        if let baseline = renderBaselineHost, nodeTime.hostTime == baseline {
+            return nil
         }
         let played = Double(originFrames) + Double(max(0, playerTime.sampleTime))
-        lastFraction = min(1, played / Double(spokenFrames))
-        return lastFraction
+        return min(1, played / Double(spokenFrames))
     }
 
     func play(data: Data, lead: Double, fromFraction: Double = 0) throws {
@@ -76,10 +117,13 @@ final class SpeechPlayer {
     }
 
     func pause() {
+        fractionAnchor = fraction
+        fractionAnchorDate = Date()
         playerNode.pause()
     }
 
     func resume() {
+        fractionAnchorDate = Date()
         if !engine.isRunning {
             try? engine.start()
         }
@@ -95,6 +139,10 @@ final class SpeechPlayer {
         originFrames = 0
         spokenFrames = 0
         lastFraction = 0
+        fractionAnchor = 0
+        fractionAnchorDate = Date()
+        renderBaselineHost = nil
+        playbackSampleRate = 0
         if engine.isRunning { engine.stop() }
     }
 
@@ -128,7 +176,11 @@ final class SpeechPlayer {
         playerNode.stop()
         originFrames = Int64(skip)
         spokenFrames = Int64(spokenCount)
+        playbackSampleRate = sampleRate
         lastFraction = clamped
+        fractionAnchor = clamped
+        fractionAnchorDate = Date()
+        renderBaselineHost = playerNode.lastRenderTime?.hostTime
         try connect(format: format)
         if !engine.isRunning {
             try engine.start()

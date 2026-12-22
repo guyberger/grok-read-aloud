@@ -71,7 +71,9 @@ struct MenuBarView: View {
 
     private var progress: some View {
         VStack(alignment: .leading, spacing: 2) {
-            ScrubBar(progress: model.progress, active: ClickToJump.isActive(status: model.status)) { fraction in
+            ScrubBar(progress: model.progress, active: ClickToJump.isActive(status: model.status), onPreview: { fraction in
+                model.previewJump(progress: fraction)
+            }) { fraction in
                 model.jumpTo(progress: fraction)
             }
             HStack {

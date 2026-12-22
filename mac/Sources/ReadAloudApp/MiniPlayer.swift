@@ -6,76 +6,91 @@ import SwiftUI
 struct MiniPlayerView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var cardHeight = CGFloat(PanelMetrics.pillHeight)
+    @State private var extensionHeight = CGFloat(0)
 
     var body: some View {
         let width = CGFloat(PanelMetrics.width)
-        let collapsed = CGFloat(PanelMetrics.pillHeight)
-        Color.clear
-            .frame(width: width, height: showCard ? cardHeight : collapsed)
-            .overlay(alignment: .top) {
-                ZStack(alignment: .top) {
-                    card
-                        .frame(width: width, alignment: .top)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .background {
-                            GeometryReader { proxy in
-                                Color.clear.preference(key: PanelCardHeightKey.self, value: proxy.size.height)
-                            }
-                        }
-                        .opacity(showCard ? 1 : 0)
-                        .allowsHitTesting(showCard)
-                    pill
-                        .frame(width: width, height: collapsed)
-                        .opacity(showCard ? 0 : 1)
-                        .allowsHitTesting(!showCard)
+        let collapsed = CGFloat(DockLayout.minimizedHeight)
+        let revealed = showCard ? extensionHeight : 0
+        VStack(alignment: .leading, spacing: 0) {
+            anchored
+                .frame(width: width, height: collapsed)
+            extended
+                .frame(width: width, height: revealed, alignment: .top)
+                .clipped()
+                .opacity(showCard ? 1 : 0)
+                .allowsHitTesting(showCard)
+                .accessibilityHidden(!showCard)
+        }
+        .frame(width: width, height: collapsed + revealed, alignment: .top)
+        .background(alignment: .top) {
+            // Measured at its own height, so clipping the revealed block does
+            // not feed a zero height back into the next hover.
+            extended
+                .frame(width: width, alignment: .top)
+                .fixedSize(horizontal: false, vertical: true)
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: PanelExtensionHeightKey.self, value: proxy.size.height)
+                    }
                 }
-            }
-            .clipShape(PanelOutline())
-            .overlay {
-                PanelOutline()
-                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .animation(reduceMotion ? nil : .easeInOut(duration: PanelMetrics.expandDuration), value: showCard)
-            .onPreferenceChange(PanelCardHeightKey.self) { cardHeight = $0 }
-            .onHover { hovering in
-                model.setPanelHovered(hovering)
-            }
+                .hidden()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .clipShape(PanelOutline())
+        .overlay {
+            PanelOutline()
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: PanelMetrics.expandDuration), value: showCard)
+        .animation(reduceMotion ? nil : .easeInOut(duration: PanelMetrics.expandDuration), value: revealed)
+        .onPreferenceChange(PanelExtensionHeightKey.self) { extensionHeight = $0 }
+        .onHover { hovering in
+            model.setPanelHovered(hovering)
+        }
     }
 
-    /// The pill is what appears at once. The card opens under the pointer.
-    /// An access or error message is already expanded so it can be read.
+    /// The top row is always the dock. Hover reveals the block under it.
+    /// An access or error message is already extended so it can be read.
     private var showCard: Bool {
         model.panelHovered
             || model.accessNotice
             || (model.status == .error && !model.message.isEmpty)
     }
 
-    private var pill: some View {
-        HStack(spacing: 8) {
-            Text(titleText)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    /// Same frames minimized and extended: sentence, rate, play, duration bar.
+    private var anchored: some View {
+        HStack(alignment: .center, spacing: DockLayout.controlGap) {
+            VStack(alignment: .leading, spacing: DockLayout.lineToScrub) {
+                Text(readingLine)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: DockLayout.lineHeight)
+                ScrubBar(
+                    progress: model.progress,
+                    active: ClickToJump.isActive(status: model.status),
+                    onPreview: { fraction in
+                        model.previewJump(progress: fraction)
+                    }
+                ) { fraction in
+                    model.jumpTo(progress: fraction)
+                }
+                .frame(height: DockLayout.scrubHeight)
+            }
             Text(RateLabel.text(model.rate))
                 .font(.system(size: 13, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(ReadAloudColor.accent)
+                .frame(width: DockLayout.rateWidth, height: DockLayout.playSide, alignment: .trailing)
             pillTransport
+                .frame(width: DockLayout.playSide, height: DockLayout.playSide)
         }
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity)
-        .frame(height: CGFloat(PanelMetrics.pillHeight))
-        .overlay(alignment: .bottom) {
-            ScrubBar(progress: model.progress, active: ClickToJump.isActive(status: model.status)) { fraction in
-                model.jumpTo(progress: fraction)
-            }
-            .padding(.leading, 14)
-            .padding(.trailing, 112)
-            .padding(.bottom, 1)
-            .allowsHitTesting(ClickToJump.isActive(status: model.status))
-        }
+        .padding(.horizontal, DockLayout.inset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var pillTransport: some View {
@@ -97,12 +112,14 @@ struct MiniPlayerView: View {
         .help(pillHelp)
     }
 
-    private var card: some View {
+    /// Opens under the anchored row. Nothing in here repeats that row's controls.
+    private var extended: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(titleText)
                         .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                     Text(metaLine)
                         .font(.system(size: 11, weight: .medium))
@@ -113,35 +130,16 @@ struct MiniPlayerView: View {
                 closeButton
             }
             followBlock
-            VStack(alignment: .leading, spacing: 2) {
-                ScrubBar(progress: model.progress, active: ClickToJump.isActive(status: model.status)) { fraction in
-                    model.jumpTo(progress: fraction)
-                }
-                HStack {
-                    Text(model.chunkLabel)
-                    Spacer()
-                    Text(model.timeLeft)
-                }
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+            HStack {
+                Text(model.chunkLabel)
+                Spacer()
+                Text(model.timeLeft)
             }
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 iconButton("backward.fill", help: "Previous part") { model.previous() }
                 iconButton("forward.fill", help: "Next part") { model.next() }
-                Button {
-                    model.togglePlayPause()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: transportSymbol)
-                        Text(playLabel)
-                    }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 32)
-                    .background(ReadAloudColor.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-                .buttonStyle(.plain)
                 iconButton("stop.fill", help: "Stop") { model.stop() }
             }
             if model.showsReadAgain {
@@ -257,13 +255,13 @@ struct MiniPlayerView: View {
         model.title.isEmpty ? "Read Aloud" : model.title
     }
 
-    private var transportSymbol: String {
-        switch model.status {
-        case .playing, .loading:
-            return "pause.fill"
-        case .paused, .idle, .error:
-            return "play.fill"
-        }
+    private var readingLine: String {
+        DockCopy.readingLine(
+            excerpt: model.excerpt,
+            title: model.title,
+            notice: model.message,
+            showingNotice: model.accessNotice || model.panelNotice || (model.status == .error && !model.message.isEmpty)
+        )
     }
 
     private var pillSymbol: String {
@@ -309,8 +307,8 @@ struct MiniPlayerView: View {
     }
 }
 
-private struct PanelCardHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = CGFloat(PanelMetrics.pillHeight)
+private struct PanelExtensionHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
 
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
@@ -405,6 +403,10 @@ final class MiniPlayerController {
         let height = CGFloat(PanelMetrics.pillHeight)
         let host = ClearHostingView(rootView: AnyView(MiniPlayerView().environmentObject(model)))
         host.sizingOptions = [.intrinsicContentSize]
+        host.onIntrinsicChange = { [weak self] in
+            guard let self, let panel = self.panel, panel.isVisible else { return }
+            self.fit(panel, animated: true)
+        }
         host.wantsLayer = true
         host.layer?.isOpaque = false
         host.layer?.backgroundColor = NSColor.clear.cgColor
