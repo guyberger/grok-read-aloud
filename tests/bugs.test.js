@@ -5879,7 +5879,7 @@ describe("clips and labels from the 20261222 fuzz", { skip }, () => {
     assert.equal(gap !== null && /\s/u.test(gap), true, JSON.stringify(gap));
   });
 
-  test(INDENT_TOUCH_BUG, { todo: true }, async () => {
+  test(INDENT_TOUCH_BUG, async () => {
     const html = `<article><style>
       .el { display: inline-block; width: 80px; overflow: hidden; text-indent: -9999px; }
       .elnow { display: inline-block; width: 80px; overflow: hidden; text-indent: -9999px; white-space: nowrap; }
@@ -5940,7 +5940,7 @@ describe("clips and labels from the 20261222 fuzz", { skip }, () => {
     assert.equal(text.includes("BLEFTBRIGHT"), false, text.slice(0, 240));
   });
 
-  test(INLINE_HEIGHT_BUG, { todo: true }, async () => {
+  test(INLINE_HEIGHT_BUG, async () => {
     const html = `<article><style>
       .h0::before { content: "HZEROWORD"; display: inline-block; height: 0; overflow: hidden; white-space: nowrap; }
       .mh::before { content: "MAXHIB"; display: inline-block; max-height: 0; overflow: hidden; white-space: nowrap; }

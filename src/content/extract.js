@@ -3444,6 +3444,13 @@
     if (pseudoParked(style, element) || pseudoClippedEmpty(style)) return { removed: true, gap: false };
     if (pseudoAxisCollapsed(style)) {
       if (inFlowBlock(style)) return { removed: false, gap: true };
+      // A zero-height inline box still has width, so it stays in the line
+      // between the words. A zero width does not.
+      const width = cssPx(style.width);
+      const height = cssPx(style.height);
+      const clipY = style.overflowY === "hidden" || style.overflowY === "clip";
+      const yGone = clipY && height !== null && height <= COLLAPSED_PX;
+      if (yGone && width !== null && width > COLLAPSED_PX) return { removed: false, gap: true };
       return { removed: true, gap: false };
     }
     if (pseudoIndentHides(style)) return { removed: false, gap: true };
@@ -4558,6 +4565,33 @@
       rangeIntersects(range, node) &&
       acceptText(node, { ignoreStrike: true, ignoreInLine: true });
 
+    /**
+     * Whether a dropped inline box still keeps its neighbors apart.
+     *
+     * An indented inline-block and a zero-height inline box clip their
+     * glyphs and keep their width. That width is the space between the
+     * words. A zero width is not, and a block of height zero is its own line.
+     */
+    const inlineRemainderSeparates = (node) => {
+      if (!node?.data || !/\S/u.test(node.data)) return false;
+      const element = renderedParent(node);
+      if (!element) return false;
+      const style = getComputedStyle(element);
+      const display = style.display;
+      const inlineBox =
+        display === "inline-block" ||
+        display === "inline-flex" ||
+        display === "inline-grid" ||
+        display === "inline-table";
+      if (!inlineBox || outOfFlow(style)) return false;
+      const parent = flatParent(element);
+      if (isElementNode(parent) && !visible(parent, cache)) return false;
+      const rect = element.getBoundingClientRect();
+      if (rect.width <= COLLAPSED_PX) return false;
+      if (indentHides(node)) return true;
+      return boxCollapsed(element) && rect.height <= COLLAPSED_PX;
+    };
+
     const literalAlt = (img, text) => ({
       node: null,
       literal: text,
@@ -4744,7 +4778,11 @@
       }
       if (node.nodeType === Node.TEXT_NODE) {
         if (acceptText(node)) pushText(node);
-        else if (skippedInLine(node)) {
+        else if (inlineRemainderSeparates(node)) {
+          // The glyphs are clipped away. The inline box still has width, so
+          // the words it sits between stay apart.
+          slices.push({ node: null, gap: true, start: 0, end: 0 });
+        } else if (skippedInLine(node)) {
           // The glyphs stay out of the spoken string. The hole stays in the
           // slice list so a space that lived only inside the run still
           // separates the words on either side, and so a later range can

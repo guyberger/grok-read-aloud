@@ -512,7 +512,6 @@ export function dec22Scenarios(ctx) {
     },
     {
       name: "dec22-indent-element",
-      bug: "An indented element lets the words beside its box touch",
       repeats: 2,
       async run(repeat) {
         const { playing, text } = await readPage("dec22-indent.html");
@@ -526,17 +525,27 @@ export function dec22Scenarios(ctx) {
         const path = save(`dec22-indent-element-${repeat}.json`, {
           seed: SEED, status: playing.status, glued, apart, spoken: text.slice(0, 700), shot,
         });
-        const reproduced = playing.status === "playing"
-          && glued.length === 2
+        const separated = [["ELLEFT", "ELRIGHT"], ["ENLEFT", "ENRIGHT"]].every(([left, right]) => {
+          const at = text.indexOf(left);
+          if (at < 0) return false;
+          const rest = text.slice(at + left.length);
+          const end = rest.indexOf(right);
+          if (end < 0) return false;
+          const gap = rest.slice(0, end);
+          return /\s/u.test(gap) && !gap.includes("\n");
+        });
+        const ok = playing.status === "playing"
+          && glued.length === 0
+          && separated
           && !has(text, "ELIND")
           && !has(text, "GLYPHEN")
           && !has(text, "NOWWORD")
           && apart
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "let the indented element's neighbors touch and kept the nowrap label apart"
+          ok,
+          detail: ok
+            ? "left the indented elements unspoken and kept the words beside them apart"
             : `status ${playing.status} glued ${glued.join(",") || "none"} el ${has(text, "ELIND")} glyph ${has(text, "GLYPHEN")} apart ${apart}`,
           evidence: path,
         };
@@ -544,7 +553,6 @@ export function dec22Scenarios(ctx) {
     },
     {
       name: "dec22-inline-height",
-      bug: "A zero-height inline box lets the words beside it touch",
       repeats: 2,
       async run(repeat) {
         const { playing, text } = await readPage("dec22-axis.html");
@@ -553,8 +561,18 @@ export function dec22Scenarios(ctx) {
         const path = save(`dec22-inline-height-${repeat}.json`, {
           seed: SEED, status: playing.status, glued, spoken: text.slice(0, 700), shot,
         });
-        const reproduced = playing.status === "playing"
-          && glued.length === 3
+        const separated = [["HLEFT", "HRIGHT"], ["MLEFT", "MRIGHT"], ["ELLEFT", "ELRIGHT"]].every(([left, right]) => {
+          const at = text.indexOf(left);
+          if (at < 0) return false;
+          const rest = text.slice(at + left.length);
+          const end = rest.indexOf(right);
+          if (end < 0) return false;
+          const gap = rest.slice(0, end);
+          return /\s/u.test(gap) && !gap.includes("\n");
+        });
+        const ok = playing.status === "playing"
+          && glued.length === 0
+          && separated
           && !has(text, "HZEROWORD")
           && !has(text, "MAXHIB")
           && !has(text, "ELHWORD")
@@ -565,9 +583,9 @@ export function dec22Scenarios(ctx) {
           && has(text, "SEENWORD")
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "let the zero-height neighbors touch and kept the zero-width and block cases"
+          ok,
+          detail: ok
+            ? "left the zero-height boxes unspoken and kept the words beside them apart"
             : `status ${playing.status} glued ${glued.join(",") || "none"} width ${has(text, "WLEFTWRIGHT")} block ${has(text, "BZEROWORD")}/${has(text, "BLEFTBRIGHT")}`,
           evidence: path,
         };
