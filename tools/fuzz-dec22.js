@@ -401,7 +401,6 @@ export function dec22Scenarios(ctx) {
     },
     {
       name: "dec22-svg-miss",
-      bug: "An SVG clip that paints no glyphs is still read aloud",
       repeats: 2,
       async run(repeat) {
         const { playing, text } = await readPage("dec22-svg.html");
@@ -410,15 +409,15 @@ export function dec22Scenarios(ctx) {
         const path = save(`dec22-svg-miss-${repeat}.json`, {
           seed: SEED, status: playing.status, leaked, spoken: text.slice(0, 800), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === SVG_LEAK.length
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !has(text, "ZERORECT")
           && has(text, "COVERCLIP")
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "read the wrapped and shifted clips and left the zero rect and the covering rect"
+          ok,
+          detail: ok
+            ? "left the clips that paint nothing unspoken and read the covering rect"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} zero ${has(text, "ZERORECT")} cover ${has(text, "COVERCLIP")}`,
           evidence: path,
         };
@@ -426,7 +425,6 @@ export function dec22Scenarios(ctx) {
     },
     {
       name: "dec22-pixel-inset",
-      bug: "A pixel inset that closes the line is still read aloud",
       repeats: 2,
       async run(repeat) {
         const { playing, text } = await readPage("dec22-inset.html");
@@ -435,15 +433,15 @@ export function dec22Scenarios(ctx) {
         const path = save(`dec22-pixel-inset-${repeat}.json`, {
           seed: SEED, status: playing.status, leaked, spoken: text.slice(0, 700), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === INSET_LEAK.length
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && has(text, "PXOPEN")
           && !has(text, "PXHALF")
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "read the closed pixel insets and left the open inset and the percentage inset"
+          ok,
+          detail: ok
+            ? "left the closed pixel insets unspoken and read the open inset"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} open ${has(text, "PXOPEN")} half ${has(text, "PXHALF")}`,
           evidence: path,
         };

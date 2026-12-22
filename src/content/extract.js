@@ -1153,7 +1153,7 @@
   function clipPathHides(clipPath, element) {
     if (!clipPath || clipPath === "none") return false;
     const value = clipPath.trim();
-    if (/^inset\(/i.test(value)) return insetHides(value);
+    if (/^inset\(/i.test(value)) return insetHides(value, element);
     const circle = /^circle\(\s*([-\d.]+)(px|%)\b/.exec(value);
     if (circle) return Number.parseFloat(circle[1]) <= 0;
     // A zero radius on either axis of an ellipse is a line, which has no
@@ -1172,24 +1172,49 @@
    * The round corner is a radius on that window, not a new one. Stripping
    * it leaves the same four offsets. Either axis closing leaves no ink.
    * `inset(50%)` closes both; `inset(50% 0)` closes only the block axis.
-   * `inset(8% round 8px)` still has a window.
+   * `inset(8% round 8px)` still has a window. A pixel inset closes when the
+   * offsets eat the border box, which is how `inset(40px)` blanks a line
+   * and `inset(4px)` does not.
    */
-  function insetHides(clipPath) {
+  function insetHides(clipPath, element) {
     const match = /^inset\(\s*([\s\S]*)\)$/i.exec(clipPath.trim());
     if (!match) return false;
     const roundAt = match[1].search(/\sround\b/i);
     const body = (roundAt >= 0 ? match[1].slice(0, roundAt) : match[1]).trim();
     const parts = body.split(/\s+/).filter(Boolean);
     if (parts.length < 1 || parts.length > 4) return false;
-    // A bare `0` computes to `0px`. Anything else in pixels needs the box
-    // it cuts, which this does not have, so it is left alone.
+    // A bare `0` computes to `0px`. Percentages close on their own sum.
     const n = parts.map(insetPercent);
-    if (n.some((part) => part === null)) return false;
-    const top = n[0];
-    const right = n.length > 1 ? n[1] : n[0];
-    const bottom = n.length > 2 ? n[2] : n[0];
-    const left = n.length > 3 ? n[3] : right;
-    return top + bottom >= 100 || left + right >= 100;
+    if (n.every((part) => part !== null)) {
+      const top = n[0];
+      const right = n.length > 1 ? n[1] : n[0];
+      const bottom = n.length > 2 ? n[2] : n[0];
+      const left = n.length > 3 ? n[3] : right;
+      return top + bottom >= 100 || left + right >= 100;
+    }
+    const rect = element && typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : null;
+    const boxW = rect && rect.width > 0 ? rect.width : null;
+    const boxH = rect && rect.height > 0 ? rect.height : null;
+    if (boxW === null || boxH === null) return false;
+    const topT = parts[0];
+    const rightT = parts.length > 1 ? parts[1] : parts[0];
+    const bottomT = parts.length > 2 ? parts[2] : parts[0];
+    const leftT = parts.length > 3 ? parts[3] : rightT;
+    const along = (token, axis) => {
+      if (/^0([a-z%]+)?$/.test(token)) return 0;
+      if (token.endsWith("%")) {
+        const pct = Number.parseFloat(token);
+        return Number.isFinite(pct) ? (axis * pct) / 100 : null;
+      }
+      if (token.endsWith("px")) return cssPx(token);
+      return null;
+    };
+    const top = along(topT, boxH);
+    const bottom = along(bottomT, boxH);
+    const left = along(leftT, boxW);
+    const right = along(rightT, boxW);
+    if (top === null || bottom === null || left === null || right === null) return false;
+    return top + bottom >= boxH - 0.5 || left + right >= boxW - 0.5;
   }
 
   /**
@@ -1414,8 +1439,9 @@
    *
    * The reference is the `<clipPath>` in this document, including one the
    * host can see from inside a shadow. A zero-size rect is a point. A rect
-   * that still has both axes covers the line and stays. A shape this cannot
-   * measure stays too.
+   * inside a group, a `<use>` of that rect, a scale that flattens it, or a
+   * shape parked off the element paints no glyphs. A rect that still covers
+   * the line stays. A shape this cannot measure stays too.
    */
   function svgClipUrlHides(clipPath, element) {
     const match = /^url\(\s*["']?([^"')]+)["']?\s*\)$/i.exec(clipPath.trim());
@@ -1431,7 +1457,7 @@
     if (!id) return false;
     const target = svgClipTarget(element, id);
     if (!target) return false;
-    return svgClipEmpty(target);
+    return svgClipEmpty(target, element);
   }
 
   function svgClipTarget(element, id) {
@@ -1443,35 +1469,86 @@
     return null;
   }
 
-  /** Whether every shape under `node` is a point. Unknown shapes are not. */
-  function svgClipEmpty(node) {
+  /**
+   * Whether every shape under `node` misses `element`.
+   *
+   * A group is empty when its children are. An empty `<clipPath>` is left
+   * alone: there is nothing to measure, and the clip is not a point.
+   */
+  function svgClipEmpty(node, element) {
     const tag = (node.localName || "").toLowerCase();
-    if (tag !== "clippath") return svgShapeEmpty(node);
-    const kids = [];
-    for (const child of node.children) {
-      const name = (child.localName || "").toLowerCase();
-      if (name === "title" || name === "desc") continue;
-      kids.push(child);
+    if (tag === "clippath" || tag === "g" || tag === "a") {
+      const kids = [];
+      for (const child of node.children) {
+        const name = (child.localName || "").toLowerCase();
+        if (name === "title" || name === "desc" || name === "metadata") continue;
+        kids.push(child);
+      }
+      if (!kids.length) return tag !== "clippath";
+      for (const child of kids) {
+        if (!svgClipEmpty(child, element)) return false;
+      }
+      return true;
     }
-    if (!kids.length) return false;
-    for (const child of kids) {
-      if (!svgShapeEmpty(child)) return false;
-    }
-    return true;
+    return svgShapeMisses(node, element);
   }
 
-  function svgShapeEmpty(node) {
+  /** The clip's coordinate space: the element's box, or the unit box. */
+  function svgClipSpace(node, element) {
+    let current = node;
+    while (current) {
+      if ((current.localName || "").toLowerCase() === "clippath") {
+        const units = (current.getAttribute("clipPathUnits") || "userSpaceOnUse").toLowerCase();
+        if (units === "objectboundingbox") return { width: 1, height: 1 };
+        break;
+      }
+      current = current.parentElement;
+    }
+    const rect = element && typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : null;
+    if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+    return { width: rect.width, height: rect.height };
+  }
+
+  /**
+   * Whether `node` paints none of `element`.
+   *
+   * `getBBox` ignores the transform. `getCTM` is that transform in the
+   * clip's user space, which for a CSS reference is the border box. A point
+   * covers nothing. A box that misses the element covers nothing either.
+   * An unknown shape is treated as covering, so the text stays.
+   */
+  function svgShapeMisses(node, element) {
     const tag = (node.localName || "").toLowerCase();
-    if (tag !== "rect" && tag !== "circle" && tag !== "ellipse" && tag !== "path" && tag !== "polygon" && tag !== "polyline") {
+    if (tag !== "rect" && tag !== "circle" && tag !== "ellipse" && tag !== "path" && tag !== "polygon" && tag !== "polyline" && tag !== "use") {
       return false;
     }
-    if (typeof node.getBBox !== "function") return false;
+    if (typeof node.getBBox !== "function" || typeof node.getCTM !== "function") return false;
+    let box;
+    let matrix;
     try {
-      const box = node.getBBox();
-      return box.width <= 0.5 && box.height <= 0.5;
+      box = node.getBBox();
+      matrix = node.getCTM();
     } catch {
       return false;
     }
+    if (!matrix) return false;
+    const corners = [
+      [box.x, box.y],
+      [box.x + box.width, box.y],
+      [box.x + box.width, box.y + box.height],
+      [box.x, box.y + box.height],
+    ].map(([x, y]) => [matrix.a * x + matrix.c * y + matrix.e, matrix.b * x + matrix.d * y + matrix.f]);
+    const left = Math.min(...corners.map((point) => point[0]));
+    const right = Math.max(...corners.map((point) => point[0]));
+    const top = Math.min(...corners.map((point) => point[1]));
+    const bottom = Math.max(...corners.map((point) => point[1]));
+    if (right - left <= 0.5 && bottom - top <= 0.5) return true;
+    const space = svgClipSpace(node, element);
+    if (!space) return false;
+    const slop = 0.5;
+    const misses =
+      right <= slop || left >= space.width - slop || bottom <= slop || top >= space.height - slop;
+    return misses;
   }
 
   /**
