@@ -90,7 +90,10 @@ private final class ScrubHitView: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        bounds.contains(point) ? self : nil
+        // `point` is in the superview. Comparing it to `bounds` misses the bar
+        // whenever this view is not sitting at the superview origin.
+        let local = superview.map { convert(point, from: $0) } ?? point
+        return bounds.contains(local) ? self : nil
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -109,10 +112,17 @@ private final class ScrubHitView: NSView {
         guard scrubbingEnabled, bounds.width > 1 else { return }
         let point = convert(event.locationInWindow, from: nil)
         let fraction = min(0.999, max(0, point.x / bounds.width))
-        if commit {
-            onCommit(fraction)
-        } else {
-            onPreview?(fraction)
+        let preview = onPreview
+        let commitAction = onCommit
+        // The closures update the main-actor model. Calling them straight from
+        // AppKit leaves the Swift executor unset, and the next SwiftUI button
+        // faults inside MainActor.assumeIsolated.
+        Task { @MainActor in
+            if commit {
+                commitAction(fraction)
+            } else {
+                preview?(fraction)
+            }
         }
     }
 }

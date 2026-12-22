@@ -153,6 +153,12 @@ final class AppModel: ObservableObject {
         publish()
     }
 
+    /// The floating dock's SwiftUI height. The panel is not in Auto Layout, so
+    /// this is what actually grows and shrinks the window.
+    func noteDockHeight(_ height: CGFloat) {
+        miniPlayer.noteContentHeight(height)
+    }
+
     /// Shows the floating player and the menu with sample copy, for screenshots.
     /// It does not start a read or touch the network.
     func presentScreenshotFixture(kind: String) {

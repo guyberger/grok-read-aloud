@@ -12,6 +12,7 @@ struct MiniPlayerView: View {
         let width = CGFloat(PanelMetrics.width)
         let collapsed = CGFloat(DockLayout.minimizedHeight)
         let revealed = showCard ? extensionHeight : 0
+        let contentHeight = collapsed + revealed
         VStack(alignment: .leading, spacing: 0) {
             anchored
                 .frame(width: width, height: collapsed)
@@ -49,6 +50,16 @@ struct MiniPlayerView: View {
         .onPreferenceChange(PanelExtensionHeightKey.self) { extensionHeight = $0 }
         .onHover { hovering in
             model.setPanelHovered(hovering)
+        }
+        .onAppear {
+            Task { @MainActor in
+                model.noteDockHeight(contentHeight)
+            }
+        }
+        .onChange(of: contentHeight) { _, height in
+            Task { @MainActor in
+                model.noteDockHeight(height)
+            }
         }
     }
 
@@ -338,8 +349,12 @@ private struct SpeedChip: View {
 @MainActor
 final class MiniPlayerController {
     private var panel: NSPanel?
-    private var host: ClearHostingView<AnyView>?
     private var positioned = false
+    /// Height SwiftUI actually laid out. The hosting view uses an autoresizing
+    /// mask, so AppKit never asks it for this, and the card used to stay
+    /// painted inside the 44pt pill. Clicks then hit a button that was not on
+    /// screen, and that button's main-actor check crashed.
+    private var contentHeight = CGFloat(PanelMetrics.pillHeight)
     private let keys = PanelKeyMonitor()
 
     func noteHover(_ hovering: Bool) {
@@ -388,10 +403,6 @@ final class MiniPlayerController {
             if showing {
                 panel.invalidateShadow()
             }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let panel = self.panel, panel.isVisible else { return }
-                self.fit(panel, animated: true)
-            }
         } else {
             panel?.orderOut(nil)
         }
@@ -403,10 +414,6 @@ final class MiniPlayerController {
         let height = CGFloat(PanelMetrics.pillHeight)
         let host = ClearHostingView(rootView: AnyView(MiniPlayerView().environmentObject(model)))
         host.sizingOptions = [.intrinsicContentSize]
-        host.onIntrinsicChange = { [weak self] in
-            guard let self, let panel = self.panel, panel.isVisible else { return }
-            self.fit(panel, animated: true)
-        }
         host.wantsLayer = true
         host.layer?.isOpaque = false
         host.layer?.backgroundColor = NSColor.clear.cgColor
@@ -434,7 +441,6 @@ final class MiniPlayerController {
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
         panel.contentView = material
-        self.host = host
         self.panel = panel
         keys.close = {
             Task { @MainActor in
@@ -446,14 +452,25 @@ final class MiniPlayerController {
         return panel
     }
 
+    /// SwiftUI reports the height it laid out. Apply it on the main actor;
+    /// a GCD hop from `invalidateIntrinsicContentSize` never ran, because this
+    /// view is not in Auto Layout, and it called main-actor code with no executor.
+    func noteContentHeight(_ height: CGFloat) {
+        let next = height.isFinite
+            ? max(CGFloat(PanelMetrics.pillHeight), height)
+            : CGFloat(PanelMetrics.pillHeight)
+        let changed = abs(next - contentHeight) > 0.5
+        contentHeight = next
+        guard changed, let panel, panel.isVisible else { return }
+        let jump = abs(panel.frame.height - next) > 8
+        fit(panel, animated: positioned && jump)
+    }
+
     /// Keeps the left and right edges fixed. Only the height changes, and it
     /// eases unless Reduce Motion is on.
     private func fit(_ panel: NSPanel, animated: Bool) {
-        guard let host else { return }
-        host.layoutSubtreeIfNeeded()
-        let fitted = host.fittingSize
         let width = CGFloat(PanelMetrics.width)
-        let height = max(CGFloat(PanelMetrics.pillHeight), fitted.height > 20 ? fitted.height : CGFloat(PanelMetrics.pillHeight))
+        let height = max(CGFloat(PanelMetrics.pillHeight), contentHeight)
         let frame = placedFrame(panel: panel, width: width, height: height)
         if abs(panel.frame.width - width) < 1 && abs(panel.frame.height - height) < 1 {
             return
