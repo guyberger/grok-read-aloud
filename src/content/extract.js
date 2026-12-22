@@ -1231,11 +1231,13 @@
   }
 
   /**
-   * A `shape()` of lines that encloses nothing.
+   * A `shape()` that encloses nothing.
    *
-   * `shape(from 0px 0px, line to 0px 0px, close)` is a point. The same walk
-   * in percentages that goes around the box still has area, and stays. A
-   * curve, an arc, or a unit this cannot compare is left alone.
+   * `shape(from 0px 0px, line to 0px 0px, close)` is a point. A curve, a
+   * smooth, or an arc is the same point when every control sits on it, and
+   * a zero radius is a line. The same walk in percentages that goes around
+   * the box still has area, and stays. An arc with a real radius, or a unit
+   * this cannot compare, is left alone.
    */
   function shapeHides(clipPath) {
     const match = /^shape\(\s*([\s\S]*)\)$/i.exec(clipPath.trim());
@@ -1243,6 +1245,7 @@
     const body = match[1].trim().replace(/^(?:nonzero|evenodd)\s*,?\s*/i, "");
     const tokens = body.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?(?:px|%)?|[a-zA-Z]+/gi);
     if (!tokens || tokens[0]?.toLowerCase() !== "from") return false;
+    const command = new Set(["close", "line", "move", "hline", "vline", "curve", "smooth", "arc"]);
     let i = 1;
     let unit = null;
     const take = () => {
@@ -1268,19 +1271,34 @@
     let sy = y;
     let area = 0;
     let open = true;
+    // The control a following smooth reflects. A line clears it, so the
+    // reflection is the point the pen is on.
+    let prevCurve = false;
+    let ctrlX = x;
+    let ctrlY = y;
     const lineTo = (nx, ny) => {
       area += x * ny - nx * y;
       x = nx;
       y = ny;
     };
+    const point = (rel) => {
+      const px = take();
+      const py = take();
+      if (!px || !py) return null;
+      return { x: rel ? x + px.n : px.n, y: rel ? y + py.n : py.n };
+    };
+    const clearCurve = () => {
+      prevCurve = false;
+    };
     while (i < tokens.length) {
       const cmd = tokens[i++].toLowerCase();
+      if (!command.has(cmd)) return false;
       if (cmd === "close") {
         lineTo(sx, sy);
         open = false;
+        clearCurve();
         continue;
       }
-      if (cmd !== "line" && cmd !== "move" && cmd !== "hline" && cmd !== "vline") return false;
       const how = tokens[i++]?.toLowerCase();
       if (how !== "to" && how !== "by") return false;
       const rel = how === "by";
@@ -1289,23 +1307,85 @@
         if (!part) return false;
         if (cmd === "hline") lineTo(rel ? x + part.n : part.n, y);
         else lineTo(x, rel ? y + part.n : part.n);
+        clearCurve();
         continue;
       }
-      const px = take();
-      const py = take();
-      if (!px || !py) return false;
-      const nx = rel ? x + px.n : px.n;
-      const ny = rel ? y + py.n : py.n;
-      if (cmd === "move") {
-        if (open) lineTo(sx, sy);
-        x = nx;
-        y = ny;
-        sx = x;
-        sy = y;
-        open = true;
-      } else {
-        lineTo(nx, ny);
+      if (cmd === "line" || cmd === "move") {
+        const next = point(rel);
+        if (!next) return false;
+        if (cmd === "move") {
+          if (open) lineTo(sx, sy);
+          x = next.x;
+          y = next.y;
+          sx = x;
+          sy = y;
+          open = true;
+        } else {
+          lineTo(next.x, next.y);
+        }
+        clearCurve();
+        continue;
       }
+      if (cmd === "curve" || cmd === "smooth") {
+        const next = point(rel);
+        if (!next) return false;
+        let c1 = null;
+        let c2 = null;
+        const keyword = tokens[i]?.toLowerCase();
+        if (keyword === "with" || keyword === "using") {
+          i += 1;
+          c1 = point(rel);
+          if (!c1) return false;
+          const follow = tokens[i];
+          if (follow && !command.has(follow.toLowerCase())) {
+            c2 = point(rel);
+            if (!c2) return false;
+          }
+        }
+        if (cmd === "smooth") {
+          const rx = prevCurve ? 2 * x - ctrlX : x;
+          const ry = prevCurve ? 2 * y - ctrlY : y;
+          if (c1 && !c2) {
+            c2 = c1;
+            c1 = { x: rx, y: ry };
+          } else if (!c1) {
+            c1 = { x: rx, y: ry };
+          }
+        }
+        if (c2) {
+          area += cubicShoelace(x, y, c1.x, c1.y, c2.x, c2.y, next.x, next.y);
+          ctrlX = c2.x;
+          ctrlY = c2.y;
+        } else if (c1) {
+          area += quadraticShoelace(x, y, c1.x, c1.y, next.x, next.y);
+          ctrlX = c1.x;
+          ctrlY = c1.y;
+        } else {
+          return false;
+        }
+        x = next.x;
+        y = next.y;
+        prevCurve = true;
+        continue;
+      }
+      const next = point(rel);
+      if (!next) return false;
+      if (tokens[i]?.toLowerCase() !== "of") return false;
+      i += 1;
+      const radius = take();
+      if (!radius) return false;
+      let radiusY = radius;
+      const second = tokens[i];
+      if (second && !command.has(second.toLowerCase()) && /^[-+]?(?:\d|\.)/.test(second)) {
+        radiusY = take();
+        if (!radiusY) return false;
+      }
+      while (i < tokens.length && !command.has(tokens[i].toLowerCase())) i += 1;
+      // A zero radius is the line between the endpoints. A real arc is left
+      // alone: measuring it would decide a shape this walk does not own.
+      if (Math.abs(radius.n) > 1e-6 || Math.abs(radiusY.n) > 1e-6) return false;
+      lineTo(next.x, next.y);
+      clearCurve();
     }
     if (open) lineTo(sx, sy);
     if (unit === "%") return Math.abs(area) <= 1e-6;
@@ -1316,9 +1396,10 @@
    * A `path()` whose subpaths enclose nothing.
    *
    * `path("M 0 0 Z")` is a point. A path of lines with no area is the same.
-   * A curve encloses ink only when its controls leave the chord, so a cubic
-   * that sits on one point is blank and a cubic that bows around the line
-   * stays. An arc this cannot measure is left alone.
+   * A curve encloses ink only when its controls leave the chord, so a cubic,
+   * a quadratic, or a smooth curve that sits on one point is blank, and one
+   * that bows around the line stays. An arc with a zero radius is that same
+   * line. An arc this cannot measure is left alone.
    */
   function pathHides(clipPath) {
     const match = /^path\(\s*(?:(?:nonzero|evenodd)\s*,\s*)?["']([^"']*)["']\s*\)$/i.exec(clipPath.trim());
@@ -1394,6 +1475,16 @@
   }
 
   /**
+   * Shoelace contribution of one quadratic, in the same units as a straight line.
+   *
+   * The middle point is the control. A control that sits on the chord
+   * contributes the chord. One that leaves it contributes the bow as well.
+   */
+  function quadraticShoelace(x0, y0, x1, y1, x2, y2) {
+    return (2 / 3) * (x0 * y1 - x1 * y0 + x1 * y2 - x2 * y1) + (1 / 3) * (x0 * y2 - x2 * y0);
+  }
+
+  /**
    * Shoelace contribution of one cubic, in the same units as a straight line.
    *
    * The controls are the two middle points. A cubic whose controls sit on
@@ -1409,7 +1500,70 @@
     ) / 10;
   }
 
-  /** Shoelace area of a path of lines and cubics, or null when an arc is in it. */
+  /**
+   * Center parameterization of an SVG arc, or null when the radii vanish.
+   *
+   * The angles are the parametric ones the area integral uses. A sweep of 1
+   * runs counterclockwise. Identical endpoints are not an arc.
+   */
+  function arcCenter(x1, y1, rx, ry, phiDeg, large, sweep, x2, y2) {
+    const phi = (phiDeg * Math.PI) / 180;
+    rx = Math.abs(rx);
+    ry = Math.abs(ry);
+    if (rx <= 1e-9 || ry <= 1e-9) return null;
+    const dx = (x1 - x2) / 2;
+    const dy = (y1 - y2) / 2;
+    const cos = Math.cos(phi);
+    const sin = Math.sin(phi);
+    const x1p = cos * dx + sin * dy;
+    const y1p = -sin * dx + cos * dy;
+    let rxsq = rx * rx;
+    let rysq = ry * ry;
+    const lambda = (x1p * x1p) / rxsq + (y1p * y1p) / rysq;
+    if (lambda > 1) {
+      const scale = Math.sqrt(lambda);
+      rx *= scale;
+      ry *= scale;
+      rxsq = rx * rx;
+      rysq = ry * ry;
+    }
+    const sign = large === sweep ? -1 : 1;
+    const numer = rxsq * rysq - rxsq * y1p * y1p - rysq * x1p * x1p;
+    const denom = rxsq * y1p * y1p + rysq * x1p * x1p;
+    const coef = sign * Math.sqrt(Math.max(0, numer / denom));
+    const cxp = coef * ((rx * y1p) / ry);
+    const cyp = coef * (-(ry * x1p) / rx);
+    const cx = cos * cxp - sin * cyp + (x1 + x2) / 2;
+    const cy = sin * cxp + cos * cyp + (y1 + y2) / 2;
+    const between = (ux, uy, vx, vy) => {
+      const dot = ux * vx + uy * vy;
+      const len = Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1;
+      let angle = Math.acos(Math.min(1, Math.max(-1, dot / len)));
+      if (ux * vy - uy * vx < 0) angle = -angle;
+      return angle;
+    };
+    let delta = between((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+    if (!sweep && delta > 0) delta -= 2 * Math.PI;
+    if (sweep && delta < 0) delta += 2 * Math.PI;
+    if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(delta)) return null;
+    return { cx, cy, rx, ry, delta };
+  }
+
+  /**
+   * Shoelace contribution of one arc, in the same units as a straight line.
+   *
+   * A zero radius, or an arc whose ends meet, is the line between those
+   * ends. The sector from the center is what a bow adds on top of the chord.
+   */
+  function arcShoelace(x1, y1, rx, ry, phiDeg, large, sweep, x2, y2) {
+    if (Math.hypot(x2 - x1, y2 - y1) <= 1e-9) return 0;
+    if (Math.abs(rx) <= 1e-9 || Math.abs(ry) <= 1e-9) return x1 * y2 - x2 * y1;
+    const center = arcCenter(x1, y1, rx, ry, phiDeg, large, sweep, x2, y2);
+    if (!center) return null;
+    return center.cx * (y2 - y1) - center.cy * (x2 - x1) + center.rx * center.ry * center.delta;
+  }
+
+  /** Shoelace area of a path of lines, curves, and arcs, or null when an arc cannot be measured. */
   function svgPathArea(data) {
     const tokens = String(data).match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);
     if (!tokens || !tokens.length) return 0;
@@ -1420,6 +1574,16 @@
     let sy = 0;
     let area = 0;
     let open = false;
+    // The control a following smooth command reflects. A line, a move, or an
+    // arc clears it, so the reflection is the point the pen is on.
+    let prevCubic = false;
+    let prevQuad = false;
+    let ctrlX = 0;
+    let ctrlY = 0;
+    const clearSmooth = () => {
+      prevCubic = false;
+      prevQuad = false;
+    };
     const num = () => {
       if (i >= tokens.length || /^[a-zA-Z]$/.test(tokens[i])) return null;
       return Number(tokens[i++]);
@@ -1441,6 +1605,7 @@
       const op = cmd.toUpperCase();
       if (op === "Z") {
         close();
+        clearSmooth();
         continue;
       }
       if (op === "C") {
@@ -1460,8 +1625,100 @@
           const x3 = rel ? x + cx : cx;
           const y3 = rel ? y + cy : cy;
           area += cubicShoelace(x, y, x1, y1, x2, y2, x3, y3);
+          ctrlX = x2;
+          ctrlY = y2;
           x = x3;
           y = y3;
+          prevCubic = true;
+          prevQuad = false;
+        }
+        continue;
+      }
+      if (op === "Q") {
+        for (;;) {
+          const ax = num();
+          if (ax === null) break;
+          const ay = num();
+          const bx = num();
+          const by = num();
+          if (ay === null || bx === null || by === null) return null;
+          const x1 = rel ? x + ax : ax;
+          const y1 = rel ? y + ay : ay;
+          const x2 = rel ? x + bx : bx;
+          const y2 = rel ? y + by : by;
+          area += quadraticShoelace(x, y, x1, y1, x2, y2);
+          ctrlX = x1;
+          ctrlY = y1;
+          x = x2;
+          y = y2;
+          prevQuad = true;
+          prevCubic = false;
+        }
+        continue;
+      }
+      if (op === "T") {
+        for (;;) {
+          const ax = num();
+          if (ax === null) break;
+          const ay = num();
+          if (ay === null) return null;
+          const x2 = rel ? x + ax : ax;
+          const y2 = rel ? y + ay : ay;
+          const x1 = prevQuad ? 2 * x - ctrlX : x;
+          const y1 = prevQuad ? 2 * y - ctrlY : y;
+          area += quadraticShoelace(x, y, x1, y1, x2, y2);
+          ctrlX = x1;
+          ctrlY = y1;
+          x = x2;
+          y = y2;
+          prevQuad = true;
+          prevCubic = false;
+        }
+        continue;
+      }
+      if (op === "S") {
+        for (;;) {
+          const ax = num();
+          if (ax === null) break;
+          const ay = num();
+          const bx = num();
+          const by = num();
+          if (ay === null || bx === null || by === null) return null;
+          const x2 = rel ? x + ax : ax;
+          const y2 = rel ? y + ay : ay;
+          const x3 = rel ? x + bx : bx;
+          const y3 = rel ? y + by : by;
+          const x1 = prevCubic ? 2 * x - ctrlX : x;
+          const y1 = prevCubic ? 2 * y - ctrlY : y;
+          area += cubicShoelace(x, y, x1, y1, x2, y2, x3, y3);
+          ctrlX = x2;
+          ctrlY = y2;
+          x = x3;
+          y = y3;
+          prevCubic = true;
+          prevQuad = false;
+        }
+        continue;
+      }
+      if (op === "A") {
+        for (;;) {
+          const rx = num();
+          if (rx === null) break;
+          const ry = num();
+          const rot = num();
+          const large = num();
+          const sweep = num();
+          const ax = num();
+          const ay = num();
+          if (ry === null || rot === null || large === null || sweep === null || ax === null || ay === null) return null;
+          const x2 = rel ? x + ax : ax;
+          const y2 = rel ? y + ay : ay;
+          const piece = arcShoelace(x, y, rx, ry, rot, large !== 0, sweep !== 0, x2, y2);
+          if (piece === null) return null;
+          area += piece;
+          x = x2;
+          y = y2;
+          clearSmooth();
         }
         continue;
       }
@@ -1490,6 +1747,7 @@
             line(nx, ny);
           }
         }
+        clearSmooth();
         continue;
       }
       if (op === "L") {
@@ -1500,6 +1758,7 @@
           if (b === null) return null;
           line(rel ? x + a : a, rel ? y + b : b);
         }
+        clearSmooth();
         continue;
       }
       if (op === "H") {
@@ -1508,6 +1767,7 @@
           if (a === null) break;
           line(rel ? x + a : a, y);
         }
+        clearSmooth();
         continue;
       }
       for (;;) {
@@ -1515,6 +1775,7 @@
         if (a === null) break;
         line(x, rel ? y + a : a);
       }
+      clearSmooth();
     }
     if (open) close();
     return area;
