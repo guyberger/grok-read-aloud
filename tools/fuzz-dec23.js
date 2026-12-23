@@ -367,17 +367,17 @@ export function dec23Scenarios(ctx) {
   return [
     caseScenario(
       "dec23-parked-circle",
-      "A circle or ellipse parked off the line is still read aloud",
+      "",
       "dec23-miss.html",
       (text) => {
         const leaked = CIRCLE_LEAK.filter((token) => has(text, token));
-        const ok = leaked.length === CIRCLE_LEAK.length
+        const ok = leaked.length === 0
           && has(text, "COVERCIRC")
           && !has(text, "ZEROCIRC")
           && !has(text, "ZEROELL");
         return {
           ok,
-          pass: "read the parked circle and ellipse and left the point and the covering circle",
+          pass: "left the parked circle and ellipse unspoken and kept the covering circle",
           fail: `leaked ${leaked.join(",") || "none"} cover ${has(text, "COVERCIRC")} zero ${has(text, "ZEROCIRC")}/${has(text, "ZEROELL")}`,
           dump: { leaked },
         };
@@ -385,18 +385,18 @@ export function dec23Scenarios(ctx) {
     ),
     caseScenario(
       "dec23-miss-shape",
-      "A polygon, path, or shape that misses the line is still read aloud",
+      "",
       "dec23-miss.html",
       (text) => {
         const leaked = MISS_LEAK.filter((token) => has(text, token));
-        const ok = leaked.length === MISS_LEAK.length
+        const ok = leaked.length === 0
           && has(text, "COVERPOLY")
           && has(text, "COVERSHAPE")
           && has(text, "ONEPATH")
           && !has(text, "ZEROPATH");
         return {
           ok,
-          pass: "read the shapes that miss the line and left the point and the covering shapes",
+          pass: "left the shapes that miss the line unspoken and kept the covering shapes",
           fail: `leaked ${leaked.join(",") || "none"} cover ${has(text, "COVERPOLY")}/${has(text, "COVERSHAPE")} zero ${has(text, "ZEROPATH")}`,
           dump: { leaked },
         };
@@ -404,14 +404,14 @@ export function dec23Scenarios(ctx) {
     ),
     caseScenario(
       "dec23-evenodd",
-      "An evenodd clip of two matching shapes is still read aloud",
+      "",
       "dec23-miss.html",
       (text) => {
         const leaked = EVEN_LEAK.filter((token) => has(text, token));
-        const ok = leaked.length === EVEN_LEAK.length && has(text, "ONEPATH") && !has(text, "ZEROPATH");
+        const ok = leaked.length === 0 && has(text, "ONEPATH") && !has(text, "ZEROPATH");
         return {
           ok,
-          pass: "read the cancelled evenodd clip and left the point path",
+          pass: "left the cancelled evenodd clip unspoken and kept the path with area",
           fail: `leaked ${leaked.join(",") || "none"} one ${has(text, "ONEPATH")} zero ${has(text, "ZEROPATH")}`,
           dump: { leaked },
         };
@@ -449,17 +449,17 @@ export function dec23Scenarios(ctx) {
     ),
     caseScenario(
       "dec23-svg-empty",
-      "An SVG clip with no fill area is still read aloud",
+      "",
       "dec23-svg.html",
       (text) => {
         const leaked = SVG_LEAK.filter((token) => has(text, token));
-        const ok = leaked.length === SVG_LEAK.length
+        const ok = leaked.length === 0
           && has(text, "SVGCOVER")
           && !has(text, "SVGZERO")
           && !has(text, "SVGSCALE");
         return {
           ok,
-          pass: "read the empty SVG clips and left the zero rect, the scaled clip, and the covering rect",
+          pass: "left the empty SVG clips unspoken and kept the covering rect",
           fail: `leaked ${leaked.join(",") || "none"} cover ${has(text, "SVGCOVER")} zero ${has(text, "SVGZERO")} scale ${has(text, "SVGSCALE")}`,
           dump: { leaked },
         };

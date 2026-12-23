@@ -1270,25 +1270,81 @@
    * again: `inset(50% round 8px)` is the same blank box, and an empty
    * `rect()` or `xywh()` computes to an inset that has already closed, round
    * corner included. An inset that still leaves a window stays, rounded or
-   * not. `circle(0)` and `ellipse(0px 0px)` are points. A polygon, a
-   * `shape()` drawn with lines, or a `path()` of lines or curves hides only
-   * when the outline encloses nothing. A `url(#id)` clip hides when every
-   * shape in that SVG clip is a point. Anything this cannot read stays.
+   * not. `circle(0)` and `ellipse(0px 0px)` are points. A circle or an
+   * ellipse parked off the box paints nothing, and so does a polygon, a
+   * `shape()`, or a `path()` whose filled region misses the box. An evenodd
+   * pair of the same subpath cancels. A `url(#id)` clip hides when every
+   * shape in that SVG clip has no fill on the box: a point, a line, an open
+   * path, or text with no glyphs. Anything this cannot read stays.
    */
   function clipPathHides(clipPath, element) {
     if (!clipPath || clipPath === "none") return false;
     const value = clipPath.trim();
     if (/^inset\(/i.test(value)) return insetHides(value, element);
-    const circle = /^circle\(\s*([-\d.]+)(px|%)\b/.exec(value);
-    if (circle) return Number.parseFloat(circle[1]) <= 0;
-    // A zero radius on either axis of an ellipse is a line, which has no
-    // area. `ellipse(0px 0px)` is the point a page uses to clip a label away.
-    const ellipse = /^ellipse\(\s*([+-]?[\d.]+)(px|%)\s+([+-]?[\d.]+)(px|%)\b/i.exec(value);
-    if (ellipse) return Number.parseFloat(ellipse[1]) <= 0 || Number.parseFloat(ellipse[3]) <= 0;
-    if (/^path\(/i.test(value)) return pathHides(value);
-    if (/^shape\(/i.test(value)) return shapeHides(value);
+    if (/^circle\(/i.test(value)) return radialHides(value, element, "circle");
+    if (/^ellipse\(/i.test(value)) return radialHides(value, element, "ellipse");
+    if (/^path\(/i.test(value)) return pathHides(value, element);
+    if (/^shape\(/i.test(value)) return shapeHides(value, element);
     if (/^url\(/i.test(value)) return svgClipUrlHides(value, element);
-    return polygonHides(value);
+    return polygonHides(value, element);
+  }
+
+  /** The border box, or null when the element has nothing to cover. */
+  function elementBox(element) {
+    const rect = element && typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : null;
+    if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+    return rect;
+  }
+
+  /** Whether a filled box misses the reference rectangle. */
+  function boxMisses(minX, minY, maxX, maxY, width, height) {
+    return maxX <= 0.5 || minX >= width - 0.5 || maxY <= 0.5 || minY >= height - 0.5;
+  }
+
+  /** A clip position, in pixels of one axis. */
+  function clipAnchor(token, size) {
+    if (!token) return null;
+    const name = token.toLowerCase();
+    if (name === "center") return size / 2;
+    if (name === "left" || name === "top") return 0;
+    if (name === "right" || name === "bottom") return size;
+    if (token.endsWith("%")) {
+      const n = Number.parseFloat(token);
+      return Number.isFinite(n) ? (size * n) / 100 : null;
+    }
+    if (token.endsWith("px")) return cssPx(token);
+    return null;
+  }
+
+  /**
+   * A circle or ellipse that leaves nothing painted.
+   *
+   * A zero radius is a point, or a line when only one axis is zero. A
+   * positive radius centered on the box still covers it. One parked off the
+   * box, such as `circle(8px at -400px 10px)`, does not. A radius this cannot
+   * place is left alone.
+   */
+  function radialHides(value, element, kind) {
+    const circle = kind === "circle";
+    const match = circle
+      ? /^circle\(\s*([+-]?[\d.]+)(px|%)(?:\s+at\s+(\S+)(?:\s+(\S+))?)?\s*\)$/i.exec(value.trim())
+      : /^ellipse\(\s*([+-]?[\d.]+)(px|%)\s+([+-]?[\d.]+)(px|%)(?:\s+at\s+(\S+)(?:\s+(\S+))?)?\s*\)$/i.exec(value.trim());
+    if (!match) return false;
+    const rx = Number.parseFloat(match[1]);
+    const ry = circle ? rx : Number.parseFloat(match[3]);
+    if (!(rx > 0) || !(ry > 0)) return true;
+    const atX = circle ? match[3] : match[5];
+    const atY = circle ? match[4] : match[6];
+    if (!atX) return false;
+    const rect = elementBox(element);
+    if (!rect) return false;
+    const rxPx = match[2] === "%" ? (rect.width * rx) / 100 : rx;
+    const ryUnit = circle ? match[2] : match[4];
+    const ryPx = ryUnit === "%" ? (rect.height * ry) / 100 : ry;
+    const cx = clipAnchor(atX, rect.width);
+    const cy = clipAnchor(atY || "center", rect.height);
+    if (cx === null || cy === null || rxPx === null || ryPx === null) return false;
+    return boxMisses(cx - rxPx, cy - ryPx, cx + rxPx, cy + ryPx, rect.width, rect.height);
   }
 
   /**
@@ -1349,9 +1405,10 @@
    * in percentages, and a collinear run such as `polygon(0% 0%, 100% 0%, 0% 0%)`,
    * enclose nothing either. Area is compared in one unit: pixels keep the
    * one-pixel slop, percentages hide only a true zero, so a polygon that
-   * covers its box stays. Mixed units that are not all zero are left alone.
+   * covers its box stays. A polygon with area that sits entirely off the box
+   * paints nothing. Mixed units that are not all zero are left alone.
    */
-  function polygonHides(clipPath) {
+  function polygonHides(clipPath, element) {
     const match = /^polygon\(\s*(?:(?:nonzero|evenodd)\s*,\s*)?(.+)\)$/i.exec(clipPath.trim());
     if (!match) return false;
     const points = [];
@@ -1376,8 +1433,19 @@
       const [x2, y2] = points[(i + 1) % points.length];
       area += x1 * y2 - x2 * y1;
     }
-    if (unit === "%") return Math.abs(area) <= 1e-6;
-    return Math.abs(area) <= 1;
+    const span = Math.abs(area);
+    const minX = Math.min(...points.map((point) => point[0]));
+    const minY = Math.min(...points.map((point) => point[1]));
+    const maxX = Math.max(...points.map((point) => point[0]));
+    const maxY = Math.max(...points.map((point) => point[1]));
+    if (unit === "%") {
+      if (span <= 1e-6) return true;
+      return boxMisses(minX, minY, maxX, maxY, 100, 100);
+    }
+    if (span <= 1) return true;
+    const rect = elementBox(element);
+    if (!rect) return false;
+    return boxMisses(minX, minY, maxX, maxY, rect.width, rect.height);
   }
 
   /**
@@ -1389,7 +1457,7 @@
    * the box still has area, and stays. An arc with a real radius, or a unit
    * this cannot compare, is left alone.
    */
-  function shapeHides(clipPath) {
+  function shapeHides(clipPath, element) {
     const match = /^shape\(\s*([\s\S]*)\)$/i.exec(clipPath.trim());
     if (!match) return false;
     const body = match[1].trim().replace(/^(?:nonzero|evenodd)\s*,?\s*/i, "");
@@ -1426,10 +1494,18 @@
     let prevCurve = false;
     let ctrlX = x;
     let ctrlY = y;
+    let minX = x;
+    let maxX = x;
+    let minY = y;
+    let maxY = y;
     const lineTo = (nx, ny) => {
       area += x * ny - nx * y;
       x = nx;
       y = ny;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     };
     const point = (rel) => {
       const px = take();
@@ -1538,25 +1614,78 @@
       clearCurve();
     }
     if (open) lineTo(sx, sy);
-    if (unit === "%") return Math.abs(area) <= 1e-6;
-    return Math.abs(area) <= 1;
+    const span = Math.abs(area);
+    if (unit === "%") {
+      if (span <= 1e-6) return true;
+      return boxMisses(minX, minY, maxX, maxY, 100, 100);
+    }
+    if (span <= 1) return true;
+    const rect = elementBox(element);
+    if (!rect) return false;
+    return boxMisses(minX, minY, maxX, maxY, rect.width, rect.height);
   }
 
   /**
-   * A `path()` whose subpaths enclose nothing.
+   * A `path()` whose filled region misses the box.
    *
    * `path("M 0 0 Z")` is a point. A path of lines with no area is the same.
    * A curve encloses ink only when its controls leave the chord, so a cubic,
    * a quadratic, or a smooth curve that sits on one point is blank, and one
    * that bows around the line stays. An arc with a zero radius is that same
-   * line. An arc this cannot measure is left alone.
+   * line. A path with area that sits entirely off the box paints nothing.
+   * Under evenodd, matching subpaths cancel in pairs. An arc this cannot
+   * measure is left alone.
    */
-  function pathHides(clipPath) {
-    const match = /^path\(\s*(?:(?:nonzero|evenodd)\s*,\s*)?["']([^"']*)["']\s*\)$/i.exec(clipPath.trim());
+  function pathHides(clipPath, element) {
+    const match = /^path\(\s*(?:(nonzero|evenodd)\s*,\s*)?["']([^"']*)["']\s*\)$/i.exec(clipPath.trim());
     if (!match) return false;
-    const area = svgPathArea(match[1]);
+    const rule = (match[1] || "nonzero").toLowerCase();
+    const data = match[2];
+    if (rule === "evenodd" && evenOddHides(data, element)) return true;
+    const area = svgPathArea(data);
     if (area === null) return false;
-    return Math.abs(area) <= 1e-4;
+    if (Math.abs(area) <= 1e-4) return true;
+    return pathBoundsMiss(data, element);
+  }
+
+  /** Whether an evenodd path leaves no filled subpath on the box. */
+  function evenOddHides(data, element) {
+    const subs = String(data)
+      .split(/(?=[Mm])/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (!subs.length || subs.some((part) => !/^[Mm]/.test(part))) return false;
+    const counts = new Map();
+    for (const sub of subs) {
+      const key = sub.replace(/\s+/g, " ").trim().toLowerCase();
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    const left = [];
+    for (const [key, count] of counts) {
+      if (count % 2) left.push(key);
+    }
+    if (!left.length) return true;
+    for (const sub of left) {
+      const area = svgPathArea(sub);
+      if (area === null || (Math.abs(area) > 1e-4 && !pathBoundsMiss(sub, element))) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Whether the path just measured sits entirely off `element`.
+   *
+   * A curve or an arc can bow outside the endpoints, so those stay unless
+   * the area itself is nothing. A path of lines is the polygon of its
+   * corners, and that box is the whole shape.
+   */
+  function pathBoundsMiss(data, element) {
+    if (/[CcQqSsTtAa]/.test(data)) return false;
+    const bounds = lastPathBounds;
+    if (!bounds || !Number.isFinite(bounds.minX)) return false;
+    const rect = elementBox(element);
+    if (!rect) return false;
+    return boxMisses(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY, rect.width, rect.height);
   }
 
   /**
@@ -1644,6 +1773,15 @@
    */
   function svgShapeMisses(node, element) {
     const tag = (node.localName || "").toLowerCase();
+    // A clip paints the fill, not the stroke. A line has no fill. Text with
+    // no glyphs has none either. An open path that closes on itself is the
+    // same blank.
+    if (tag === "line") return true;
+    if (tag === "text" || tag === "tspan") return !(node.textContent || "").trim();
+    if (tag === "path") {
+      const area = svgPathArea(node.getAttribute("d") || "");
+      if (area !== null && Math.abs(area) <= 1e-4) return true;
+    }
     if (tag !== "rect" && tag !== "circle" && tag !== "ellipse" && tag !== "path" && tag !== "polygon" && tag !== "polyline" && tag !== "use") {
       return false;
     }
@@ -1765,13 +1903,27 @@
     return center.cx * (y2 - y1) - center.cy * (x2 - x1) + center.rx * center.ry * center.delta;
   }
 
+  /** Bounds of the path `svgPathArea` just walked, or null when it could not. */
+  let lastPathBounds = null;
+
   /** Shoelace area of a path of lines, curves, and arcs, or null when an arc cannot be measured. */
   function svgPathArea(data) {
+    lastPathBounds = null;
     const tokens = String(data).match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);
     if (!tokens || !tokens.length) return 0;
     let i = 0;
     let x = 0;
     let y = 0;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    const mark = (px, py) => {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+    };
     let sx = 0;
     let sy = 0;
     let area = 0;
@@ -1794,6 +1946,7 @@
       area += x * ny - nx * y;
       x = nx;
       y = ny;
+      mark(x, y);
     };
     const close = () => {
       line(sx, sy);
@@ -1831,6 +1984,7 @@
           ctrlY = y2;
           x = x3;
           y = y3;
+          mark(x, y);
           prevCubic = true;
           prevQuad = false;
         }
@@ -1853,6 +2007,7 @@
           ctrlY = y1;
           x = x2;
           y = y2;
+          mark(x, y);
           prevQuad = true;
           prevCubic = false;
         }
@@ -1873,6 +2028,7 @@
           ctrlY = y1;
           x = x2;
           y = y2;
+          mark(x, y);
           prevQuad = true;
           prevCubic = false;
         }
@@ -1897,6 +2053,7 @@
           ctrlY = y2;
           x = x3;
           y = y3;
+          mark(x, y);
           prevCubic = true;
           prevQuad = false;
         }
@@ -1920,6 +2077,7 @@
           area += piece;
           x = x2;
           y = y2;
+          mark(x, y);
           clearSmooth();
         }
         continue;
@@ -1941,6 +2099,7 @@
             if (open) close();
             x = rel ? x + a : a;
             y = rel ? y + b : b;
+            mark(x, y);
             sx = x;
             sy = y;
             open = true;
@@ -1980,6 +2139,7 @@
       clearSmooth();
     }
     if (open) close();
+    lastPathBounds = { minX, maxX, minY, maxY };
     return area;
   }
 
