@@ -5998,7 +5998,7 @@ describe("clips and labels from the 20261222 fuzz", { skip }, () => {
     assert.match(text, /MASKFULL/);
   });
 
-  test(MASK_LAYER_BUG, { todo: true }, async () => {
+  test(MASK_LAYER_BUG, async () => {
     const html = `<article><style>
       .lay, .ps::before {
         -webkit-mask-image: linear-gradient(black, black), linear-gradient(black, black);
@@ -6173,7 +6173,7 @@ describe("clips and gaps from the 20261223 fuzz", { skip }, () => {
     assert.match(text, /ADDMASK/);
   });
 
-  test(LUMINANCE_BUG, { todo: true }, async () => {
+  test(LUMINANCE_BUG, async () => {
     const html = `<article><style>
       .lum, .before::before {
         mask-image: linear-gradient(black, black);
@@ -6197,7 +6197,7 @@ describe("clips and gaps from the 20261223 fuzz", { skip }, () => {
     }
   });
 
-  test(EXCLUDE_BUG, { todo: true }, async () => {
+  test(EXCLUDE_BUG, async () => {
     const html = `<article><style>
       .excl, .before::before {
         mask-image: linear-gradient(black, black), linear-gradient(black, black);
