@@ -6062,7 +6062,7 @@ describe("clips and gaps from the 20261223 fuzz", { skip }, () => {
     assert.equal(text.includes("ZEROELL"), false, text.slice(0, 240));
   });
 
-  test(PARKED_CIRCLE_BUG, { todo: true }, async () => {
+  test(PARKED_CIRCLE_BUG, async () => {
     const html = `<article><style>
       .circle { clip-path: circle(8px at -400px 10px); }
       .ell { clip-path: ellipse(12px 8px at -400px 12px); }
@@ -6105,7 +6105,7 @@ describe("clips and gaps from the 20261223 fuzz", { skip }, () => {
     assert.equal(text.includes("ZEROPATH"), false, text.slice(0, 300));
   });
 
-  test(MISS_SHAPE_BUG, { todo: true }, async () => {
+  test(MISS_SHAPE_BUG, async () => {
     const html = `<article><style>
       .poly { clip-path: polygon(-400px 0px, -300px 0px, -300px 30px); }
       .path { clip-path: path("M -400 0 L -300 0 L -300 30 Z"); }
@@ -6130,7 +6130,7 @@ describe("clips and gaps from the 20261223 fuzz", { skip }, () => {
     }
   });
 
-  test(EVENODD_BUG, { todo: true }, async () => {
+  test(EVENODD_BUG, async () => {
     const html = `<article><style>
       .even { clip-path: path(evenodd, "M0 0 H220 V40 H0 Z M0 0 H220 V40 H0 Z"); }
       .before::before { content: " EVENBEFORE"; display: inline-block; width: 120px; clip-path: path(evenodd, "M0 0 H120 V30 H0 Z M0 0 H120 V30 H0 Z"); }
@@ -6239,7 +6239,7 @@ describe("clips and gaps from the 20261223 fuzz", { skip }, () => {
     assert.equal(text.includes("SVGSCALE"), false, text.slice(0, 300));
   });
 
-  test(SVG_EMPTY_BUG, { todo: true }, async () => {
+  test(SVG_EMPTY_BUG, async () => {
     const html = `<article>
       <svg width="0" height="0" style="position:absolute">
         <clipPath id="lineclip"><line x1="0" y1="10" x2="400" y2="10"/></clipPath>
