@@ -593,25 +593,23 @@ export function dec22Scenarios(ctx) {
     },
     {
       name: "dec22-mask-layers",
-      bug: "A mask of several empty layers is still read aloud",
-      repeats: 2,
       async run(repeat) {
         const { playing, text } = await readPage("dec22-mask.html");
         const shot = await screenshot(`dec22-mask-layers-${repeat}.png`).catch(() => "");
         const leaked = ["MASKLAY", "MASKPS"].filter((token) => has(text, token));
         const path = save(`dec22-mask-layers-${repeat}.json`, {
-          seed: SEED, status: playing.status, leaked, spoken: text.slice(0, 600), shot,
+          seed: SEED, status: playing.status, leaked, spoken: text.slice(0, 1600), shot,
         });
-        const reproduced = playing.status === "playing"
-          && leaked.length === 2
+        const ok = playing.status === "playing"
+          && leaked.length === 0
           && !has(text, "MASKONE")
           && has(text, "MASKMIX")
           && has(text, "MASKFULL")
           && !has(text, KEY);
         return {
-          ok: reproduced,
-          detail: reproduced
-            ? "read the empty layers and left the single empty mask and the covering masks"
+          ok,
+          detail: ok
+            ? "left the empty layers unspoken and kept the single empty mask and the covering masks"
             : `status ${playing.status} leaked ${leaked.join(",") || "none"} one ${has(text, "MASKONE")} mix ${has(text, "MASKMIX")} full ${has(text, "MASKFULL")}`,
           evidence: path,
         };

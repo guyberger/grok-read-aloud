@@ -419,14 +419,14 @@ export function dec23Scenarios(ctx) {
     ),
     caseScenario(
       "dec23-luminance",
-      "A black luminance mask is still read aloud",
+      "",
       "dec23-mask.html",
       (text) => {
         const leaked = LUM_LEAK.filter((token) => has(text, token));
-        const ok = leaked.length === LUM_LEAK.length && has(text, "LUMWHITE") && has(text, "ADDMASK");
+        const ok = leaked.length === 0 && has(text, "LUMWHITE") && has(text, "ADDMASK");
         return {
           ok,
-          pass: "read the black luminance mask and left the white one spoken",
+          pass: "left the black luminance mask unspoken and kept the white one spoken",
           fail: `leaked ${leaked.join(",") || "none"} white ${has(text, "LUMWHITE")} add ${has(text, "ADDMASK")}`,
           dump: { leaked },
         };
@@ -434,14 +434,14 @@ export function dec23Scenarios(ctx) {
     ),
     caseScenario(
       "dec23-exclude",
-      "A mask whose layers cancel is still read aloud",
+      "",
       "dec23-mask.html",
       (text) => {
         const leaked = EXCL_LEAK.filter((token) => has(text, token));
-        const ok = leaked.length === EXCL_LEAK.length && has(text, "ADDMASK") && has(text, "LUMWHITE");
+        const ok = leaked.length === 0 && has(text, "ADDMASK") && has(text, "LUMWHITE");
         return {
           ok,
-          pass: "read the cancelled mask and left the added layers spoken",
+          pass: "left the cancelled mask unspoken and kept the added layers spoken",
           fail: `leaked ${leaked.join(",") || "none"} add ${has(text, "ADDMASK")} white ${has(text, "LUMWHITE")}`,
           dump: { leaked },
         };

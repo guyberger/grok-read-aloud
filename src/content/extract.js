@@ -844,7 +844,8 @@
    *   the window is still the page
    * - `opacity: 0`, or `filter: opacity(0)`. A blur or a fade that still
    *   leaves ink is not this
-   * - a mask whose every stop is transparent
+   * - a mask that paints nothing: transparent stops, a layer that misses the
+   *   box, a black luminance mask, or layers that cancel each other
    *
    * Reading them speaks "skip to content" and the other labels a page hides
    * from everyone looking at it. A `clip` only counts on a positioned
@@ -1019,31 +1020,154 @@
   /**
    * Whether a mask leaves no ink.
    *
-   * A gradient whose every stop is transparent paints nothing. So does a
-   * gradient that has ink but covers none of the box: a size of zero, or a
-   * single copy parked entirely off the glyphs. A stop that has any alpha
-   * and still overlaps the box stays, and so does a mask that is an image.
-   * A mask does not inherit; a parent is asked on the way up.
+   * Each layer is asked on its own, then the layers are stacked. A gradient
+   * paints nothing when every stop is transparent, when `mask-mode` is
+   * luminance and every stop is black, or when the layer misses the box: a
+   * size of zero, or one no-repeat copy parked off the glyphs. Two full
+   * layers that exclude each other cancel, and so do two empty ones. A layer
+   * that still has ink and overlaps the box keeps the text, including one
+   * full layer beside an empty one. An image mask is left alone. A mask does
+   * not inherit; a parent is asked on the way up.
    */
   function maskHides(style, element) {
     const image = maskImageOf(style);
     if (!image || image === "none") return false;
     if (/url\(|element\(/i.test(image)) return false;
-    if (!/gradient\(/i.test(image)) return false;
+    const images = splitCssList(image);
+    if (!images.length || images.some((part) => !/gradient\(/i.test(part))) return false;
+    const count = images.length;
+    const sizes = repeatCssList(splitCssList(maskValue(style, "webkitMaskSize", "maskSize")), count);
+    const repeats = repeatCssList(splitCssList(maskValue(style, "webkitMaskRepeat", "maskRepeat") || "repeat"), count);
+    const positions = repeatCssList(splitCssList(maskValue(style, "webkitMaskPosition", "maskPosition")), count);
+    const modes = repeatCssList(splitCssList(maskValue(style, "webkitMaskMode", "maskMode") || "match-source"), count);
+    const ops = repeatCssList(splitCssList(maskValue(style, "webkitMaskComposite", "maskComposite") || "add"), count);
+    const coverages = [];
+    for (let i = 0; i < count; i += 1) {
+      const coverage = maskLayerCoverage(images[i], modes[i], sizes[i], repeats[i], positions[i], element);
+      if (coverage === null) return false;
+      coverages.push(coverage);
+    }
+    // The last layer sits on a transparent backdrop. Each operator combines
+    // that layer with everything already stacked beneath it.
+    let acc = 0;
+    for (let i = count - 1; i >= 0; i -= 1) {
+      acc = maskCombine(coverages[i], acc, ops[i]);
+      if (acc === null) return false;
+    }
+    return acc === 0;
+  }
+
+  /** A comma-separated CSS list, keeping commas that sit inside a function. */
+  function splitCssList(value) {
+    const text = String(value || "").trim();
+    if (!text) return [];
+    const parts = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text[i];
+      if (ch === "(") depth += 1;
+      else if (ch === ")" && depth) depth -= 1;
+      else if (ch === "," && depth === 0) {
+        parts.push(text.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    const last = text.slice(start).trim();
+    if (last) parts.push(last);
+    return parts;
+  }
+
+  /** Repeat a mask longhand until it has one value per layer. */
+  function repeatCssList(list, count) {
+    if (!count) return [];
+    if (!list.length) return Array.from({ length: count }, () => "");
+    return Array.from({ length: count }, (_, index) => list[index % list.length]);
+  }
+
+  /**
+   * Whether one gradient layer covers the border box.
+   *
+   * `0` paints nothing, `1` covers the box, and null means the layer cannot
+   * be read, so the mask is left alone. A size of zero misses even when the
+   * stops are opaque. A black luminance stop is transparent ink.
+   */
+  function maskLayerCoverage(image, mode, size, repeat, position, element) {
+    if (!image || image === "none") return 0;
+    if (maskLayerMisses(size, repeat, position, element)) return 0;
+    return maskInk(image, mode);
+  }
+
+  /** 0 when every stop is blank, 1 when one has ink, null when a stop cannot be read. */
+  function maskInk(image, mode) {
     const stops = image.match(
       /rgba?\([^)]*\)|hsla?\([^)]*\)|oklch\([^)]*\)|oklab\([^)]*\)|lch\([^)]*\)|lab\([^)]*\)|hwb\([^)]*\)|color\([^)]*\)|transparent/gi,
     );
-    if (
-      stops &&
-      stops.length &&
-      stops.every((stop) => {
-        const alpha = colorAlpha(stop);
-        return alpha !== null && alpha <= 0.001;
-      })
-    ) {
-      return true;
+    if (!stops || !stops.length) return null;
+    const luminance = String(mode || "").trim().toLowerCase() === "luminance";
+    let ink = 0;
+    for (const stop of stops) {
+      const amount = luminance ? colorLuma(stop) : colorAlpha(stop);
+      if (amount === null) return null;
+      if (amount > 0.001) ink = 1;
     }
-    return maskMisses(style, element);
+    return ink;
+  }
+
+  /**
+   * Luminance of a computed color times its alpha, or null when it is not an rgb.
+   *
+   * Black is zero. White is one. A transparent stop is zero in either mode.
+   * A color this cannot parse is left unread, and the caller keeps the text.
+   */
+  function colorLuma(color) {
+    if (!color) return null;
+    const value = String(color).trim().toLowerCase();
+    if (value === "transparent") return 0;
+    const legacy = /^rgba?\(\s*([\d.]+%?)[\s,]+([\d.]+%?)[\s,]+([\d.]+%?)(?:[\s,/]+([\d.]+%?))?\s*\)$/.exec(value);
+    if (!legacy) return null;
+    const channel = (token) => {
+      const n = Number.parseFloat(token);
+      if (!Number.isFinite(n)) return null;
+      return token.endsWith("%") ? n / 100 : n / 255;
+    };
+    const red = channel(legacy[1]);
+    const green = channel(legacy[2]);
+    const blue = channel(legacy[3]);
+    const alpha = legacy[4] === undefined ? 1 : alphaOf(legacy[4]);
+    if (red === null || green === null || blue === null || alpha === null) return null;
+    return (0.2126 * red + 0.7152 * green + 0.0722 * blue) * alpha;
+  }
+
+  /**
+   * Stack one mask layer on what is already beneath it.
+   *
+   * A layer is either empty or full, which is all a gradient stop list can
+   * prove. `add` and `source-over` keep a full layer. `exclude` and `xor`
+   * are the same operation: two full layers cancel, and a full layer on
+   * nothing stays. Anything else is left unread.
+   */
+  function maskCombine(src, dst, op) {
+    if (src === null || dst === null) return null;
+    const name = String(op || "add").trim().toLowerCase();
+    if (name === "xor" || name === "exclude") return src === dst ? 0 : 1;
+    if (name === "add" || name === "source-over") return src === 1 || dst === 1 ? 1 : 0;
+    return null;
+  }
+
+  /** Whether one mask layer's box misses the element. A comma belongs to another layer. */
+  function maskLayerMisses(size, repeat, position, element) {
+    return maskMisses(
+      {
+        webkitMaskSize: size,
+        maskSize: size,
+        webkitMaskRepeat: repeat,
+        maskRepeat: repeat,
+        webkitMaskPosition: position,
+        maskPosition: position,
+      },
+      element,
+    );
   }
 
   /** A computed mask longhand, preferring the prefixed value Chrome fills in. */
@@ -1059,7 +1183,8 @@
    *
    * `mask-size: 0 0` is a point. A no-repeat image whose box sits entirely
    * outside the element, such as 20px at -4000px, covers no glyph. A size
-   * of `auto`, a repeated image, or more than one layer is left alone.
+   * of `auto` or a repeated image is left alone. A list of layers is split
+   * before this is asked, so a comma here is not one layer.
    */
   function maskMisses(style, element) {
     const size = maskValue(style, "webkitMaskSize", "maskSize");
