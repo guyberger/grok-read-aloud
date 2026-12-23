@@ -1645,7 +1645,7 @@
     const area = svgPathArea(data);
     if (area === null) return false;
     if (Math.abs(area) <= 1e-4) return true;
-    return pathBoundsMiss(element);
+    return pathBoundsMiss(data, element);
   }
 
   /** Whether an evenodd path leaves no filled subpath on the box. */
@@ -1667,13 +1667,20 @@
     if (!left.length) return true;
     for (const sub of left) {
       const area = svgPathArea(sub);
-      if (area === null || (Math.abs(area) > 1e-4 && !pathBoundsMiss(element))) return false;
+      if (area === null || (Math.abs(area) > 1e-4 && !pathBoundsMiss(sub, element))) return false;
     }
     return true;
   }
 
-  /** Whether the path just measured sits entirely off `element`. */
-  function pathBoundsMiss(element) {
+  /**
+   * Whether the path just measured sits entirely off `element`.
+   *
+   * A curve or an arc can bow outside the endpoints, so those stay unless
+   * the area itself is nothing. A path of lines is the polygon of its
+   * corners, and that box is the whole shape.
+   */
+  function pathBoundsMiss(data, element) {
+    if (/[CcQqSsTtAa]/.test(data)) return false;
     const bounds = lastPathBounds;
     if (!bounds || !Number.isFinite(bounds.minX)) return false;
     const rect = elementBox(element);
