@@ -1524,11 +1524,12 @@
    * paints nothing. Mixed units that are not all zero are left alone.
    */
   function polygonHides(clipPath, element) {
-    const match = /^polygon\(\s*(?:(?:nonzero|evenodd)\s*,\s*)?(.+)\)$/i.exec(clipPath.trim());
+    const match = /^polygon\(\s*(?:(nonzero|evenodd)\s*,\s*)?(.+)\)$/i.exec(clipPath.trim());
     if (!match) return false;
+    const rule = (match[1] || "nonzero").toLowerCase();
     const points = [];
     let unit = null;
-    for (const part of match[1].split(",")) {
+    for (const part of match[2].split(",")) {
       const bits = part.trim().split(/\s+/);
       if (bits.length < 2) return false;
       const x = clipCoord(bits[0]);
@@ -1553,28 +1554,40 @@
     const minY = Math.min(...points.map((point) => point[1]));
     const maxX = Math.max(...points.map((point) => point[0]));
     const maxY = Math.max(...points.map((point) => point[1]));
-    if (unit === "%") {
-      if (span <= 1e-6) return true;
-      return boxMisses(minX, minY, maxX, maxY, 100, 100);
+    if (span <= (unit === "%" ? 1e-6 : 1)) return true;
+    // Evenodd counts each edge. A rectangle traced twice has a box and a
+    // signed area, and still paints nothing: every crossing is even.
+    if (rule === "evenodd") {
+      const ring = points.slice();
+      const first = ring[0];
+      const last = ring[ring.length - 1];
+      if (first[0] !== last[0] || first[1] !== last[1]) ring.push([first[0], first[1]]);
+      if (unit === "%") return fillRingsMiss([ring], rule, 100, 100);
+      const rect = elementBox(element);
+      if (!rect) return false;
+      return fillRingsMiss([ring], rule, rect.width, rect.height);
     }
-    if (span <= 1) return true;
+    if (unit === "%") return boxMisses(minX, minY, maxX, maxY, 100, 100);
     const rect = elementBox(element);
     if (!rect) return false;
     return boxMisses(minX, minY, maxX, maxY, rect.width, rect.height);
   }
 
   /**
-   * A `shape()` that encloses nothing.
+   * A `shape()` whose filled region misses the box.
    *
    * `shape(from 0px 0px, line to 0px 0px, close)` is a point. A curve, a
    * smooth, or an arc is the same point when every control sits on it, and
-   * a zero radius is a line. The same walk in percentages that goes around
-   * the box still has area, and stays. An arc with a real radius, or a unit
-   * this cannot compare, is left alone.
+   * a zero radius is a line. The bow of a curve or an arc is part of the
+   * shape: one that covers the line stays, and one whose whole bow misses
+   * the box paints nothing. Lines use the fill rule. Evenodd cancels a
+   * repeated outline. Nonzero keeps two opposite halves that do not overlap,
+   * even when their signed areas sum to nothing.
    */
   function shapeHides(clipPath, element) {
     const match = /^shape\(\s*([\s\S]*)\)$/i.exec(clipPath.trim());
     if (!match) return false;
+    const rule = /^(nonzero|evenodd)\b/i.exec(match[1].trim())?.[1].toLowerCase() || "nonzero";
     const body = match[1].trim().replace(/^(?:nonzero|evenodd)\s*,?\s*/i, "");
     const tokens = body.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?(?:px|%)?|[a-zA-Z]+/gi);
     if (!tokens || tokens[0]?.toLowerCase() !== "from") return false;
@@ -1613,14 +1626,21 @@
     let maxX = x;
     let minY = y;
     let maxY = y;
+    let curved = false;
+    const rings = [];
+    let ring = [[x, y]];
+    const markBox = (px, py) => {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+    };
     const lineTo = (nx, ny) => {
       area += x * ny - nx * y;
       x = nx;
       y = ny;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
+      markBox(x, y);
+      if (ring) ring.push([x, y]);
     };
     const point = (rel) => {
       const px = take();
@@ -1656,10 +1676,13 @@
         if (!next) return false;
         if (cmd === "move") {
           if (open) lineTo(sx, sy);
+          if (ring && ring.length) rings.push(ring);
           x = next.x;
           y = next.y;
+          markBox(x, y);
           sx = x;
           sy = y;
+          ring = [[x, y]];
           open = true;
         } else {
           lineTo(next.x, next.y);
@@ -1697,15 +1720,23 @@
           area += cubicShoelace(x, y, c1.x, c1.y, c2.x, c2.y, next.x, next.y);
           ctrlX = c2.x;
           ctrlY = c2.y;
+          markBox(c1.x, c1.y);
+          markBox(c2.x, c2.y);
         } else if (c1) {
           area += quadraticShoelace(x, y, c1.x, c1.y, next.x, next.y);
           ctrlX = c1.x;
           ctrlY = c1.y;
+          markBox(c1.x, c1.y);
         } else {
           return false;
         }
+        // The curve lies in the hull of its controls. A hull that misses
+        // the box is a shape that misses it, bow included.
+        curved = true;
+        ring = null;
         x = next.x;
         y = next.y;
+        markBox(x, y);
         prevCurve = true;
         continue;
       }
@@ -1722,13 +1753,34 @@
         if (!radiusY) return false;
       }
       while (i < tokens.length && !command.has(tokens[i].toLowerCase())) i += 1;
-      // A zero radius is the line between the endpoints. A real arc is left
-      // alone: measuring it would decide a shape this walk does not own.
-      if (Math.abs(radius.n) > 1e-6 || Math.abs(radiusY.n) > 1e-6) return false;
+      // A zero radius is the line between the endpoints. A real arc is the
+      // bow between them: the circle that holds that bow is the whole shape.
+      if (Math.abs(radius.n) > 1e-6 || Math.abs(radiusY.n) > 1e-6) {
+        curved = true;
+        ring = null;
+        markShapeArc(x, y, next.x, next.y, radius.n, radiusY.n, markBox);
+        const piece = arcShoelace(x, y, radius.n, radiusY.n, 0, false, true, next.x, next.y);
+        if (piece === null) lineTo(next.x, next.y);
+        else {
+          area += piece;
+          x = next.x;
+          y = next.y;
+          markBox(x, y);
+        }
+        clearCurve();
+        continue;
+      }
       lineTo(next.x, next.y);
       clearCurve();
     }
     if (open) lineTo(sx, sy);
+    if (ring && ring.length) rings.push(ring);
+    if (!curved) {
+      if (unit === "%") return fillRingsMiss(rings, rule, 100, 100);
+      const rect = elementBox(element);
+      if (!rect) return false;
+      return fillRingsMiss(rings, rule, rect.width, rect.height);
+    }
     const span = Math.abs(area);
     if (unit === "%") {
       if (span <= 1e-6) return true;
@@ -1747,18 +1799,25 @@
    * A curve encloses ink only when its controls leave the chord, so a cubic,
    * a quadratic, or a smooth curve that sits on one point is blank, and one
    * that bows around the line stays. An arc with a zero radius is that same
-   * line. A path with area that sits entirely off the box paints nothing.
-   * Under evenodd, matching subpaths cancel in pairs. An arc this cannot
-   * measure is left alone.
+   * line. The bow is part of the bounds, so a curve or an arc whose whole
+   * shape misses the box paints nothing, and one that bows onto the line
+   * stays. Lines use the fill rule: nonzero keeps two opposite halves that
+   * do not overlap, and evenodd cancels a repeated outline. An arc this
+   * cannot measure is left alone.
    */
   function pathHides(clipPath, element) {
     const match = /^path\(\s*(?:(nonzero|evenodd)\s*,\s*)?["']([^"']*)["']\s*\)$/i.exec(clipPath.trim());
     if (!match) return false;
     const rule = (match[1] || "nonzero").toLowerCase();
     const data = match[2];
-    if (rule === "evenodd" && evenOddHides(data, element)) return true;
     const area = svgPathArea(data);
     if (area === null) return false;
+    if (lastPathRings) {
+      const rect = elementBox(element);
+      if (!rect) return Math.abs(area) <= 1e-4;
+      return fillRingsMiss(lastPathRings, rule, rect.width, rect.height);
+    }
+    if (rule === "evenodd" && evenOddHides(data, element)) return true;
     if (Math.abs(area) <= 1e-4) return true;
     return pathBoundsMiss(data, element);
   }
@@ -1790,12 +1849,11 @@
   /**
    * Whether the path just measured sits entirely off `element`.
    *
-   * A curve or an arc can bow outside the endpoints, so those stay unless
-   * the area itself is nothing. A path of lines is the polygon of its
-   * corners, and that box is the whole shape.
+   * The bounds include the controls of a curve and the bow of an arc, which
+   * is the whole shape. A bow that reaches the box stays. A path of lines
+   * is decided by its fill instead, before this is asked.
    */
   function pathBoundsMiss(data, element) {
-    if (/[CcQqSsTtAa]/.test(data)) return false;
     const bounds = lastPathBounds;
     if (!bounds || !Number.isFinite(bounds.minX)) return false;
     const rect = elementBox(element);
@@ -1897,6 +1955,12 @@
       const area = svgPathArea(node.getAttribute("d") || "");
       if (area !== null && Math.abs(area) <= 1e-4) return true;
     }
+    // A clip paints the fill. A flat rect, a flat ellipse, a collinear
+    // polygon, and a polyline with no area are lines, whatever box they span.
+    if (tag === "polygon" || tag === "polyline") {
+      const area = svgPointListArea(node.getAttribute("points") || "");
+      if (area !== null && Math.abs(area) <= 1e-4) return true;
+    }
     if (tag !== "rect" && tag !== "circle" && tag !== "ellipse" && tag !== "path" && tag !== "polygon" && tag !== "polyline" && tag !== "use") {
       return false;
     }
@@ -1920,7 +1984,7 @@
     const right = Math.max(...corners.map((point) => point[0]));
     const top = Math.min(...corners.map((point) => point[1]));
     const bottom = Math.max(...corners.map((point) => point[1]));
-    if (right - left <= 0.5 && bottom - top <= 0.5) return true;
+    if (right - left <= 0.5 || bottom - top <= 0.5) return true;
     const space = svgClipSpace(node, element);
     if (!space) return false;
     const slop = 0.5;
@@ -2001,7 +2065,155 @@
     if (!sweep && delta > 0) delta -= 2 * Math.PI;
     if (sweep && delta < 0) delta += 2 * Math.PI;
     if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(delta)) return null;
-    return { cx, cy, rx, ry, delta };
+    const theta1 = Math.atan2((y1p - cyp) / ry, (x1p - cxp) / rx);
+    return { cx, cy, rx, ry, delta, phi, theta1 };
+  }
+
+  /**
+   * The points an arc can reach: its ends, and the bow between them.
+   *
+   * The curve stays inside the ellipse. An extremum the sweep does not pass
+   * is not part of the arc, so a bow that stays off the box is not saved by
+   * the rest of the ellipse.
+   */
+  function markArcExtent(x1, y1, rx, ry, phiDeg, large, sweep, x2, y2, mark) {
+    mark(x1, y1);
+    mark(x2, y2);
+    const center = arcCenter(x1, y1, rx, ry, phiDeg, large, sweep, x2, y2);
+    if (!center || !Number.isFinite(center.theta1)) return;
+    const phi = center.phi;
+    const rxA = center.rx;
+    const ryA = center.ry;
+    const tx = Math.atan2(-ryA * Math.sin(phi), rxA * Math.cos(phi));
+    const ty = Math.atan2(ryA * Math.cos(phi), rxA * Math.sin(phi));
+    const two = Math.PI * 2;
+    const inSweep = (theta) => {
+      let turn = theta - center.theta1;
+      if (center.delta >= 0) {
+        turn = ((turn % two) + two) % two;
+        return turn <= center.delta + 1e-4;
+      }
+      turn = ((turn % two) + two) % two;
+      if (turn === 0) return true;
+      turn -= two;
+      return turn >= center.delta - 1e-4;
+    };
+    const at = (theta) => {
+      const ct = Math.cos(theta);
+      const st = Math.sin(theta);
+      const cos = Math.cos(phi);
+      const sin = Math.sin(phi);
+      mark(center.cx + rxA * ct * cos - ryA * st * sin, center.cy + rxA * ct * sin + ryA * st * cos);
+    };
+    for (const base of [tx, ty]) {
+      if (inSweep(base)) at(base);
+      if (inSweep(base + Math.PI)) at(base + Math.PI);
+    }
+  }
+
+  /**
+   * The circles that can hold a `shape()` arc between two points.
+   *
+   * Either sweep and either size stays inside those circles. A radius too
+   * small for the chord is grown until the chord fits, which is the arc the
+   * browser draws. When both circles miss the box, every arc between the
+   * points misses it too.
+   */
+  function markShapeArc(x1, y1, x2, y2, rx, ry, mark) {
+    mark(x1, y1);
+    mark(x2, y2);
+    rx = Math.abs(rx);
+    ry = Math.abs(ry);
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    if (!(dist > 1e-9) || !(rx > 1e-9) || !(ry > 1e-9)) return;
+    if (Math.abs(rx - ry) > 1e-6) {
+      mark(Math.min(x1, x2) - rx, Math.min(y1, y2) - ry);
+      mark(Math.max(x1, x2) + rx, Math.max(y1, y2) + ry);
+      return;
+    }
+    if (dist > 2 * rx) rx = dist / 2;
+    const midX = (x1 + x2) / 2;
+    const midY = (y1 + y2) / 2;
+    const offset = Math.sqrt(Math.max(0, rx * rx - (dist / 2) * (dist / 2)));
+    const ux = (-dy / dist) * offset;
+    const uy = (dx / dist) * offset;
+    for (const sign of [1, -1]) {
+      const cx = midX + sign * ux;
+      const cy = midY + sign * uy;
+      mark(cx - rx, cy - rx);
+      mark(cx + rx, cy + rx);
+    }
+  }
+
+  /** Shoelace of an SVG point list, or null when it is not pairs. */
+  function svgPointListArea(text) {
+    const nums = String(text).match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);
+    if (!nums || nums.length < 4 || nums.length % 2) return nums && nums.length < 4 ? 0 : null;
+    const pts = [];
+    for (let i = 0; i < nums.length; i += 2) pts.push([Number(nums[i]), Number(nums[i + 1])]);
+    let area = 0;
+    for (let i = 0; i < pts.length; i += 1) {
+      const [x1, y1] = pts[i];
+      const [x2, y2] = pts[(i + 1) % pts.length];
+      area += x1 * y2 - x2 * y1;
+    }
+    return area;
+  }
+
+  /**
+   * Whether the filled rings miss the reference box.
+   *
+   * A cell is the rectangle the edges cut the box into, so it is entirely
+   * inside the fill or entirely outside it. Nonzero keeps a cell whose
+   * winding is not zero, which is why two opposite halves that sit apart
+   * both paint. Evenodd keeps a cell crossed an odd number of times, which
+   * is why a shape traced twice paints nothing.
+   */
+  function fillRingsMiss(rings, rule, width, height) {
+    if (!(width > 0) || !(height > 0)) return false;
+    const edges = [];
+    for (const ring of rings) {
+      for (let i = 0; i < ring.length - 1; i += 1) {
+        const [x1, y1] = ring[i];
+        const [x2, y2] = ring[i + 1];
+        if (Math.hypot(x2 - x1, y2 - y1) <= 1e-6) continue;
+        edges.push([x1, y1, x2, y2]);
+      }
+    }
+    if (!edges.length) return true;
+    const xs = [0, width];
+    const ys = [0, height];
+    for (const [x1, y1, x2, y2] of edges) {
+      xs.push(Math.max(0, Math.min(width, x1)), Math.max(0, Math.min(width, x2)));
+      ys.push(Math.max(0, Math.min(height, y1)), Math.max(0, Math.min(height, y2)));
+    }
+    const xEdges = sortedUnique(xs);
+    const yEdges = sortedUnique(ys);
+    const even = rule === "evenodd";
+    for (let y = 0; y < yEdges.length - 1; y += 1) {
+      if (yEdges[y + 1] - yEdges[y] <= 0.5) continue;
+      const cy = (yEdges[y] + yEdges[y + 1]) / 2;
+      for (let x = 0; x < xEdges.length - 1; x += 1) {
+        if (xEdges[x + 1] - xEdges[x] <= 0.5) continue;
+        const cx = (xEdges[x] + xEdges[x + 1]) / 2;
+        if (fillCovers(edges, cx, cy, even)) return false;
+      }
+    }
+    return true;
+  }
+
+  /** Whether the fill rule covers one point. The ray runs toward +x. */
+  function fillCovers(edges, x, y, even) {
+    let winding = 0;
+    for (const [x1, y1, x2, y2] of edges) {
+      if (y1 > y === y2 > y) continue;
+      const xHit = x1 + ((y - y1) / (y2 - y1)) * (x2 - x1);
+      if (xHit < x) continue;
+      winding += even ? 1 : y2 > y1 ? 1 : -1;
+    }
+    return even ? winding % 2 === 1 : winding !== 0;
   }
 
   /**
@@ -2021,9 +2233,13 @@
   /** Bounds of the path `svgPathArea` just walked, or null when it could not. */
   let lastPathBounds = null;
 
+  /** Closed line rings of that path, or null when a curve or an arc bends it. */
+  let lastPathRings = null;
+
   /** Shoelace area of a path of lines, curves, and arcs, or null when an arc cannot be measured. */
   function svgPathArea(data) {
     lastPathBounds = null;
+    lastPathRings = null;
     const tokens = String(data).match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);
     if (!tokens || !tokens.length) return 0;
     let i = 0;
@@ -2049,6 +2265,9 @@
     let prevQuad = false;
     let ctrlX = 0;
     let ctrlY = 0;
+    let curved = false;
+    const rings = [];
+    let ring = null;
     const clearSmooth = () => {
       prevCubic = false;
       prevQuad = false;
@@ -2062,6 +2281,7 @@
       x = nx;
       y = ny;
       mark(x, y);
+      if (!curved && ring) ring.push([x, y]);
     };
     const close = () => {
       line(sx, sy);
@@ -2097,6 +2317,9 @@
           area += cubicShoelace(x, y, x1, y1, x2, y2, x3, y3);
           ctrlX = x2;
           ctrlY = y2;
+          curved = true;
+          mark(x1, y1);
+          mark(x2, y2);
           x = x3;
           y = y3;
           mark(x, y);
@@ -2120,6 +2343,8 @@
           area += quadraticShoelace(x, y, x1, y1, x2, y2);
           ctrlX = x1;
           ctrlY = y1;
+          curved = true;
+          mark(x1, y1);
           x = x2;
           y = y2;
           mark(x, y);
@@ -2141,6 +2366,8 @@
           area += quadraticShoelace(x, y, x1, y1, x2, y2);
           ctrlX = x1;
           ctrlY = y1;
+          curved = true;
+          mark(x1, y1);
           x = x2;
           y = y2;
           mark(x, y);
@@ -2166,6 +2393,9 @@
           area += cubicShoelace(x, y, x1, y1, x2, y2, x3, y3);
           ctrlX = x2;
           ctrlY = y2;
+          curved = true;
+          mark(x1, y1);
+          mark(x2, y2);
           x = x3;
           y = y3;
           mark(x, y);
@@ -2190,6 +2420,8 @@
           const piece = arcShoelace(x, y, rx, ry, rot, large !== 0, sweep !== 0, x2, y2);
           if (piece === null) return null;
           area += piece;
+          curved = true;
+          markArcExtent(x, y, rx, ry, rot, large !== 0, sweep !== 0, x2, y2, mark);
           x = x2;
           y = y2;
           mark(x, y);
@@ -2217,6 +2449,8 @@
             mark(x, y);
             sx = x;
             sy = y;
+            if (ring && ring.length) rings.push(ring);
+            ring = [[x, y]];
             open = true;
             first = false;
           } else {
@@ -2254,7 +2488,9 @@
       clearSmooth();
     }
     if (open) close();
+    if (ring && ring.length) rings.push(ring);
     lastPathBounds = { minX, maxX, minY, maxY };
+    lastPathRings = curved ? null : rings;
     return area;
   }
 

@@ -6479,7 +6479,7 @@ describe("clips and masks from the 20261224 fuzz", { skip }, () => {
     assert.equal(text.includes("LINOFFP"), false, text.slice(0, 300));
   });
 
-  test(CURVE_OFF_BUG, { todo: true }, async () => {
+  test(CURVE_OFF_BUG, async () => {
     const html = `<article><style>${face}
       .cub { clip-path: path("M -400 0 C -360 48 -320 48 -280 0 Z"); }
       .arc { clip-path: path("M -400 0 A 48 48 0 1 1 -300 0 Z"); }
@@ -6518,7 +6518,7 @@ describe("clips and masks from the 20261224 fuzz", { skip }, () => {
     assert.match(text, /SHLINEP/);
   });
 
-  test(SHAPE_BOW_BUG, { todo: true }, async () => {
+  test(SHAPE_BOW_BUG, async () => {
     const html = `<article><style>${face}
       .bow { clip-path: shape(from -20px 2px, curve to 400px 2px with 180px 2px, curve to 400px 40px with 400px 20px, curve to -20px 40px with 180px 40px, close); }
     </style>
@@ -6547,7 +6547,7 @@ describe("clips and masks from the 20261224 fuzz", { skip }, () => {
     assert.equal(text.includes("ZERORECT"), false, text.slice(0, 300));
   });
 
-  test(SVG_FLAT_BUG, { todo: true }, async () => {
+  test(SVG_FLAT_BUG, async () => {
     const html = `<article><style>${face}</style>
       <svg width="0" height="0" style="position:absolute">
         <clipPath id="flatrect"><rect x="0" y="14" width="400" height="0"/></clipPath>
@@ -6719,7 +6719,7 @@ describe("clips and masks from the 20261224 fuzz", { skip }, () => {
     assert.match(text, /PATHCOVER/);
   });
 
-  test(OPPOSITE_BUG, { todo: true }, async () => {
+  test(OPPOSITE_BUG, async () => {
     const html = `<article><style>${face}
       .path { clip-path: path("M 0 0 H 170 V 40 H 0 Z M 210 40 H 380 V 0 H 210 Z"); }
       .shape { clip-path: shape(from 0px 0px, line to 170px 0px, line to 170px 36px, line to 0px 36px, close, move to 210px 36px, line to 380px 36px, line to 380px 0px, line to 210px 0px, close); }
@@ -6749,7 +6749,7 @@ describe("clips and masks from the 20261224 fuzz", { skip }, () => {
     assert.match(text, /SHAPELINE/);
   });
 
-  test(EVEN_OTHER_BUG, { todo: true }, async () => {
+  test(EVEN_OTHER_BUG, async () => {
     const html = `<article><style>${face}
       .shape { clip-path: shape(evenodd from 0px 0px, line to 400px 0px, line to 400px 36px, line to 0px 36px, close, move to 0px 0px, line to 400px 0px, line to 400px 36px, line to 0px 36px, close); }
       .poly { clip-path: polygon(evenodd, 0px 0px, 400px 0px, 400px 36px, 0px 36px, 0px 0px, 400px 0px, 400px 36px, 0px 36px); }

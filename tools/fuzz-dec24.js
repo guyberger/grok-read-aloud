@@ -2,12 +2,12 @@
  * Adversarial scenarios for seed 20261224.
  * Product code is not involved: these only drive the packaged extension.
  *
- * A curve or an arc parked off the box is still read. A shape of curves that
- * covers the line is left unspoken. An SVG clip that is a flat line across
- * the box is still read. A subtracted mask, and mask layers that do not
+ * A curve or an arc parked off the box stays unspoken. A shape of curves
+ * that covers the line stays spoken. An SVG clip that is a flat line across
+ * the box stays unspoken. A subtracted mask, and mask layers that do not
  * overlap, stay unspoken. Separated layers that exclude each other keep the
- * words they show. Two opposite shapes that both paint are left unspoken.
- * An evenodd clip that is not a repeated path is still read. A generated
+ * words they show. Two opposite shapes that both paint stay spoken. An
+ * evenodd clip that is not a repeated path stays unspoken. A generated
  * label is clipped against its host box. The controls around each one stay
  * as they are.
  */
@@ -395,18 +395,18 @@ export function dec24Scenarios(ctx) {
   return [
     caseScenario(
       "dec24-curve-off",
-      "A curve or an arc parked off the box is still read aloud",
+      "",
       "dec24-curve.html",
       (text) => {
         const leaked = CURVE_LEAK.filter((token) => has(text, token));
-        const ok = leaked.length === CURVE_LEAK.length
+        const ok = leaked.length === 0
           && has(text, "ARCONXP")
           && has(text, "CUBONXP")
           && has(text, "SHONXP")
           && !has(text, "LINOFFP");
         return {
           ok,
-          pass: "read the parked curve and arc and kept the covering ones",
+          pass: "left the parked curve and arc unspoken and kept the covering ones",
           fail: `leaked ${leaked.join(",") || "none"} arc ${has(text, "ARCONXP")} line ${has(text, "LINOFFP")}`,
           dump: { leaked },
         };
@@ -414,13 +414,13 @@ export function dec24Scenarios(ctx) {
     ),
     caseScenario(
       "dec24-shape-bow",
-      "A shape of curves that covers the line is left unspoken",
+      "",
       "dec24-bow.html",
       (text) => {
-        const ok = !has(text, "BOWSHAP") && has(text, "CURVONP") && has(text, "SHLINEP");
+        const ok = has(text, "BOWSHAP") && has(text, "CURVONP") && has(text, "SHLINEP");
         return {
           ok,
-          pass: "left the covering curves unspoken and kept the curve that starts on the line",
+          pass: "kept the covering curves and the curve that starts on the line",
           fail: `bow ${has(text, "BOWSHAP")} on ${has(text, "CURVONP")} lines ${has(text, "SHLINEP")}`,
           dump: {},
         };
@@ -428,17 +428,17 @@ export function dec24Scenarios(ctx) {
     ),
     caseScenario(
       "dec24-svg-flat",
-      "An SVG clip that is a flat line across the box is still read aloud",
+      "",
       "dec24-svg.html",
       (text) => {
         const leaked = FLAT_LEAK.filter((token) => has(text, token));
-        const ok = leaked.length === FLAT_LEAK.length
+        const ok = leaked.length === 0
           && has(text, "CIRCOVER")
           && !has(text, "CIROFFED")
           && !has(text, "ZERORECT");
         return {
           ok,
-          pass: "read the flat clips and kept the covering circle",
+          pass: "left the flat clips unspoken and kept the covering circle",
           fail: `leaked ${leaked.join(",") || "none"} circle ${has(text, "CIRCOVER")} off ${has(text, "CIROFFED")} zero ${has(text, "ZERORECT")}`,
           dump: { leaked },
         };
@@ -492,13 +492,13 @@ export function dec24Scenarios(ctx) {
     ),
     caseScenario(
       "dec24-opposite",
-      "A clip of two opposite shapes that both paint is left unspoken",
+      "",
       "dec24-oppose.html",
       (text) => {
-        const ok = !has(text, "OPPOSITE") && !has(text, "SHOPPOSE") && has(text, "PATHCOVER");
+        const ok = has(text, "OPPOSITE") && has(text, "SHOPPOSE") && has(text, "PATHCOVER");
         return {
           ok,
-          pass: "left both opposite shapes unspoken and kept the single path",
+          pass: "kept both opposite shapes and the single path",
           fail: `path ${has(text, "OPPOSITE")} shape ${has(text, "SHOPPOSE")} cover ${has(text, "PATHCOVER")}`,
           dump: {},
         };
@@ -506,14 +506,14 @@ export function dec24Scenarios(ctx) {
     ),
     caseScenario(
       "dec24-evenodd",
-      "An evenodd clip that is not a repeated path is still read aloud",
+      "",
       "dec24-even.html",
       (text) => {
         const leaked = EVEN_LEAK.filter((token) => has(text, token));
-        const ok = leaked.length === EVEN_LEAK.length && !has(text, "PATHEVEN") && has(text, "SHAPELINE");
+        const ok = leaked.length === 0 && !has(text, "PATHEVEN") && has(text, "SHAPELINE");
         return {
           ok,
-          pass: "read the evenodd shape and the doubled polygon and left the repeated path unspoken",
+          pass: "left the evenodd shape and the doubled polygon unspoken and kept the covering shape",
           fail: `leaked ${leaked.join(",") || "none"} path ${has(text, "PATHEVEN")} lines ${has(text, "SHAPELINE")}`,
           dump: { leaked },
         };
