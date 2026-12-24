@@ -6596,7 +6596,7 @@ describe("clips and masks from the 20261224 fuzz", { skip }, () => {
     assert.equal(text.includes("EXCLFULL"), false, text.slice(0, 300));
   });
 
-  test(SUBTRACT_BUG, { todo: true }, async () => {
+  test(SUBTRACT_BUG, async () => {
     const html = `<article><style>${face}
       .sub, .dest, .src, .bef::before {
         mask-image: linear-gradient(black, black), linear-gradient(black, black);
@@ -6638,7 +6638,7 @@ describe("clips and masks from the 20261224 fuzz", { skip }, () => {
     assert.match(text, /INTFULLP/);
   });
 
-  test(INTERSECT_BUG, { todo: true }, async () => {
+  test(INTERSECT_BUG, async () => {
     const html = `<article><style>${face}
       .gap {
         mask-image: linear-gradient(black, black), linear-gradient(black, black);
@@ -6686,7 +6686,7 @@ describe("clips and masks from the 20261224 fuzz", { skip }, () => {
     assert.match(text, /ADDPARTS/);
   });
 
-  test(EXCLUDE_PART_BUG, { todo: true }, async () => {
+  test(EXCLUDE_PART_BUG, async () => {
     const html = `<article><style>${face}
       .part {
         mask-image: linear-gradient(black, black), linear-gradient(black, black);

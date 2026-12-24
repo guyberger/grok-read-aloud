@@ -5,11 +5,11 @@
  * A curve or an arc parked off the box is still read. A shape of curves that
  * covers the line is left unspoken. An SVG clip that is a flat line across
  * the box is still read. A subtracted mask, and mask layers that do not
- * overlap, are still read. Separated layers that exclude each other hide
- * words that still show. Two opposite shapes that both paint are left
- * unspoken. An evenodd clip that is not a repeated path is still read. A
- * generated label is clipped against its host box. The controls around each
- * one stay as they are.
+ * overlap, stay unspoken. Separated layers that exclude each other keep the
+ * words they show. Two opposite shapes that both paint are left unspoken.
+ * An evenodd clip that is not a repeated path is still read. A generated
+ * label is clipped against its host box. The controls around each one stay
+ * as they are.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -446,17 +446,17 @@ export function dec24Scenarios(ctx) {
     ),
     caseScenario(
       "dec24-subtract",
-      "A subtracted mask is still read aloud",
+      "",
       "dec24-subtract.html",
       (text) => {
         const leaked = SUB_LEAK.filter((token) => has(text, token));
-        const ok = leaked.length === SUB_LEAK.length
+        const ok = leaked.length === 0
           && has(text, "ADDCOVER")
           && has(text, "SUBKEPT")
           && !has(text, "EXCLFULL");
         return {
           ok,
-          pass: "read the subtracted masks and kept the added layers",
+          pass: "left the subtracted masks unspoken and kept the added layers",
           fail: `leaked ${leaked.join(",") || "none"} add ${has(text, "ADDCOVER")} keep ${has(text, "SUBKEPT")} excl ${has(text, "EXCLFULL")}`,
           dump: { leaked },
         };
@@ -464,13 +464,13 @@ export function dec24Scenarios(ctx) {
     ),
     caseScenario(
       "dec24-intersect",
-      "Two separated mask layers intersected together are still read aloud",
+      "",
       "dec24-intersect.html",
       (text) => {
-        const ok = has(text, "INTGAPED") && has(text, "INTFULLP");
+        const ok = !has(text, "INTGAPED") && has(text, "INTFULLP");
         return {
           ok,
-          pass: "read the separated intersection and kept the full intersection",
+          pass: "left the separated intersection unspoken and kept the full intersection",
           fail: `gap ${has(text, "INTGAPED")} full ${has(text, "INTFULLP")}`,
           dump: {},
         };
@@ -478,13 +478,13 @@ export function dec24Scenarios(ctx) {
     ),
     caseScenario(
       "dec24-exclude-part",
-      "Separated mask layers that exclude each other hide the words they show",
+      "",
       "dec24-exclude.html",
       (text) => {
-        const ok = !has(text, "EXCPARTS") && !has(text, "EXCFULLP") && has(text, "ADDPARTS");
+        const ok = has(text, "EXCPARTS") && !has(text, "EXCFULLP") && has(text, "ADDPARTS");
         return {
           ok,
-          pass: "left the visible windows unspoken and kept the added windows",
+          pass: "kept the visible windows and the added windows, and left the identical layers unspoken",
           fail: `part ${has(text, "EXCPARTS")} full ${has(text, "EXCFULLP")} add ${has(text, "ADDPARTS")}`,
           dump: {},
         };
