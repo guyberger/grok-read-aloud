@@ -1036,13 +1036,19 @@
   /**
    * Whether a mask leaves no ink.
    *
-   * Each layer is asked on its own, then the layers are stacked. A gradient
-   * paints nothing when every stop is transparent, when `mask-mode` is
-   * luminance and every stop is black, or when the layer misses the box: a
-   * size of zero, or one no-repeat copy parked off the glyphs. Two full
-   * layers that exclude each other cancel, and so do two empty ones. A layer
-   * that still has ink and overlaps the box keeps the text, including one
-   * full layer beside an empty one. An image mask is left alone. A mask does
+   * Each layer is the rectangle it paints. A gradient paints nothing when
+   * every stop is transparent, when `mask-mode` is luminance and every stop
+   * is black, or when that rectangle misses the box: a size of zero, or one
+   * no-repeat copy parked off the glyphs. The bottom layer is the mask.
+   * Each layer above is combined with that result by its own operator.
+   * `add` keeps either rectangle. `subtract` and `source-out` keep the part
+   * of the upper layer outside the result, and `destination-out` keeps the
+   * part of the result outside the upper layer, so two full layers leave
+   * nothing and a full layer minus nothing stays. `intersect` keeps only
+   * the overlap, so two windows that do not meet leave nothing and two full
+   * layers stay. `exclude` and `xor` are the same cancel: the overlap goes
+   * and the rest stays, so two identical layers leave nothing and two
+   * separated windows both stay. An image mask is left alone. A mask does
    * not inherit; a parent is asked on the way up.
    */
   function maskHides(style, element) {
@@ -1057,20 +1063,13 @@
     const positions = repeatCssList(splitCssList(maskValue(style, "webkitMaskPosition", "maskPosition")), count);
     const modes = repeatCssList(splitCssList(maskValue(style, "webkitMaskMode", "maskMode") || "match-source"), count);
     const ops = repeatCssList(splitCssList(maskValue(style, "webkitMaskComposite", "maskComposite") || "add"), count);
-    const coverages = [];
+    const regions = [];
     for (let i = 0; i < count; i += 1) {
-      const coverage = maskLayerCoverage(images[i], modes[i], sizes[i], repeats[i], positions[i], element);
-      if (coverage === null) return false;
-      coverages.push(coverage);
+      const region = maskLayerRegion(images[i], modes[i], sizes[i], repeats[i], positions[i], element);
+      if (!region) return false;
+      regions.push(region);
     }
-    // The last layer sits on a transparent backdrop. Each operator combines
-    // that layer with everything already stacked beneath it.
-    let acc = 0;
-    for (let i = count - 1; i >= 0; i -= 1) {
-      acc = maskCombine(coverages[i], acc, ops[i]);
-      if (acc === null) return false;
-    }
-    return acc === 0;
+    return maskStackHides(regions, ops, element);
   }
 
   /** A comma-separated CSS list, keeping commas that sit inside a function. */
@@ -1102,16 +1101,68 @@
   }
 
   /**
-   * Whether one gradient layer covers the border box.
+   * The rectangle one gradient layer paints, or null when it cannot be read.
    *
-   * `0` paints nothing, `1` covers the box, and null means the layer cannot
-   * be read, so the mask is left alone. A size of zero misses even when the
-   * stops are opaque. A black luminance stop is transparent ink.
+   * `empty` paints nothing. `full` covers the border box. `rect` is one
+   * no-repeat tile that meets the box. A size of zero is empty even when
+   * the stops are opaque. A black luminance stop is transparent ink. A
+   * layer this cannot place is left unread, and the mask stays.
    */
-  function maskLayerCoverage(image, mode, size, repeat, position, element) {
-    if (!image || image === "none") return 0;
-    if (maskLayerMisses(size, repeat, position, element)) return 0;
-    return maskInk(image, mode);
+  function maskLayerRegion(image, mode, size, repeat, position, element) {
+    if (!image || image === "none") return { kind: "empty" };
+    const ink = maskInk(image, mode);
+    if (ink === null) return null;
+    if (ink === 0) return { kind: "empty" };
+    return maskTile(size, repeat, position, element);
+  }
+
+  /**
+   * Where a layer's tile sits on the border box.
+   *
+   * A gradient with `auto` has no intrinsic size, so the tile is the box.
+   * `repeat` tiles that box. `no-repeat` is one copy, and a copy that misses
+   * the box paints nothing. `space` and `round` can leave a gap, so they
+   * stay unread. A percentage needs the box; without one the layer stays
+   * unread too.
+   */
+  function maskTile(size, repeat, position, element) {
+    const parts = String(size || "auto").trim().split(/\s+/).filter(Boolean);
+    const fills = (token) => !token || token === "auto" || token === "cover" || token === "contain";
+    if (!parts.length || parts.every(fills)) return { kind: "full" };
+    const box = paintRect(element);
+    if (!box) return null;
+    const width = fills(parts[0]) ? box.width : maskExtent(parts[0], box.width);
+    const heightToken = parts[1] || parts[0];
+    const height = fills(heightToken) ? box.height : maskExtent(heightToken, box.height);
+    if (width === null || height === null) return null;
+    if (width <= 0.5 || height <= 0.5) return { kind: "empty" };
+    const rep = String(repeat || "repeat").trim().split(/\s+/).filter(Boolean);
+    const repX = (rep[0] || "repeat").toLowerCase();
+    const repY = (rep[1] || rep[0] || "repeat").toLowerCase();
+    if ((repX !== "repeat" && repX !== "no-repeat") || (repY !== "repeat" && repY !== "no-repeat")) return null;
+    if (repX === "repeat" && repY === "repeat") return { kind: "full" };
+    const pair = maskPositionPair(position || "0% 0%");
+    if (!pair) return null;
+    const tileW = repX === "no-repeat" ? width : box.width;
+    const tileH = repY === "no-repeat" ? height : box.height;
+    const x = repX === "no-repeat" ? maskOffset(pair[0], box.width, width) : 0;
+    const y = repY === "no-repeat" ? maskOffset(pair[1], box.height, height) : 0;
+    if (x === null || y === null) return null;
+    const x0 = Math.max(0, x);
+    const y0 = Math.max(0, y);
+    const x1 = Math.min(box.width, x + tileW);
+    const y1 = Math.min(box.height, y + tileH);
+    if (x1 - x0 <= 0.5 || y1 - y0 <= 0.5) return { kind: "empty" };
+    if (x0 <= 0.5 && y0 <= 0.5 && box.width - x1 <= 0.5 && box.height - y1 <= 0.5) return { kind: "full" };
+    return { kind: "rect", x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  /** One x and one y, or null when the position is a four-value offset. */
+  function maskPositionPair(position) {
+    const pos = String(position || "").trim().split(/\s+/).filter(Boolean);
+    if (pos.length === 1) return [pos[0], "center"];
+    if (pos.length === 2) return pos;
+    return null;
   }
 
   /** 0 when every stop is blank, 1 when one has ink, null when a stop cannot be read. */
@@ -1156,34 +1207,101 @@
   }
 
   /**
+   * Whether the stacked layers leave the border box empty.
+   *
+   * The bottom layer is placed as it is. Each layer above uses its operator
+   * on that result. A stack of full and empty layers needs no box. A tile
+   * that covers only part of the box is sampled where the tile edges cut
+   * the box, which is exact for rectangles: the overlap is either a cell or
+   * nothing. An operator this cannot read leaves the mask alone.
+   */
+  function maskStackHides(regions, ops, element) {
+    if (regions.every((region) => region.kind !== "rect")) {
+      let acc = regions[regions.length - 1].kind === "full" ? 1 : 0;
+      for (let i = regions.length - 2; i >= 0; i -= 1) {
+        const src = regions[i].kind === "full" ? 1 : 0;
+        const next = maskCombine(src, acc, ops[i]);
+        if (next === null) return false;
+        acc = next;
+      }
+      return acc === 0;
+    }
+    const box = paintRect(element);
+    if (!box) return false;
+    return !maskGridHasInk(regions, ops, box.width, box.height);
+  }
+
+  /**
+   * Whether any cell of the border box still has ink.
+   *
+   * The cells are the rectangles the tile edges cut the box into, so each
+   * cell is entirely inside a layer or entirely outside it. A cell thinner
+   * than a pixel is the same slop a mask that misses the box already uses.
+   */
+  function maskGridHasInk(regions, ops, width, height) {
+    const xs = [0, width];
+    const ys = [0, height];
+    for (const region of regions) {
+      if (region.kind !== "rect") continue;
+      xs.push(Math.max(0, Math.min(width, region.x)), Math.max(0, Math.min(width, region.x + region.w)));
+      ys.push(Math.max(0, Math.min(height, region.y)), Math.max(0, Math.min(height, region.y + region.h)));
+    }
+    const xEdges = sortedUnique(xs);
+    const yEdges = sortedUnique(ys);
+    for (let y = 0; y < yEdges.length - 1; y += 1) {
+      if (yEdges[y + 1] - yEdges[y] <= 0.5) continue;
+      const cy = (yEdges[y] + yEdges[y + 1]) / 2;
+      for (let x = 0; x < xEdges.length - 1; x += 1) {
+        if (xEdges[x + 1] - xEdges[x] <= 0.5) continue;
+        const cx = (xEdges[x] + xEdges[x + 1]) / 2;
+        let acc = maskRegionCovers(regions[regions.length - 1], cx, cy) ? 1 : 0;
+        for (let i = regions.length - 2; i >= 0; i -= 1) {
+          const src = maskRegionCovers(regions[i], cx, cy) ? 1 : 0;
+          const next = maskCombine(src, acc, ops[i]);
+          if (next === null) return true;
+          acc = next;
+        }
+        if (acc === 1) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether the point sits in the layer. A full layer covers the box. */
+  function maskRegionCovers(region, x, y) {
+    if (region.kind === "full") return true;
+    if (region.kind !== "rect") return false;
+    return x >= region.x && x < region.x + region.w && y >= region.y && y < region.y + region.h;
+  }
+
+  /** Sorted edges, with copies that sit on each other collapsed. */
+  function sortedUnique(values) {
+    const sorted = values.filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+    const out = [];
+    for (const n of sorted) {
+      if (!out.length || n - out[out.length - 1] > 0.01) out.push(n);
+    }
+    return out;
+  }
+
+  /**
    * Stack one mask layer on what is already beneath it.
    *
-   * A layer is either empty or full, which is all a gradient stop list can
-   * prove. `add` and `source-over` keep a full layer. `exclude` and `xor`
-   * are the same operation: two full layers cancel, and a full layer on
-   * nothing stays. Anything else is left unread.
+   * A cell is either empty or covered, which is all a gradient tile can
+   * prove. `subtract` is `source-out`: the upper layer outside the result.
+   * `destination-out` is the result outside the upper layer. `intersect` is
+   * `source-in`: only the overlap. `exclude` and `xor` are the same cancel.
+   * `add` and `source-over` keep either. Anything else is left unread.
    */
   function maskCombine(src, dst, op) {
     if (src === null || dst === null) return null;
     const name = String(op || "add").trim().toLowerCase();
-    if (name === "xor" || name === "exclude") return src === dst ? 0 : 1;
-    if (name === "add" || name === "source-over") return src === 1 || dst === 1 ? 1 : 0;
+    if (name === "add" || name === "source-over") return src || dst ? 1 : 0;
+    if (name === "subtract" || name === "source-out") return src && !dst ? 1 : 0;
+    if (name === "destination-out") return dst && !src ? 1 : 0;
+    if (name === "intersect" || name === "source-in") return src && dst ? 1 : 0;
+    if (name === "exclude" || name === "xor") return src === dst ? 0 : 1;
     return null;
-  }
-
-  /** Whether one mask layer's box misses the element. A comma belongs to another layer. */
-  function maskLayerMisses(size, repeat, position, element) {
-    return maskMisses(
-      {
-        webkitMaskSize: size,
-        maskSize: size,
-        webkitMaskRepeat: repeat,
-        maskRepeat: repeat,
-        webkitMaskPosition: position,
-        maskPosition: position,
-      },
-      element,
-    );
   }
 
   /** A computed mask longhand, preferring the prefixed value Chrome fills in. */
@@ -1192,43 +1310,6 @@
     if (first && first !== "none") return first;
     const second = style[plain];
     return second && second !== "none" ? second : "";
-  }
-
-  /**
-   * Whether the mask image misses the border box.
-   *
-   * `mask-size: 0 0` is a point. A no-repeat image whose box sits entirely
-   * outside the element, such as 20px at -4000px, covers no glyph. A size
-   * of `auto` or a repeated image is left alone. A list of layers is split
-   * before this is asked, so a comma here is not one layer.
-   */
-  function maskMisses(style, element) {
-    const size = maskValue(style, "webkitMaskSize", "maskSize");
-    if (!size || size.includes(",")) return false;
-    const parts = size.trim().split(/\s+/);
-    if (parts.some((part) => part === "auto" || part === "cover" || part === "contain")) return false;
-    const box = paintRect(element);
-    const areaW = box ? box.width : null;
-    const areaH = box ? box.height : null;
-    const width = maskExtent(parts[0], areaW);
-    const height = maskExtent(parts[1] || parts[0], areaH);
-    if (width === null || height === null) return false;
-    if (width <= 0.5 || height <= 0.5) return true;
-    const repeat = maskValue(style, "webkitMaskRepeat", "maskRepeat") || "repeat";
-    if (repeat.includes(",")) return false;
-    const rep = repeat.trim().split(/\s+/);
-    const noX = (rep[0] || "repeat") === "no-repeat";
-    const noY = (rep[1] || rep[0] || "repeat") === "no-repeat";
-    if (!noX && !noY) return false;
-    const position = maskValue(style, "webkitMaskPosition", "maskPosition");
-    if (!position || position.includes(",")) return false;
-    const pos = position.trim().split(/\s+/);
-    const x = maskOffset(pos[0], areaW, width);
-    const y = maskOffset(pos[1] || "center", areaH, height);
-    if (x === null || y === null || areaW === null || areaH === null) return false;
-    const missX = noX && (x + width <= 0.5 || x >= areaW - 0.5);
-    const missY = noY && (y + height <= 0.5 || y >= areaH - 0.5);
-    return missX || missY;
   }
 
   /** A mask size in pixels, or null when it depends on a box this does not have. */
@@ -1248,9 +1329,15 @@
   /** Where a mask image's edge sits, relative to the border box. */
   function maskOffset(token, area, image) {
     if (!token) return null;
-    if (token === "center") {
+    const name = token.toLowerCase();
+    if (name === "left" || name === "top") return 0;
+    if (name === "center") {
       if (area === null || image === null) return null;
       return (area - image) / 2;
+    }
+    if (name === "right" || name === "bottom") {
+      if (area === null || image === null) return null;
+      return area - image;
     }
     if (token.endsWith("%")) {
       if (area === null || image === null) return null;
