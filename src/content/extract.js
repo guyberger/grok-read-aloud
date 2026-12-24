@@ -506,6 +506,12 @@
   // Whether a box clips to nothing. Reset on every extract: opening a panel
   // changes the answer, and a cached rect would keep the panel shut.
   let clipCache = new WeakMap();
+  // The border box a clip or a mask is resolved against while a generated
+  // label is being read. The pseudo has no element, and the host's box is a
+  // different rectangle: a 40px inset closes an 18px label and still leaves
+  // the tall host. Null asks the element itself. Cleared before the walk
+  // returns, including when the label cannot be measured.
+  let paintBoxOverride = null;
   // Off-page answers. Reset with the clip cache: scrolling and opening a
   // panel move the boxes, and a cached rect would keep a line unread.
   let parkedCache = new WeakMap();
@@ -1191,7 +1197,7 @@
     if (!size || size.includes(",")) return false;
     const parts = size.trim().split(/\s+/);
     if (parts.some((part) => part === "auto" || part === "cover" || part === "contain")) return false;
-    const box = element && typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : null;
+    const box = paintRect(element);
     const areaW = box ? box.width : null;
     const areaH = box ? box.height : null;
     const width = maskExtent(parts[0], areaW);
@@ -1289,11 +1295,23 @@
     return polygonHides(value, element);
   }
 
-  /** The border box, or null when the element has nothing to cover. */
-  function elementBox(element) {
+  /**
+   * The border box a clip or a mask is resolved against.
+   *
+   * A generated label sets `paintBoxOverride` to its own box for the call
+   * that reads it. The host is a different rectangle, and a shape that
+   * misses the label can still land inside the host.
+   */
+  function paintRect(element) {
+    if (paintBoxOverride && paintBoxOverride.width > 0 && paintBoxOverride.height > 0) return paintBoxOverride;
     const rect = element && typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : null;
     if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
     return rect;
+  }
+
+  /** The border box, or null when the element has nothing to cover. */
+  function elementBox(element) {
+    return paintRect(element);
   }
 
   /** Whether a filled box misses the reference rectangle. */
@@ -1373,7 +1391,7 @@
       const left = n.length > 3 ? n[3] : right;
       return top + bottom >= 100 || left + right >= 100;
     }
-    const rect = element && typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : null;
+    const rect = paintRect(element);
     const boxW = rect && rect.width > 0 ? rect.width : null;
     const boxH = rect && rect.height > 0 ? rect.height : null;
     if (boxW === null || boxH === null) return false;
@@ -1758,7 +1776,7 @@
       }
       current = current.parentElement;
     }
-    const rect = element && typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : null;
+    const rect = paintRect(element);
     if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
     return { width: rect.width, height: rect.height };
   }
@@ -3751,6 +3769,44 @@
   }
 
   /**
+   * The generated box a clip or a mask is resolved against, or null.
+   *
+   * `getComputedStyle` on a pseudo reports the used content box. The clip's
+   * reference is the border box, so the padding and the border are added
+   * back. A label with no used size is left to the host.
+   */
+  function pseudoBorderBox(style) {
+    const width = cssPx(style.width);
+    const height = cssPx(style.height);
+    if (width === null || height === null || !(width > 0) || !(height > 0)) return null;
+    const padX = (cssPx(style.paddingLeft) ?? 0) + (cssPx(style.paddingRight) ?? 0);
+    const padY = (cssPx(style.paddingTop) ?? 0) + (cssPx(style.paddingBottom) ?? 0);
+    const borderX = (cssPx(style.borderLeftWidth) ?? 0) + (cssPx(style.borderRightWidth) ?? 0);
+    const borderY = (cssPx(style.borderTopWidth) ?? 0) + (cssPx(style.borderBottomWidth) ?? 0);
+    const boxW = width + padX + borderX;
+    const boxH = height + padY + borderY;
+    if (!(boxW > 0) || !(boxH > 0)) return null;
+    return { width: boxW, height: boxH, left: 0, top: 0, right: boxW, bottom: boxH };
+  }
+
+  /**
+   * Whether a mask or a clip-path leaves the generated label with no ink.
+   *
+   * The geometry belongs to the label. Asking the host instead keeps a
+   * label that paints nothing: `inset(40px)` on an 18px label, or a polygon
+   * that misses the label and lands in the host.
+   */
+  function pseudoCoverHides(style, element) {
+    const previous = paintBoxOverride;
+    paintBoxOverride = pseudoBorderBox(style);
+    try {
+      return maskHides(style, element) || clipPathHides(style.clipPath, element);
+    } finally {
+      paintBoxOverride = previous;
+    }
+  }
+
+  /**
    * The text of `pseudo` (`::before` or `::after`) when it is spoken, or ""
    * when it is absent, hidden, a citation, or only a mark.
    *
@@ -3785,8 +3841,7 @@
       style.visibility === "collapse" ||
       Number.parseFloat(style.opacity) === 0 ||
       filterHides(style.filter) ||
-      maskHides(style, element) ||
-      clipPathHides(style.clipPath, element) ||
+      pseudoCoverHides(style, element) ||
       stylePaintsNothing(style, element);
     const resolved = resolveContent(raw, element, { applyQuotes: !blank, pseudo });
     const wrapIndent = !removed && !geometry.gap && pseudoWrapIndentHides(style, resolved.text);
@@ -5789,6 +5844,7 @@
    * @returns {{text, charNodes, charOffsets, slices, root, scope, mapped}|null}
    */
   function extract(scope, { readCodeBlocks = false, root: given = null } = {}) {
+    paintBoxOverride = null;
     clipCache = new WeakMap();
     parkedCache = new WeakMap();
     shadowCache = new WeakMap();

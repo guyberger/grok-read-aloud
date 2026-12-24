@@ -521,11 +521,11 @@ export function dec24Scenarios(ctx) {
     ),
     caseScenario(
       "dec24-host-box",
-      "A generated label is clipped against its host box",
+      "",
       "dec24-host.html",
       (text) => {
         const leaked = HOST_LEAK.filter((token) => has(text, token));
-        const ok = leaked.length === HOST_LEAK.length
+        const ok = leaked.length === 0
           && has(text, "HOSTLINE")
           && has(text, "MASKLINE")
           && has(text, "SHADLINE")
@@ -533,7 +533,7 @@ export function dec24Scenarios(ctx) {
           && !has(text, "POLYAWAY");
         return {
           ok,
-          pass: "read the label that misses its own box and left the parked polygon unspoken",
+          pass: "left the label that misses its own box unspoken and kept the host text",
           fail: `leaked ${leaked.join(",") || "none"} host ${has(text, "HOSTLINE")} away ${has(text, "POLYAWAY")} cover ${has(text, "MASKCOVER")}`,
           dump: { leaked },
         };
