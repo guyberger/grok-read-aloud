@@ -6348,7 +6348,7 @@ describe("clips and gaps from the 20261223 fuzz", { skip }, () => {
     assert.match(text, /GENBLEFT\s*\n\s*GENBRIGHT/);
   });
 
-  test(FLAT_GAP_BUG, { todo: true }, async () => {
+  test(FLAT_GAP_BUG, async () => {
     const html = `<article><style>
       .flat { display: inline-block; transform: scale(0); transform-origin: left top; }
       .sx { display: inline-block; transform: scaleX(0); transform-origin: left center; }
@@ -6371,7 +6371,7 @@ describe("clips and gaps from the 20261223 fuzz", { skip }, () => {
     }
   });
 
-  test(SHIFT_GAP_BUG, { todo: true }, async () => {
+  test(SHIFT_GAP_BUG, async () => {
     const html = `<article><style>
       .slide { display: inline-block; transform: translateX(-4000px); }
       .rel { display: inline-block; position: relative; left: -4000px; }
@@ -6391,7 +6391,7 @@ describe("clips and gaps from the 20261223 fuzz", { skip }, () => {
     }
   });
 
-  test(CLIP_GAP_BUG, { todo: true }, async () => {
+  test(CLIP_GAP_BUG, async () => {
     const html = `<article><style>
       .half { display: inline-block; width: 80px; clip-path: inset(50%); }
     </style>
@@ -6406,7 +6406,7 @@ describe("clips and gaps from the 20261223 fuzz", { skip }, () => {
     }
   });
 
-  test(NESTED_GAP_BUG, { todo: true }, async () => {
+  test(NESTED_GAP_BUG, async () => {
     const html = `<article><style>
       .h0 { display: inline-block; width: 80px; height: 0; overflow: hidden; }
       .ind { display: inline-block; width: 80px; overflow: hidden; text-indent: -9999px; white-space: nowrap; }
@@ -6430,7 +6430,7 @@ describe("clips and gaps from the 20261223 fuzz", { skip }, () => {
     }
   });
 
-  test(BLOCK_ZERO_BUG, { todo: true }, async () => {
+  test(BLOCK_ZERO_BUG, async () => {
     const html = `<article><style>
       .bz { display: block; height: 0; overflow: hidden; }
     </style>
