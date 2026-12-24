@@ -562,6 +562,16 @@
     return !outOfFlow(style) && BLOCK_DISPLAYS.has(style.display);
   }
 
+  /** Whether `display` is an atomic inline, the box that keeps a gap in the line. */
+  function atomicInlineDisplay(display) {
+    return (
+      display === "inline-block" ||
+      display === "inline-flex" ||
+      display === "inline-grid" ||
+      display === "inline-table"
+    );
+  }
+
   const MAIN_SELECTORS = [
     "article",
     "[role='main']",
@@ -4908,28 +4918,64 @@
     /**
      * Whether a dropped inline box still keeps its neighbors apart.
      *
-     * An indented inline-block and a zero-height inline box clip their
-     * glyphs and keep their width. That width is the space between the
-     * words. A zero width is not, and a block of height zero is its own line.
+     * The width belongs to the atomic inline the glyphs sit in, which may
+     * be an ancestor of an `em`. A flatten, a shift, a clip, an indent, or
+     * a zero height takes the glyphs and leaves that width. `offsetWidth`
+     * is the layout box: a scale does not change it, and a transform's
+     * border box can be a point. A zero width still lets the words touch.
+     * A block of height zero is its own line, decided separately.
      */
     const inlineRemainderSeparates = (node) => {
       if (!node?.data || !/\S/u.test(node.data)) return false;
-      const element = renderedParent(node);
-      if (!element) return false;
-      const style = getComputedStyle(element);
-      const display = style.display;
-      const inlineBox =
-        display === "inline-block" ||
-        display === "inline-flex" ||
-        display === "inline-grid" ||
-        display === "inline-table";
-      if (!inlineBox || outOfFlow(style)) return false;
-      const parent = flatParent(element);
-      if (isElementNode(parent) && !visible(parent, cache)) return false;
-      const rect = element.getBoundingClientRect();
-      if (rect.width <= COLLAPSED_PX) return false;
-      if (indentHides(node)) return true;
-      return boxCollapsed(element) && rect.height <= COLLAPSED_PX;
+      const start = renderedParent(node);
+      if (!start) return false;
+      for (let current = start; isElementNode(current); current = flatParent(current)) {
+        const style = getComputedStyle(current);
+        if (style.display === "none") return false;
+        if (outOfFlow(style)) return false;
+        if (inFlowBlock(style)) break;
+        if (!atomicInlineDisplay(style.display)) continue;
+        if (!(current.offsetWidth > COLLAPSED_PX)) continue;
+        const parent = flatParent(current);
+        if (isElementNode(parent) && !visible(parent, cache)) return false;
+        const rect = current.getBoundingClientRect();
+        const glyphsGone =
+          indentHides(node) ||
+          (boxCollapsed(current) && rect.height <= COLLAPSED_PX) ||
+          transformFlattens(style.transform) ||
+          scaleFlattens(style.scale) ||
+          rotateFlattens(style.rotate) ||
+          clipPathHides(style.clipPath, current) ||
+          parkedOutside(current, style);
+        if (glyphsGone) return true;
+      }
+      return false;
+    };
+
+    /**
+     * Whether a dropped block of height zero still splits the line.
+     *
+     * `display: block` with the overflow cut off keeps its line even when
+     * the glyphs are gone. An atomic inline is a gap, not this break. A
+     * float or an absolute box is out of the line, so the words beside it
+     * stay one sentence.
+     */
+    const blockRemainderBreaks = (node) => {
+      if (!node?.data || !/\S/u.test(node.data)) return false;
+      const start = renderedParent(node);
+      if (!start) return false;
+      let found = false;
+      for (let current = start; isElementNode(current); current = flatParent(current)) {
+        const style = getComputedStyle(current);
+        if (style.display === "none") return false;
+        if (outOfFlow(style)) return false;
+        if (found || !inFlowBlock(style)) continue;
+        if (!boxCollapsed(current)) return false;
+        const rect = current.getBoundingClientRect();
+        if (!(rect.height <= COLLAPSED_PX)) return false;
+        found = true;
+      }
+      return found;
     };
 
     const literalAlt = (img, text) => ({
@@ -5122,6 +5168,9 @@
           // The glyphs are clipped away. The inline box still has width, so
           // the words it sits between stay apart.
           slices.push({ node: null, gap: true, start: 0, end: 0 });
+        } else if (blockRemainderBreaks(node)) {
+          // The block still ends the line. The word inside it is not spoken.
+          slices.push({ node: null, literal: "\u2028", start: 0, end: 1, gap: false });
         } else if (skippedInLine(node)) {
           // The glyphs stay out of the spoken string. The hole stays in the
           // slice list so a space that lived only inside the run still
@@ -5441,7 +5490,13 @@
       const breakBefore =
         pendingBreak ||
         (!blockBefore && previousNode && lineBreakBetween(previousNode, source.at, lineCache));
-      if ((blockBefore || breakBefore) && chars.length) emitBreak();
+      // A break with nothing before it is the start of the text. Leaving it
+      // pending would split the next line, which is how a zero-height
+      // paragraph was landing between the two words after it.
+      if (blockBefore || breakBefore) {
+        if (chars.length) emitBreak();
+        else pendingBreak = false;
+      }
       previousBlock = block;
       previousNode = source.at;
 

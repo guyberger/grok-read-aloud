@@ -503,43 +503,43 @@ export function dec23Scenarios(ctx) {
     ),
     caseScenario(
       "dec23-flat-gap",
-      "A flattened inline element lets the words beside its box touch",
+      "",
       "dec23-gap.html",
       async (text) => {
-        const glued = ["FLATLEFTFLATRIGHT", "SXLEFTSXRIGHT", "TURNLEFTTURNRIGHT"].filter((token) => has(text, token));
         const layout = await evaluate(`(() => {
           const box = (id) => document.getElementById(id).getBoundingClientRect();
           const gap = (left, right) => Math.round(box(right).left - box(left).right);
           return { flat: gap("flL", "flR"), sx: gap("sxL", "sxR"), turn: gap("tuL", "tuR"), gen: gap("gL", "gR") };
         })()`);
+        const holes = [["FLATLEFT", "FLATRIGHT"], ["SXLEFT", "SXRIGHT"], ["TURNLEFT", "TURNRIGHT"]].map(([left, right]) => gap(text, left, right));
         const kept = gap(text, "HKEEPLEFT", "HKEEPRIGHT");
         const generated = gap(text, "GENLEFT", "GENRIGHT");
-        const ok = glued.length === 3
+        const apart = (hole) => hole !== null && /\s/u.test(hole) && !hole.includes("\n");
+        const ok = holes.every(apart)
           && !has(text, "FLATWORD")
           && !has(text, "SXWORD")
           && !has(text, "TURNWORD")
           && !has(text, "HKEEPWORD")
           && !has(text, "GENSCALE")
-          && kept !== null && /\s/u.test(kept)
-          && generated !== null && /\s/u.test(generated)
+          && apart(kept)
+          && apart(generated)
           && has(text, "WGLUELEFTWGLUERIGHT")
           && layout.flat > 40
           && layout.sx > 40
           && layout.turn > 40;
         return {
           ok,
-          pass: "joined the words beside the flattened boxes and kept the zero-height box apart",
-          fail: `glued ${glued.join(",") || "none"} keep ${JSON.stringify(kept)} gen ${JSON.stringify(generated)} layout ${JSON.stringify(layout)}`,
-          dump: { glued, layout },
+          pass: "kept the words beside the flattened boxes apart",
+          fail: `holes ${JSON.stringify(holes)} keep ${JSON.stringify(kept)} gen ${JSON.stringify(generated)} layout ${JSON.stringify(layout)}`,
+          dump: { holes, layout },
         };
       },
     ),
     caseScenario(
       "dec23-shift-gap",
-      "An inline element shifted off the page lets the words beside its box touch",
+      "",
       "dec23-gap.html",
       async (text) => {
-        const glued = ["SLIDELEFTSLIDERIGHT", "RELLEFTRELRIGHT"].filter((token) => has(text, token));
         const layout = await evaluate(`(() => {
           const box = (id) => document.getElementById(id).getBoundingClientRect();
           const gap = (left, right) => Math.round(box(right).left - box(left).right);
@@ -549,7 +549,11 @@ export function dec23Scenarios(ctx) {
           };
           return { slide: gap("slL", "slR"), rel: gap("reL", "reR"), slideBox: mid(".slide"), relBox: mid(".rel") };
         })()`);
-        const ok = glued.length === 2
+        const slide = gap(text, "SLIDELEFT", "SLIDERIGHT");
+        const rel = gap(text, "RELLEFT", "RELRIGHT");
+        const apart = (hole) => hole !== null && /\s/u.test(hole) && !hole.includes("\n");
+        const ok = apart(slide)
+          && apart(rel)
           && !has(text, "SLIDEWORD")
           && !has(text, "RELWORD")
           && layout.slide > 40
@@ -558,79 +562,85 @@ export function dec23Scenarios(ctx) {
           && layout.relBox.left < -500;
         return {
           ok,
-          pass: "joined the words beside the shifted boxes",
-          fail: `glued ${glued.join(",") || "none"} layout ${JSON.stringify(layout)} slide ${has(text, "SLIDEWORD")} rel ${has(text, "RELWORD")}`,
-          dump: { glued, layout },
+          pass: "kept the words beside the shifted boxes apart",
+          fail: `slide ${JSON.stringify(slide)} rel ${JSON.stringify(rel)} layout ${JSON.stringify(layout)}`,
+          dump: { slide, rel, layout },
         };
       },
     ),
     caseScenario(
       "dec23-clip-gap",
-      "A clipped inline box lets the words beside it touch",
+      "",
       "dec23-gap.html",
       async (text) => {
         const layout = await evaluate(`(() => {
           const box = (id) => document.getElementById(id).getBoundingClientRect();
           return Math.round(box("haR").left - box("haL").right);
         })()`);
+        const hole = gap(text, "HALFLEFT", "HALFRIGHT");
         const kept = gap(text, "HKEEPLEFT", "HKEEPRIGHT");
-        const ok = has(text, "HALFLEFTHALFRIGHT")
+        const apart = (value) => value !== null && /\s/u.test(value) && !value.includes("\n");
+        const ok = apart(hole)
           && !has(text, "HALFWORD")
           && layout > 40
-          && kept !== null && /\s/u.test(kept);
+          && apart(kept);
         return {
           ok,
-          pass: "joined the words beside the clipped box and kept the zero-height box apart",
-          fail: `half ${has(text, "HALFLEFTHALFRIGHT")} word ${has(text, "HALFWORD")} layout ${layout} keep ${JSON.stringify(kept)}`,
-          dump: { layout },
+          pass: "kept the words beside the clipped box apart",
+          fail: `half ${JSON.stringify(hole)} word ${has(text, "HALFWORD")} layout ${layout} keep ${JSON.stringify(kept)}`,
+          dump: { layout, hole },
         };
       },
     ),
     caseScenario(
       "dec23-nested-gap",
-      "A word nested in a remaining inline box lets the words beside it touch",
+      "",
       "dec23-gap.html",
       async (text) => {
-        const glued = ["HCHILDLEFTHCHILDRIGHT", "ICHILDLEFTICHILDRIGHT"].filter((token) => has(text, token));
         const layout = await evaluate(`(() => {
           const box = (id) => document.getElementById(id).getBoundingClientRect();
           const gap = (left, right) => Math.round(box(right).left - box(left).right);
           return { height: gap("hcL", "hcR"), indent: gap("icL", "icR") };
         })()`);
+        const heightChild = gap(text, "HCHILDLEFT", "HCHILDRIGHT");
+        const indentChild = gap(text, "ICHILDLEFT", "ICHILDRIGHT");
         const heightKept = gap(text, "HKEEPLEFT", "HKEEPRIGHT");
         const indentKept = gap(text, "IKEEPLEFT", "IKEEPRIGHT");
-        const ok = glued.length === 2
+        const apart = (hole) => hole !== null && /\s/u.test(hole) && !hole.includes("\n");
+        const ok = apart(heightChild)
+          && apart(indentChild)
           && !has(text, "HCHILDWORD")
           && !has(text, "ICHILDWORD")
           && !has(text, "HKEEPWORD")
           && !has(text, "IKEEPWORD")
-          && heightKept !== null && /\s/u.test(heightKept)
-          && indentKept !== null && /\s/u.test(indentKept)
+          && apart(heightKept)
+          && apart(indentKept)
           && layout.height > 40
           && layout.indent > 40;
         return {
           ok,
-          pass: "joined the words beside the nested boxes and kept the direct boxes apart",
-          fail: `glued ${glued.join(",") || "none"} height ${JSON.stringify(heightKept)} indent ${JSON.stringify(indentKept)} layout ${JSON.stringify(layout)}`,
-          dump: { glued, layout },
+          pass: "kept the words beside the nested boxes apart",
+          fail: `height ${JSON.stringify(heightChild)} indent ${JSON.stringify(indentChild)} kept ${JSON.stringify(heightKept)} ${JSON.stringify(indentKept)} layout ${JSON.stringify(layout)}`,
+          dump: { heightChild, indentChild, layout },
         };
       },
     ),
     caseScenario(
       "dec23-block-zero",
-      "A block of height zero joins the words on either side",
+      "",
       "dec23-block.html",
       (text) => {
         const block = gap(text, "BLOCKLEFT", "BLOCKRIGHT");
         const generated = gap(text, "GENBLEFT", "GENBRIGHT");
-        const ok = block === ""
+        const ok = block !== null
+          && block.includes("\n")
           && !has(text, "BLOCKWORD")
           && !has(text, "GENBWORD")
           && generated !== null
           && generated.includes("\n");
         return {
           ok,
-          pass: "joined the words around the block and kept the generated block on its own line",
+          pass: "kept the words around the block on different lines",
           fail: `block ${JSON.stringify(block)} gen ${JSON.stringify(generated)} word ${has(text, "BLOCKWORD")}`,
           dump: { block, generated },
         };
