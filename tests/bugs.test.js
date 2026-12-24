@@ -6283,7 +6283,7 @@ describe("clips and gaps from the 20261223 fuzz", { skip }, () => {
     assert.match(text, /WRAPSHOW/);
   });
 
-  test(HOST_INSET_BUG, { todo: true }, async () => {
+  test(HOST_INSET_BUG, async () => {
     const html = `<article><style>
       .host, .haft { display: inline-block; width: 280px; }
       .host::before { content: " HOSTINSET"; display: inline-block; width: 90px; height: 18px; overflow: hidden; clip-path: inset(40px); }
@@ -6786,7 +6786,7 @@ describe("clips and masks from the 20261224 fuzz", { skip }, () => {
     assert.match(text, /COVERL/);
   });
 
-  test(HOST_BOX_BUG, { todo: true }, async () => {
+  test(HOST_BOX_BUG, async () => {
     const html = `<article><style>${face}
       .wide { position: relative; width: 560px; height: 44px; padding-left: 160px; }
       .poly::before {

@@ -467,18 +467,18 @@ export function dec23Scenarios(ctx) {
     ),
     caseScenario(
       "dec23-host-inset",
-      "A generated label closed by a pixel inset is spoken on a taller host",
+      "",
       "dec23-label.html",
       (text) => {
         const leaked = HOST_LEAK.filter((token) => has(text, token));
-        const ok = leaked.length === HOST_LEAK.length
+        const ok = leaked.length === 0
           && has(text, "HOSTBODY")
           && has(text, "HAFTBODY")
           && has(text, "PXOPEN")
           && !has(text, "PXLINE");
         return {
           ok,
-          pass: "read the closed label on the taller host and left the closed line unspoken",
+          pass: "left the closed label unspoken and kept the host text",
           fail: `leaked ${leaked.join(",") || "none"} body ${has(text, "HOSTBODY")} open ${has(text, "PXOPEN")} line ${has(text, "PXLINE")}`,
           dump: { leaked },
         };
