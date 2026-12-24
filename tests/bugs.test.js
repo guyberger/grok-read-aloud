@@ -6445,3 +6445,379 @@ describe("clips and gaps from the 20261223 fuzz", { skip }, () => {
     }
   });
 });
+
+const CURVE_OFF_BUG = "A curve or an arc parked off the box is still read aloud";
+const SHAPE_BOW_BUG = "A shape of curves that covers the line is left unspoken";
+const SVG_FLAT_BUG = "An SVG clip that is a flat line across the box is still read aloud";
+const SUBTRACT_BUG = "A subtracted mask is still read aloud";
+const INTERSECT_BUG = "Two separated mask layers intersected together are still read aloud";
+const EXCLUDE_PART_BUG = "Separated mask layers that exclude each other hide the words they show";
+const OPPOSITE_BUG = "A clip of two opposite shapes that both paint is left unspoken";
+const EVEN_OTHER_BUG = "An evenodd clip that is not a repeated path is still read aloud";
+const HOST_BOX_BUG = "A generated label is clipped against its host box";
+
+describe("clips and masks from the 20261224 fuzz", { skip }, () => {
+  const face = "article, p, div { font: 20px/30px Georgia, serif; } p { width: 420px; }";
+
+  test("a covering arc stays spoken and a straight path off the box stays unspoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .arc { clip-path: path("M 0 36 A 180 48 0 0 1 360 36 L 360 0 L 0 0 Z"); }
+        .cub { clip-path: path("M 0 30 C 80 -20 240 60 380 8 L 380 0 L 0 0 Z"); }
+        .sh { clip-path: shape(from 0px 34px, arc to 340px 34px of 80px, line to 340px 0px, line to 0px 0px, close); }
+        .line { clip-path: path("M -400 0 L -300 0 L -300 40 Z"); }
+      </style>
+      <p class="arc">ARCONXP an arc with area covers this line.</p>
+      <p class="cub">CUBONXP a cubic covers this line.</p>
+      <p class="sh">SHONXP a shape arc covers this line.</p>
+      <p class="line">LINOFFP a straight path sits off this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /ARCONXP/);
+    assert.match(text, /CUBONXP/);
+    assert.match(text, /SHONXP/);
+    assert.equal(text.includes("LINOFFP"), false, text.slice(0, 300));
+  });
+
+  test(CURVE_OFF_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .cub { clip-path: path("M -400 0 C -360 48 -320 48 -280 0 Z"); }
+      .arc { clip-path: path("M -400 0 A 48 48 0 1 1 -300 0 Z"); }
+      .sh { clip-path: shape(from -420px 0px, arc to -300px 10px of 60px, close); }
+      .bef::before { content: " CUBBEFP"; display: block; clip-path: path("M -400 0 C -360 48 -320 48 -280 0 Z"); }
+      .shb::before { content: " SHOFFBF"; display: block; clip-path: shape(from -420px 0px, arc to -300px 10px of 60px, close); }
+    </style>
+      <p class="cub">CUBOFFP a cubic sits off this line.</p>
+      <p class="arc">ARCOFFP an arc sits off this line.</p>
+      <p class="sh">SHOFFP a shape arc sits off this line.</p>
+      <p class="bef"></p>
+      <p class="shb"></p>
+      <div id="host"></div>
+      <p>${SLOT_PAD}</p></article>`;
+    const setup = `document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<style>.c{clip-path:path("M -400 0 C -360 48 -320 48 -280 0 Z")}</style><p class="c">CUBSHDP a cubic sits off this line.</p>';`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html, setup));
+    for (const text of results) {
+      for (const token of ["CUBOFFP", "ARCOFFP", "SHOFFP", "CUBBEFP", "SHOFFBF", "CUBSHDP"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 500));
+      }
+    }
+  });
+
+  test("a curve that starts on the box stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .on { clip-path: shape(from 0px 20px, curve to 300px 20px with 120px -10px, line to 300px 0px, line to 0px 0px, close); }
+        .lines { clip-path: shape(from 0px 0px, line to 400px 0px, line to 400px 36px, line to 0px 36px, close); }
+      </style>
+      <p class="on">CURVONP a curve starts on this line.</p>
+      <p class="lines">SHLINEP a shape of lines covers this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /CURVONP/);
+    assert.match(text, /SHLINEP/);
+  });
+
+  test(SHAPE_BOW_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .bow { clip-path: shape(from -20px 2px, curve to 400px 2px with 180px 2px, curve to 400px 40px with 400px 20px, curve to -20px 40px with 180px 40px, close); }
+    </style>
+      <p class="bow">BOWSHAP curves cover this line from outside.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) assert.match(text, /BOWSHAP/);
+  });
+
+  test("a covering SVG circle stays spoken and a zero rect stays unspoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}</style>
+      <svg width="0" height="0" style="position:absolute">
+        <clipPath id="circon"><circle cx="90" cy="16" r="48"/></clipPath>
+        <clipPath id="circoff"><circle cx="-220" cy="16" r="12"/></clipPath>
+        <clipPath id="zerorect"><rect width="0" height="0"/></clipPath>
+      </svg>
+      <p style="clip-path:url(#circon)">CIRCOVER a circle covers this line.</p>
+      <p style="clip-path:url(#circoff)">CIROFFED a circle sits off this line.</p>
+      <p style="clip-path:url(#zerorect)">ZERORECT a zero rect stays unspoken.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /CIRCOVER/);
+    assert.equal(text.includes("CIROFFED"), false, text.slice(0, 300));
+    assert.equal(text.includes("ZERORECT"), false, text.slice(0, 300));
+  });
+
+  test(SVG_FLAT_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}</style>
+      <svg width="0" height="0" style="position:absolute">
+        <clipPath id="flatrect"><rect x="0" y="14" width="400" height="0"/></clipPath>
+        <clipPath id="flatell"><ellipse cx="180" cy="14" rx="160" ry="0"/></clipPath>
+        <clipPath id="flatpoly"><polygon points="0,14 400,14 200,14"/></clipPath>
+        <clipPath id="flatline"><polyline points="0,14 400,14"/></clipPath>
+      </svg>
+      <p style="clip-path:url(#flatrect)">FLATRECT a flat rect crosses this line.</p>
+      <p style="clip-path:url(#flatell)">FLATELIP a flat ellipse crosses this line.</p>
+      <p style="clip-path:url(#flatpoly)">FLATPOLY a flat polygon crosses this line.</p>
+      <p style="clip-path:url(#flatline)">FLATLINE a polyline crosses this line.</p>
+      <div id="host"></div>
+      <p>${SLOT_PAD}</p></article>`;
+    const setup = `document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<svg width="0" height="0"><clipPath id="sflat"><rect x="0" y="14" width="400" height="0"/></clipPath></svg><style>.f{clip-path:url(#sflat)}</style><p class="f">FLATSHAD a flat rect crosses this line.</p>';`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html, setup));
+    for (const text of results) {
+      for (const token of ["FLATRECT", "FLATELIP", "FLATPOLY", "FLATLINE", "FLATSHAD"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 500));
+      }
+    }
+  });
+
+  test("added mask layers stay spoken and a full layer minus nothing stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .add, .keep, .ex {
+          mask-image: linear-gradient(black, black), linear-gradient(black, black);
+          -webkit-mask-image: linear-gradient(black, black), linear-gradient(black, black);
+        }
+        .add { mask-composite: add; -webkit-mask-composite: source-over; }
+        .ex { mask-composite: exclude; -webkit-mask-composite: xor; }
+        .keep {
+          mask-size: auto, 0px 0px; -webkit-mask-size: auto, 0px 0px;
+          mask-repeat: no-repeat, no-repeat; -webkit-mask-repeat: no-repeat, no-repeat;
+          mask-composite: subtract;
+        }
+      </style>
+      <p class="add">ADDCOVER two layers add.</p>
+      <p class="ex">EXCLFULL two layers exclude.</p>
+      <p class="keep">SUBKEPT a full layer minus nothing.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /ADDCOVER/);
+    assert.match(text, /SUBKEPT/);
+    assert.equal(text.includes("EXCLFULL"), false, text.slice(0, 300));
+  });
+
+  test(SUBTRACT_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .sub, .dest, .src, .bef::before {
+        mask-image: linear-gradient(black, black), linear-gradient(black, black);
+        -webkit-mask-image: linear-gradient(black, black), linear-gradient(black, black);
+      }
+      .sub { mask-composite: subtract; }
+      .dest { -webkit-mask-composite: destination-out; }
+      .src { -webkit-mask-composite: source-out; }
+      .bef::before { content: " SUBBEFOR"; display: inline-block; width: 140px; mask-composite: subtract; }
+    </style>
+      <p class="sub">SUBTRACT two layers subtract.</p>
+      <p class="dest">DESTOUTP two layers use destination out.</p>
+      <p class="src">SRCOUTP two layers use source out.</p>
+      <p>QLEFT<span class="bef"></span>QRIGHT stays.</p>
+      <div id="host"></div>
+      <p>${SLOT_PAD}</p></article>`;
+    const setup = `document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<style>.s{mask-image:linear-gradient(black,black),linear-gradient(black,black);-webkit-mask-image:linear-gradient(black,black),linear-gradient(black,black);mask-composite:subtract}</style><p class="s">SUBSHADO two layers subtract.</p>';`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html, setup));
+    for (const text of results) {
+      for (const token of ["SUBTRACT", "DESTOUTP", "SRCOUTP", "SUBBEFOR", "SUBSHADO"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 500));
+      }
+    }
+  });
+
+  test("two full mask layers that intersect stay spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .full {
+          mask-image: linear-gradient(black, black), linear-gradient(black, black);
+          -webkit-mask-image: linear-gradient(black, black), linear-gradient(black, black);
+          mask-composite: intersect;
+        }
+      </style>
+      <p class="full">INTFULLP two full layers intersect.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /INTFULLP/);
+  });
+
+  test(INTERSECT_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .gap {
+        mask-image: linear-gradient(black, black), linear-gradient(black, black);
+        -webkit-mask-image: linear-gradient(black, black), linear-gradient(black, black);
+        mask-size: 64px 100%, 64px 100%;
+        -webkit-mask-size: 64px 100%, 64px 100%;
+        mask-repeat: no-repeat, no-repeat;
+        -webkit-mask-repeat: no-repeat, no-repeat;
+        mask-position: 0px 0px, 240px 0px;
+        -webkit-mask-position: 0px 0px, 240px 0px;
+        mask-composite: intersect;
+      }
+    </style>
+      <p class="gap">INTGAPED two masks sit apart and intersect.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) assert.equal(text.includes("INTGAPED"), false, text.slice(0, 300));
+  });
+
+  test("identical excluded layers stay unspoken and added windows stay spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .full, .add {
+          mask-image: linear-gradient(black, black), linear-gradient(black, black);
+          -webkit-mask-image: linear-gradient(black, black), linear-gradient(black, black);
+        }
+        .add {
+          mask-size: 72px 100%, 72px 100%;
+          -webkit-mask-size: 72px 100%, 72px 100%;
+          mask-repeat: no-repeat, no-repeat;
+          -webkit-mask-repeat: no-repeat, no-repeat;
+          mask-position: 0px 0px, 220px 0px;
+          -webkit-mask-position: 0px 0px, 220px 0px;
+          mask-composite: add;
+          -webkit-mask-composite: source-over;
+        }
+        .full { mask-composite: exclude; -webkit-mask-composite: xor; }
+      </style>
+      <p class="full">EXCFULLP two identical layers exclude.</p>
+      <p class="add">ADDPARTS the same windows added together.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("EXCFULLP"), false, text.slice(0, 240));
+    assert.match(text, /ADDPARTS/);
+  });
+
+  test(EXCLUDE_PART_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .part {
+        mask-image: linear-gradient(black, black), linear-gradient(black, black);
+        -webkit-mask-image: linear-gradient(black, black), linear-gradient(black, black);
+        mask-size: 72px 100%, 72px 100%;
+        -webkit-mask-size: 72px 100%, 72px 100%;
+        mask-repeat: no-repeat, no-repeat;
+        -webkit-mask-repeat: no-repeat, no-repeat;
+        mask-position: 0px 0px, 220px 0px;
+        -webkit-mask-position: 0px 0px, 220px 0px;
+        mask-composite: exclude;
+        -webkit-mask-composite: xor;
+      }
+    </style>
+      <p class="part">EXCPARTS the left window and the far window both stay.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) assert.match(text, /EXCPARTS/);
+  });
+
+  test("a single covering path stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .cover { clip-path: path("M 0 0 H 400 V 36 H 0 Z"); }
+      </style>
+      <p class="cover">PATHCOVER a single path covers this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /PATHCOVER/);
+  });
+
+  test(OPPOSITE_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .path { clip-path: path("M 0 0 H 170 V 40 H 0 Z M 210 40 H 380 V 0 H 210 Z"); }
+      .shape { clip-path: shape(from 0px 0px, line to 170px 0px, line to 170px 36px, line to 0px 36px, close, move to 210px 36px, line to 380px 36px, line to 380px 0px, line to 210px 0px, close); }
+    </style>
+      <p class="path">OPPOSITE two opposite halves both cover this line.</p>
+      <p class="shape">SHOPPOSE two opposite shapes both cover this line.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.match(text, /OPPOSITE/);
+      assert.match(text, /SHOPPOSE/);
+    }
+  });
+
+  test("a repeated path stays unspoken and a covering shape stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .path { clip-path: path(evenodd, "M 0 0 H 400 V 36 H 0 Z M 0 0 h 400 v 36 h -400 Z"); }
+        .lines { clip-path: shape(from 0px 0px, line to 400px 0px, line to 400px 36px, line to 0px 36px, close); }
+      </style>
+      <p class="path">PATHEVEN the same rect written twice.</p>
+      <p class="lines">SHAPELINE a shape of lines covers this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("PATHEVEN"), false, text.slice(0, 240));
+    assert.match(text, /SHAPELINE/);
+  });
+
+  test(EVEN_OTHER_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .shape { clip-path: shape(evenodd from 0px 0px, line to 400px 0px, line to 400px 36px, line to 0px 36px, close, move to 0px 0px, line to 400px 0px, line to 400px 36px, line to 0px 36px, close); }
+      .poly { clip-path: polygon(evenodd, 0px 0px, 400px 0px, 400px 36px, 0px 36px, 0px 0px, 400px 0px, 400px 36px, 0px 36px); }
+    </style>
+      <p class="shape">SHAPEEVEN two identical shapes cancel.</p>
+      <p class="poly">POLYDUBL a polygon traced twice.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(text.includes("SHAPEEVEN"), false, text.slice(0, 300));
+      assert.equal(text.includes("POLYDUBL"), false, text.slice(0, 300));
+    }
+  });
+
+  test("a parked polygon on a label stays unspoken and a covering mask stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .away::before { content: " POLYAWAY"; display: inline-block; width: 120px; clip-path: polygon(-400px 0px, -300px 0px, -300px 30px); }
+        .cover::before {
+          content: " MASKCOVER";
+          display: inline-block; width: 150px;
+          mask-image: linear-gradient(black, black);
+          -webkit-mask-image: linear-gradient(black, black);
+        }
+      </style>
+      <p>AWAYL<span class="away"></span>AWAYR stays.</p>
+      <p>COVERL<span class="cover"></span>COVERR stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("POLYAWAY"), false, text.slice(0, 240));
+    assert.match(text, /MASKCOVER/);
+    assert.match(text, /AWAYL/);
+    assert.match(text, /COVERL/);
+  });
+
+  test(HOST_BOX_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .wide { position: relative; width: 560px; height: 44px; padding-left: 160px; }
+      .poly::before {
+        content: " POLYHOST";
+        position: absolute; left: 0; top: 6px; width: 110px; height: 28px;
+        clip-path: polygon(200px 0px, 280px 0px, 280px 24px);
+      }
+      .mask::before {
+        content: " MASKHOST";
+        position: absolute; left: 0; top: 8px; width: 110px; height: 28px;
+        mask-image: linear-gradient(black, black);
+        -webkit-mask-image: linear-gradient(black, black);
+        mask-size: 40px 28px; -webkit-mask-size: 40px 28px;
+        mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat;
+        mask-position: 240px 0px; -webkit-mask-position: 240px 0px;
+      }
+    </style>
+      <p class="wide poly">HOSTLINE the host line stays clear of the label.</p>
+      <p class="wide mask">MASKLINE the host line stays clear of the mask.</p>
+      <div id="host"></div>
+      <p>${SLOT_PAD}</p></article>`;
+    const setup = `document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<style>.w{position:relative;width:560px;height:40px;padding-left:160px}.w::before{content:" POLYSHAD";position:absolute;left:0;top:6px;width:110px;height:28px;clip-path:polygon(200px 0px, 280px 0px, 280px 24px)}</style><p class="w">SHADLINE the shadow host stays.</p>';`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html, setup));
+    for (const text of results) {
+      for (const token of ["POLYHOST", "MASKHOST", "POLYSHAD"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 500));
+      }
+      assert.match(text, /HOSTLINE/);
+      assert.match(text, /MASKLINE/);
+      assert.match(text, /SHADLINE/);
+    }
+  });
+});
