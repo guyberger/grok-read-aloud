@@ -81,27 +81,44 @@ private final class ClickHitView: NSView {
     }
 }
 
-/// A full-width row that opens another surface. The chevron is the affordance;
-/// the hit target is the whole row.
-struct NavigationRow: View {
+/// A full-width button that opens another surface. The whole row is the hit
+/// target, and the chevron sits at the trailing edge.
+struct NavigationRow: NSViewRepresentable {
     var title: String
     var action: () -> Void
 
-    var body: some View {
-        ClickControl(action: action) {
-            HStack(spacing: 8) {
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel(title)
+    func makeCoordinator() -> MacButton.Coordinator {
+        MacButton.Coordinator(action: action)
+    }
+
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton()
+        button.setButtonType(.momentaryPushIn)
+        button.isBordered = false
+        button.alignment = .left
+        button.imagePosition = .imageTrailing
+        button.imageScaling = .scaleProportionallyDown
+        button.font = .systemFont(ofSize: 13, weight: .semibold)
+        button.target = context.coordinator
+        button.action = #selector(MacButton.Coordinator.press(_:))
+        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        apply(button)
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.action = action
+        apply(button)
+    }
+
+    private func apply(_ button: NSButton) {
+        button.title = title
+        let symbol = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
+        symbol?.isTemplate = true
+        button.image = symbol
+        button.image?.size = NSSize(width: 8, height: 11)
+        button.contentTintColor = .secondaryLabelColor
     }
 }
 
