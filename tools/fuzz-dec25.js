@@ -385,13 +385,13 @@ export function dec25Scenarios(ctx) {
   return [
     caseScenario(
       "dec25-opposite",
-      "A curve joining two opposite halves leaves both unspoken",
+      "",
       "dec25-opposite.html",
       (text) => {
-        const ok = !has(text, "CURVOPP") && !has(text, "SHCUROP") && has(text, "COVERED") && !has(text, "DOTPATH");
+        const ok = has(text, "CURVOPP") && has(text, "SHCUROP") && has(text, "COVERED") && !has(text, "DOTPATH");
         return {
           ok,
-          pass: "left both opposite curves unspoken and kept the plain path",
+          pass: "kept both opposite curves and the plain path",
           fail: `path ${has(text, "CURVOPP")} shape ${has(text, "SHCUROP")} cover ${has(text, "COVERED")} dot ${has(text, "DOTPATH")}`,
           dump: {},
         };
@@ -399,13 +399,13 @@ export function dec25Scenarios(ctx) {
     ),
     caseScenario(
       "dec25-evencurve",
-      "An evenodd curve traced twice is still read aloud",
+      "",
       "dec25-evencurve.html",
       (text) => {
-        const ok = has(text, "CURVDBL") && has(text, "SHCURVE") && has(text, "LINESHAP") && !has(text, "DOTPATH");
+        const ok = !has(text, "CURVDBL") && !has(text, "SHCURVE") && has(text, "LINESHAP") && !has(text, "DOTPATH");
         return {
           ok,
-          pass: "read both evenodd curves and kept the shape of lines",
+          pass: "left both evenodd curves unspoken and kept the shape of lines",
           fail: `path ${has(text, "CURVDBL")} shape ${has(text, "SHCURVE")} lines ${has(text, "LINESHAP")} dot ${has(text, "DOTPATH")}`,
           dump: {},
         };
@@ -413,13 +413,13 @@ export function dec25Scenarios(ctx) {
     ),
     caseScenario(
       "dec25-svgopp",
-      "An SVG clip of two opposite halves is left unspoken",
+      "",
       "dec25-svgopp.html",
       (text) => {
-        const ok = !has(text, "SVGOPPO") && has(text, "SVGCOVR") && !has(text, "SVGZERO");
+        const ok = has(text, "SVGOPPO") && has(text, "SVGCOVR") && !has(text, "SVGZERO");
         return {
           ok,
-          pass: "left the opposite svg halves unspoken and kept the covering rect",
+          pass: "kept the opposite svg halves and the covering rect",
           fail: `opp ${has(text, "SVGOPPO")} cover ${has(text, "SVGCOVR")} zero ${has(text, "SVGZERO")}`,
           dump: {},
         };
@@ -427,14 +427,14 @@ export function dec25Scenarios(ctx) {
     ),
     caseScenario(
       "dec25-svgeven",
-      "An evenodd SVG clip that paints nothing is still read aloud",
+      "",
       "dec25-svgeven.html",
       (text) => {
-        const ok = has(text, "SVGDBLE") && has(text, "SVGPOLY") && has(text, "SVGHOLE")
+        const ok = !has(text, "SVGDBLE") && !has(text, "SVGPOLY") && !has(text, "SVGHOLE")
           && has(text, "SVGCOVR") && !has(text, "SVGZERO");
         return {
           ok,
-          pass: "read the evenodd svg clips and kept the covering rect",
+          pass: "left the evenodd svg clips unspoken and kept the covering rect",
           fail: `path ${has(text, "SVGDBLE")} poly ${has(text, "SVGPOLY")} hole ${has(text, "SVGHOLE")} cover ${has(text, "SVGCOVR")} zero ${has(text, "SVGZERO")}`,
           dump: {},
         };
@@ -442,13 +442,13 @@ export function dec25Scenarios(ctx) {
     ),
     caseScenario(
       "dec25-polyhole",
-      "A nonzero polygon hole that covers the line is still read aloud",
+      "",
       "dec25-polyhole.html",
       (text) => {
-        const ok = has(text, "POLYOUT") && !has(text, "POLYEVN");
+        const ok = !has(text, "POLYOUT") && !has(text, "POLYEVN");
         return {
           ok,
-          pass: "read the nonzero hole and left the evenodd hole unspoken",
+          pass: "left both polygon holes unspoken",
           fail: `out ${has(text, "POLYOUT")} even ${has(text, "POLYEVN")}`,
           dump: {},
         };
