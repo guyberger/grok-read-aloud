@@ -6821,3 +6821,347 @@ describe("clips and masks from the 20261224 fuzz", { skip }, () => {
     }
   });
 });
+
+const CURVE_JOIN_BUG = "A curve joining two opposite halves leaves both unspoken";
+const EVEN_CURVE_BUG = "An evenodd curve traced twice is still read aloud";
+const SVG_OPPO_BUG = "An SVG clip of two opposite halves is left unspoken";
+const SVG_EVEN_BUG = "An evenodd SVG clip that paints nothing is still read aloud";
+const POLY_HOLE_BUG = "A nonzero polygon hole that covers the line is still read aloud";
+const CONTROL_BOW_BUG = "A curve whose control sits on the line is still read aloud";
+const SHAPE_ARC_BUG = "A shape arc whose bow misses the box is still read aloud";
+const PAD_CLIP_BUG = "A clip that covers only the padding is still read aloud";
+const PAD_MASK_BUG = "A mask that covers only the padding is still read aloud";
+const DESTIN_BUG = "A destination-in mask of separated windows is still read aloud";
+const COPY_MASK_BUG = "An empty mask layer copied over the line is still read aloud";
+const BORDER_BOX_BUG = "A border-box label closed by an inset is still read aloud";
+const INLINE_SCALE_BUG = "A scale on an inline run leaves painted words unspoken";
+const NESTED_CLIP_BUG = "A nested clip lets the words beside its box touch";
+
+describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
+  const face = "article, p, div, span { font: 20px/30px Georgia, serif; } p { width: 420px; }";
+
+  function between(text, left, right) {
+    const at = text.indexOf(left);
+    if (at < 0) return null;
+    const rest = text.slice(at + left.length);
+    const end = rest.indexOf(right);
+    return end < 0 ? null : rest.slice(0, end);
+  }
+
+  test("a plain path stays spoken and a path arc off the box stays unspoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .cover { clip-path: path("M 0 0 H 400 V 36 H 0 Z"); }
+        .arc { clip-path: path("M 20 -8 A 26 26 0 0 1 70 -8 Z"); }
+        .dot { clip-path: path("M 0 0 Z"); }
+      </style>
+      <p class="cover">COVERED a plain path covers this line.</p>
+      <p class="arc">PTHARUP a small arc bows away from this line.</p>
+      <p class="dot">DOTPATH a point path stays unspoken.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /COVERED/);
+    assert.equal(text.includes("PTHARUP"), false, text.slice(0, 240));
+    assert.equal(text.includes("DOTPATH"), false, text.slice(0, 240));
+  });
+
+  test(CURVE_JOIN_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .path { clip-path: path("M 0 0 L 150 0 L 150 36 L 0 36 Z M 300 0 L 150 0 L 150 36 L 300 36 Z C 300 0 300 0 300 0"); }
+      .shape { clip-path: shape(from 0px 0px, line to 150px 0px, line to 150px 36px, curve to 0px 36px with 110px 36px / 40px 36px, close, move to 300px 0px, line to 150px 0px, line to 150px 36px, curve to 300px 36px with 200px 36px / 260px 36px, close); }
+    </style>
+      <p class="path">CURVOPP opposite curves both cover this line.</p>
+      <p class="shape">SHCUROP opposite shape curves both cover.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.match(text, /CURVOPP/);
+      assert.match(text, /SHCUROP/);
+    }
+  });
+
+  test(EVEN_CURVE_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .path { clip-path: path(evenodd, "M 0 0 L 400 0 L 400 36 C 300 36 100 36 0 36 L 0 0 L 400 0 L 400 36 C 280 36 80 36 0 36 Z"); }
+      .shape { clip-path: shape(evenodd from 0px 0px, line to 400px 0px, line to 400px 36px, curve to 0px 36px with 300px 36px / 100px 36px, close, move to 0px 0px, line to 400px 0px, line to 400px 36px, curve to 0px 36px with 280px 36px / 80px 36px, close); }
+    </style>
+      <p class="path">CURVDBL an evenodd curve traced twice.</p>
+      <p class="shape">SHCURVE an evenodd shape traced twice.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(text.includes("CURVDBL"), false, text.slice(0, 300));
+      assert.equal(text.includes("SHCURVE"), false, text.slice(0, 300));
+    }
+  });
+
+  test("a fresh covering svg rect stays spoken and a zero rect stays unspoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .cov { clip-path: url(#svgcovr); }
+        .zero { clip-path: url(#svgzero); }
+      </style>
+      <svg width="0" height="0"><clipPath id="svgcovr"><rect width="400" height="80"/></clipPath><clipPath id="svgzero"><rect width="0" height="0"/></clipPath></svg>
+      <p class="cov">SVGCOVR a covering rect stays.</p>
+      <p class="zero">SVGZERO a zero rect stays unspoken.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /SVGCOVR/);
+    assert.equal(text.includes("SVGZERO"), false, text.slice(0, 240));
+  });
+
+  test(SVG_OPPO_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}.opp { clip-path: url(#svgoppo); }</style>
+      <svg width="0" height="0"><clipPath id="svgoppo"><path d="M 0 0 L 150 0 L 150 36 L 0 36 Z M 300 0 L 150 0 L 150 36 L 300 36 Z"/></clipPath></svg>
+      <p class="opp">SVGOPPO opposite svg halves both cover.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) assert.match(text, /SVGOPPO/);
+  });
+
+  test(SVG_EVEN_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .dbl { clip-path: url(#svgdble); }
+      .poly { clip-path: url(#svgpoly); }
+      .hole { clip-path: url(#svghole); }
+    </style>
+      <svg width="0" height="0">
+        <clipPath id="svgdble" clip-rule="evenodd"><path clip-rule="evenodd" d="M 0 0 L 400 0 L 400 36 L 0 36 Z M 0 0 L 400 0 L 400 36 L 0 36 Z"/></clipPath>
+        <clipPath id="svgpoly" clip-rule="evenodd"><polygon clip-rule="evenodd" points="0,0 400,0 400,36 0,36 0,0 400,0 400,36 0,36"/></clipPath>
+        <clipPath id="svghole" clip-rule="evenodd"><path clip-rule="evenodd" d="M -20 -20 H 460 V 80 H -20 Z M 0 0 H 440 V 60 H 0 Z"/></clipPath>
+      </svg>
+      <p class="dbl">SVGDBLE an evenodd svg path traced twice.</p>
+      <p class="poly">SVGPOLY an evenodd svg polygon traced twice.</p>
+      <p class="hole">SVGHOLE the word sits in the hole.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(text.includes("SVGDBLE"), false, text.slice(0, 300));
+      assert.equal(text.includes("SVGPOLY"), false, text.slice(0, 300));
+      assert.equal(text.includes("SVGHOLE"), false, text.slice(0, 300));
+    }
+  });
+
+  test("an evenodd polygon hole stays unspoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .even { clip-path: polygon(evenodd, -30px -30px, 460px -30px, 460px 80px, -30px 80px, -30px -30px, 0px 0px, 0px 60px, 440px 60px, 440px 0px, 0px 0px); }
+      </style>
+      <p class="even">POLYEVN an evenodd hole covers this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("POLYEVN"), false, text.slice(0, 240));
+  });
+
+  test(POLY_HOLE_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .out { clip-path: polygon(-30px -30px, 460px -30px, 460px 80px, -30px 80px, -30px -30px, 0px 0px, 0px 60px, 440px 60px, 440px 0px, 0px 0px); }
+    </style>
+      <p class="out">POLYOUT a nonzero hole covers this line.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) assert.equal(text.includes("POLYOUT"), false, text.slice(0, 240));
+  });
+
+  test(CONTROL_BOW_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .ctl { clip-path: path("M -220 8 C 80 8 -220 8 -160 14 Z"); }
+    </style>
+      <p class="ctl">CTLCURV a control sits on the line and the bow does not.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) assert.equal(text.includes("CTLCURV"), false, text.slice(0, 240));
+  });
+
+  test(SHAPE_ARC_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .sh { clip-path: shape(from 20px -8px, arc to 70px -8px of 26px small cw, close); }
+    </style>
+      <p class="sh">SHARCUP a small arc bows away from this line.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) assert.equal(text.includes("SHARCUP"), false, text.slice(0, 240));
+  });
+
+  test("an open line stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}</style><p>PADOPEN the open line stays.</p><p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /PADOPEN/);
+  });
+
+  test(PAD_CLIP_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .pad { padding: 48px; width: 280px; clip-path: polygon(0px 0px, 22px 0px, 22px 22px); }
+    </style>
+      <p class="pad">PADCLIP only the padding corner is clipped in.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) assert.equal(text.includes("PADCLIP"), false, text.slice(0, 240));
+  });
+
+  test(PAD_MASK_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .pad {
+        padding: 48px; width: 280px;
+        mask-image: linear-gradient(#000, #000); -webkit-mask-image: linear-gradient(#000, #000);
+        mask-size: 20px 20px; -webkit-mask-size: 20px 20px;
+        mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat;
+        mask-position: 0 0; -webkit-mask-position: 0 0;
+      }
+    </style>
+      <p class="pad">PADMASK only the padding corner is masked in.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) assert.equal(text.includes("PADMASK"), false, text.slice(0, 240));
+  });
+
+  test("source-in of separated windows stays unspoken and a full mask stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .src {
+          mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+          -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+          mask-size: 48px 100%, 48px 100%; -webkit-mask-size: 48px 100%, 48px 100%;
+          mask-repeat: no-repeat, no-repeat; -webkit-mask-repeat: no-repeat, no-repeat;
+          mask-position: 0 0, 240px 0; -webkit-mask-position: 0 0, 240px 0;
+          -webkit-mask-composite: source-in;
+        }
+        .stay { mask-image: linear-gradient(#000, #000); -webkit-mask-image: linear-gradient(#000, #000); }
+      </style>
+      <p class="src">SRCINWP source in on two separated windows.</p>
+      <p class="stay">MASKSTAY a full mask stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("SRCINWP"), false, text.slice(0, 240));
+    assert.match(text, /MASKSTAY/);
+  });
+
+  test(DESTIN_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .dest {
+        mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+        -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+        mask-size: 48px 100%, 48px 100%; -webkit-mask-size: 48px 100%, 48px 100%;
+        mask-repeat: no-repeat, no-repeat; -webkit-mask-repeat: no-repeat, no-repeat;
+        mask-position: 0 0, 240px 0; -webkit-mask-position: 0 0, 240px 0;
+        -webkit-mask-composite: destination-in;
+      }
+    </style>
+      <p class="dest">DESTINW destination in on two separated windows.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) assert.equal(text.includes("DESTINW"), false, text.slice(0, 240));
+  });
+
+  test(COPY_MASK_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .copy {
+        mask-image: linear-gradient(transparent, transparent), linear-gradient(#000, #000);
+        -webkit-mask-image: linear-gradient(transparent, transparent), linear-gradient(#000, #000);
+        -webkit-mask-composite: copy;
+      }
+    </style>
+      <p class="copy">COPYEMP an empty layer copied over a full one.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) assert.equal(text.includes("COPYEMP"), false, text.slice(0, 240));
+  });
+
+  test("an open border-box label stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .boxok::before {
+          content: " BOXOPEN";
+          display: inline-block;
+          box-sizing: border-box;
+          width: 140px; height: 40px;
+          padding: 4px;
+          overflow: hidden;
+          clip-path: inset(4px);
+        }
+      </style>
+      <p class="boxok">BOXKEEP the open label stays with the host.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /BOXOPEN/);
+    assert.match(text, /BOXKEEP/);
+  });
+
+  test(BORDER_BOX_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .boxlab::before {
+        content: " BOXLABL";
+        display: inline-block;
+        box-sizing: border-box;
+        width: 90px; height: 80px;
+        padding: 8px; border: 6px solid transparent;
+        overflow: hidden;
+        clip-path: inset(46px);
+      }
+    </style>
+      <p class="boxlab">BOXHOST the host stays while the label closes.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(text.includes("BOXLABL"), false, text.slice(0, 300));
+      assert.match(text, /BOXHOST/);
+    }
+  });
+
+  test("a flattened inline-block stays apart", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .flatib { display: inline-block; transform: scaleY(0); transform-origin: left center; }
+      </style>
+      <p>WQFLATL<span class="flatib">WQFLATM</span>WQFLATR stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("WQFLATM"), false, text.slice(0, 240));
+    const gap = between(text, "WQFLATL", "WQFLATR");
+    assert.equal(gap !== null && /\s/u.test(gap) && !gap.includes("\n"), true, JSON.stringify(gap));
+  });
+
+  test(INLINE_SCALE_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .flatin { display: inline; transform: scaleY(0); transform-origin: left center; }
+    </style>
+      <p>WQINLIN<span class="flatin">WQINMID</span>WQINEND stays.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.match(text, /WQINMID/);
+      assert.match(text, /WQINLIN/);
+      assert.match(text, /WQINEND/);
+    }
+  });
+
+  test(NESTED_CLIP_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .nest { display: inline-block; width: 90px; height: 30px; overflow: hidden; vertical-align: bottom; }
+      .nest em { font-style: normal; clip-path: inset(50%); }
+    </style>
+      <p>WQNESTL<span class="nest"><em>WQNESTM</em></span>WQNESTR stays.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    for (const text of results) {
+      assert.equal(text.includes("WQNESTM"), false, text.slice(0, 240));
+      const gap = between(text, "WQNESTL", "WQNESTR");
+      assert.equal(gap !== null && /\s/u.test(gap) && !gap.includes("\n"), true, JSON.stringify(gap));
+    }
+  });
+});
