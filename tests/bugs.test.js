@@ -7099,7 +7099,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     assert.match(text, /BOXKEEP/);
   });
 
-  test(BORDER_BOX_BUG, { todo: true }, async () => {
+  test(BORDER_BOX_BUG, async () => {
     const html = `<article><style>${face}
       .boxlab::before {
         content: " BOXLABL";
