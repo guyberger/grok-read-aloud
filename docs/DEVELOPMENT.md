@@ -442,9 +442,9 @@ checks cannot do
 **Opening the popup**
 - [ ] It appears straight away, complete, with no part of it blank and no
       moment where the panel is one size and then another.
-- [ ] Opened while a page is being read — and especially on a heavy page — it
-      says **Playing** with a live transport from the moment it is on screen,
-      rather than **Checking…** over four dead buttons.
+- [ ] Opened while a page is being read — and especially on a heavy page — the
+      transport is live (the main button says **Pause**) from the moment it is
+      on screen, rather than **Checking…** over four dead buttons.
 - [ ] Opened on a tab that has since been reloaded, it never claims a read that
       is over.
 
@@ -1305,9 +1305,10 @@ state down per tab, and which credential is in play once, in `storage.session`
 — see `common/panel-cache.js`. The popup reads both on the way up, and neither
 read touches the worker: `tabs.query` is answered by the browser itself and
 session storage is held in memory, so they land in a millisecond or two. A
-popup opened on a page already being read therefore says Playing, with a live
-transport, instead of "Checking…" over four disabled buttons. `#status` carries
-a `data-source` saying which of the two is on screen, and a remembered state can
+popup opened on a page already being read therefore shows a live transport,
+instead of "Checking…" over four disabled buttons. `#status` still carries the
+word (Playing, Paused, Loading, Checking…, or Error) and a `data-source` saying
+which of the two is on screen. The word is a badge only for an error. A remembered state can
 never paint over the reader's own: the live answer wins whenever it arrives,
 however late. The shelf is the right one for it — `storage.session` is cleared
 when the browser closes, which is also when every remembered read stops being

@@ -81,7 +81,31 @@ private final class ClickHitView: NSView {
     }
 }
 
-/// A push button backed by `NSButton`, for Settings and the menu bar.
+/// A full-width row that opens another surface. The chevron is the affordance;
+/// the hit target is the whole row.
+struct NavigationRow: View {
+    var title: String
+    var action: () -> Void
+
+    var body: some View {
+        ClickControl(action: action) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
+    }
+}
+
+/// A push button backed by `NSButton`, for the menu bar.
 ///
 /// Same crash as `ClickControl`: the action is an Objective-C click, not
 /// `ButtonAction.callAsFunction`.

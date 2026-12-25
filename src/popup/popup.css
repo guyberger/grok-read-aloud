@@ -48,6 +48,7 @@ body {
 }
 
 .panel__head {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -61,26 +62,39 @@ h1 {
   letter-spacing: -0.01em;
 }
 
+/**
+ * The word stays in the DOM for the panel harness. Ready, Playing, Paused,
+ * Loading, and Checking are the ordinary states, so they are not badged.
+ * Error is the exception.
+ */
 .status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.status[data-state="error"] {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
   font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--muted);
+  color: var(--danger);
   padding: 3px 8px;
   border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.status[data-state="playing"] {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-}
-
-.status[data-state="error"] {
-  color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
 }
 
 /**
@@ -101,10 +115,28 @@ h1 {
   margin: -6px 0 0;
   font-size: 13px;
   line-height: 1.35;
-  /* Two lines, and the rest can be scrolled into those two. A long sentence
-     used to clamp to its opening and hide the word being spoken. */
+  /* Two lines, reserved even when empty, so a late sentence cannot grow the
+     panel. The rest of a longer sentence scrolls inside these two. */
+  min-height: calc(1.35em * 2);
   max-height: calc(1.35em * 2);
   overflow: hidden;
+}
+
+.skeleton--line {
+  display: block;
+  height: 0.62em;
+  margin: 0.22em 0;
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.skeleton--short {
+  width: 62%;
+}
+
+.sentence[data-state="empty"] .skeleton,
+.sentence[data-state="ready"] .skeleton {
+  display: none;
 }
 
 .sentence__word {
@@ -133,6 +165,7 @@ h1 {
   justify-content: space-between;
   gap: 8px;
   margin: -6px 0 0;
+  min-height: 17px;
 }
 
 .chunk-label {
@@ -286,20 +319,17 @@ select {
 
 .resume {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin: -4px 0 0;
-  padding: 7px 10px;
-  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  flex: 1;
+  min-width: 0;
 }
 
 .resume__label {
   font-size: 11px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--text);
 }
 
 .auth {
@@ -330,23 +360,9 @@ select {
   min-height: 17px;
 }
 
-.auth[data-state="signedIn"] .auth__label {
-  color: var(--accent);
-}
-
+.auth[data-state="none"] .auth__label,
 .auth[data-state="tierDenied"] .auth__label {
   color: var(--danger);
-}
-
-.auth__label::before {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 6px;
-  border-radius: 999px;
-  background: currentColor;
-  vertical-align: 1px;
 }
 
 .message {
@@ -366,17 +382,51 @@ select {
 }
 
 .panel__foot {
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+
+.nav-row {
+  appearance: none;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  padding: 8px 2px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.nav-row:hover {
+  color: var(--accent);
+}
+
+.nav-row__end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.chevron {
+  display: block;
+  width: 12px;
+  height: 12px;
 }
 
 .shortcut {
+  min-width: 108px;
+  min-height: 1em;
   font-size: 11px;
+  font-weight: 500;
   color: var(--muted);
+  text-align: right;
   white-space: nowrap;
 }
 

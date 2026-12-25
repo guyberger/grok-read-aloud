@@ -4320,7 +4320,7 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
       while (!globalThis.__popupListener && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
-      const before = document.getElementById("sentence")?.hidden ?? true;
+      const before = document.getElementById("sentence")?.textContent || "";
       globalThis.__popupListener?.({
         type: "tabStateChanged",
         tabId: 2,
@@ -4357,18 +4357,19 @@ describe("reproduced bugs", { concurrency: 1 }, () => {
         },
       });
       await new Promise((resolve) => setTimeout(resolve, 30));
+      const stopped = document.getElementById("sentence");
       return {
         before,
         playing,
-        stoppedHidden: document.getElementById("sentence")?.hidden ?? true,
-        stoppedText: document.getElementById("sentence")?.textContent || "",
+        stoppedText: stopped?.textContent || "",
+        stoppedHeight: stopped?.getBoundingClientRect().height ?? 0,
       };
     })()`);
-    assert.equal(result.before, true, JSON.stringify(result));
+    assert.equal(result.before.trim(), "", JSON.stringify(result));
     assert.equal(result.playing.hidden, false, JSON.stringify(result));
     assert.match(result.playing.text, /SENTENCEONE/);
-    assert.equal(result.stoppedHidden, true, JSON.stringify(result));
     assert.equal(result.stoppedText, "");
+    assert.ok(result.stoppedHeight > 20, JSON.stringify(result));
   });
 
   test("an opening state read still offers Continue", async () => {

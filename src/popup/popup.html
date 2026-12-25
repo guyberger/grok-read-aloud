@@ -20,30 +20,29 @@
 
       <p id="page-title" class="page-title"></p>
       <!--
-        Hidden until a read is under way. The words arrive with the reader's
-        state, so the panel does not wait on them to open.
+        Two lines from the first paint. A sentence that arrives after open
+        fills this box; it does not push the transport. While the read is
+        still loading and there is no sentence yet, the same box is a skeleton.
       -->
-      <p id="sentence" class="sentence" hidden></p>
+      <p id="sentence" class="sentence" data-state="loading">
+        <span class="skeleton skeleton--line"></span>
+        <span class="skeleton skeleton--line skeleton--short"></span>
+      </p>
 
       <div class="progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100">
         <div id="progress-bar" class="progress__bar"></div>
       </div>
-      <div class="meta">
-        <p id="chunk-label" class="chunk-label">No audio loaded</p>
-        <!--
-          Hidden until a read is under way, because with nothing being read
-          there is no answer to give and a dash in its place is just noise.
-        -->
-        <p id="time-left" class="chunk-label time-left" hidden></p>
-      </div>
-
       <!--
-        Hidden until the reader says this page was left part-read. Showing it
-        by default would promise a position that most pages do not have.
+        One line from the first paint. The part, the time left, and a saved
+        position all use this row, so none of them pushes the transport.
       -->
-      <div id="resume" class="resume" hidden>
-        <span id="resume-label" class="resume__label"></span>
-        <button id="start-over" class="link" type="button">Start over</button>
+      <div class="meta">
+        <div id="resume" class="resume" hidden>
+          <span id="resume-label" class="resume__label"></span>
+          <button id="start-over" class="link" type="button">Start over</button>
+        </div>
+        <p id="chunk-label" class="chunk-label"></p>
+        <p id="time-left" class="chunk-label time-left" hidden></p>
       </div>
 
       <div class="transport">
@@ -128,13 +127,26 @@
       <p id="message" class="message" hidden></p>
 
       <footer class="panel__foot">
-        <button id="open-options" class="link" type="button">Settings</button>
         <!--
-          Empty until the panel has asked the browser which chord is bound.
-          A rebinding shows up here, and the ask happens after the panel is
-          already on screen.
+          The whole row opens Settings. The chord is empty until the browser
+          answers, and the slot keeps its width so the chevron does not move.
         -->
-        <span id="shortcut" class="shortcut"></span>
+        <button id="open-options" class="nav-row" type="button">
+          <span>Settings</span>
+          <span class="nav-row__end">
+            <span id="shortcut" class="shortcut"></span>
+            <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <path
+                d="M6 3.5 10.5 8 6 12.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+        </button>
       </footer>
     </main>
 
