@@ -7134,7 +7134,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     assert.equal(gap !== null && /\s/u.test(gap) && !gap.includes("\n"), true, JSON.stringify(gap));
   });
 
-  test(INLINE_SCALE_BUG, { todo: true }, async () => {
+  test(INLINE_SCALE_BUG, async () => {
     const html = `<article><style>${face}
       .flatin { display: inline; transform: scaleY(0); transform-origin: left center; }
     </style>
@@ -7149,7 +7149,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     }
   });
 
-  test(NESTED_CLIP_BUG, { todo: true }, async () => {
+  test(NESTED_CLIP_BUG, async () => {
     const html = `<article><style>${face}
       .nest { display: inline-block; width: 90px; height: 30px; overflow: hidden; vertical-align: bottom; }
       .nest em { font-style: normal; clip-path: inset(50%); }

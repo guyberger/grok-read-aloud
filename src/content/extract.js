@@ -732,6 +732,21 @@
   }
 
   /**
+   * Whether a transform on `style` is actually painted.
+   *
+   * A non-replaced inline is not a transformable box. Chrome still computes
+   * the matrix, so `scaleY(0)` looks flat while the glyphs stay on the line.
+   * An atomic inline, a block, and a replaced element are transformable.
+   */
+  function transformApplies(style, element) {
+    const display = style.display || "";
+    if (!display || display === "none" || display === "contents") return false;
+    if (atomicInlineDisplay(display) || BLOCK_DISPLAYS.has(display)) return true;
+    const tag = element && element.tagName;
+    return tag === "IMG" || tag === "VIDEO" || tag === "CANVAS" || tag === "SVG" || tag === "IFRAME" || tag === "OBJECT" || tag === "EMBED" || tag === "AUDIO" || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  }
+
+  /**
    * Whether `element` puts ink on the page.
    *
    * `display: contents` has no box and is not hidden: its children are the
@@ -739,11 +754,17 @@
    * spilling out of a zero height — is ink. Both axes gone is nothing,
    * unless the glyphs themselves are drawn outside that empty box. A
    * transform, `scale`, or `rotate` that flattens the glyphs is nothing
-   * even when one axis of the border box remains.
+   * even when one axis of the border box remains. That only counts when the
+   * box is transformable. See `transformApplies`.
    */
   function paints(element, style) {
     if (style.display === "contents") return true;
-    if (transformFlattens(style.transform) || scaleFlattens(style.scale) || rotateFlattens(style.rotate)) return false;
+    if (
+      transformApplies(style, element) &&
+      (transformFlattens(style.transform) || scaleFlattens(style.scale) || rotateFlattens(style.rotate))
+    ) {
+      return false;
+    }
     const rect = element.getBoundingClientRect();
     if (rect.width > COLLAPSED_PX || rect.height > COLLAPSED_PX) return true;
     const range = document.createRange();
@@ -5307,7 +5328,8 @@
      *
      * The width belongs to the atomic inline the glyphs sit in, which may
      * be an ancestor of an `em`. A flatten, a shift, a clip, an indent, or
-     * a zero height takes the glyphs and leaves that width. `offsetWidth`
+     * a zero height takes the glyphs and leaves that width. The clip may be
+     * on the child rather than on the box. `offsetWidth`
      * is the layout box: a scale does not change it, and a transform's
      * border box can be a point. A zero width still lets the words touch.
      * A block of height zero is its own line, decided separately.
@@ -5316,25 +5338,26 @@
       if (!node?.data || !/\S/u.test(node.data)) return false;
       const start = renderedParent(node);
       if (!start) return false;
+      // A clip or a mask on the way up to the atomic inline removes the
+      // glyphs and leaves that box's width between the words.
+      let covered = indentHides(node);
       for (let current = start; isElementNode(current); current = flatParent(current)) {
         const style = getComputedStyle(current);
         if (style.display === "none") return false;
         if (outOfFlow(style)) return false;
+        if (clipPathHides(style.clipPath, current) || maskHides(style, current)) covered = true;
         if (inFlowBlock(style)) break;
         if (!atomicInlineDisplay(style.display)) continue;
         if (!(current.offsetWidth > COLLAPSED_PX)) continue;
         const parent = flatParent(current);
         if (isElementNode(parent) && !visible(parent, cache)) return false;
         const rect = current.getBoundingClientRect();
-        const glyphsGone =
-          indentHides(node) ||
-          (boxCollapsed(current) && rect.height <= COLLAPSED_PX) ||
-          transformFlattens(style.transform) ||
-          scaleFlattens(style.scale) ||
-          rotateFlattens(style.rotate) ||
-          clipPathHides(style.clipPath, current) ||
-          parkedOutside(current, style);
-        if (glyphsGone) return true;
+        const flattened =
+          transformApplies(style, current) &&
+          (transformFlattens(style.transform) || scaleFlattens(style.scale) || rotateFlattens(style.rotate));
+        if (covered || flattened || (boxCollapsed(current) && rect.height <= COLLAPSED_PX) || parkedOutside(current, style)) {
+          return true;
+        }
       }
       return false;
     };
