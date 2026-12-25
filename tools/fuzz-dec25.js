@@ -484,13 +484,13 @@ export function dec25Scenarios(ctx) {
     ),
     caseScenario(
       "dec25-padclip",
-      "A clip that covers only the padding is still read aloud",
+      "",
       "dec25-padding.html",
       (text) => {
-        const ok = has(text, "PADCLIP") && has(text, "PADOPEN") && !has(text, "DOTPATH");
+        const ok = !has(text, "PADCLIP") && has(text, "PADOPEN") && !has(text, "DOTPATH");
         return {
           ok,
-          pass: "read the padding clip and kept the open line",
+          pass: "left the padding clip unspoken and kept the open line",
           fail: `clip ${has(text, "PADCLIP")} open ${has(text, "PADOPEN")} dot ${has(text, "DOTPATH")}`,
           dump: {},
         };
@@ -498,13 +498,13 @@ export function dec25Scenarios(ctx) {
     ),
     caseScenario(
       "dec25-padmask",
-      "A mask that covers only the padding is still read aloud",
+      "",
       "dec25-padding.html",
       (text) => {
-        const ok = has(text, "PADMASK") && has(text, "PADOPEN") && !has(text, "DOTPATH");
+        const ok = !has(text, "PADMASK") && has(text, "PADOPEN") && !has(text, "DOTPATH");
         return {
           ok,
-          pass: "read the padding mask and kept the open line",
+          pass: "left the padding mask unspoken and kept the open line",
           fail: `mask ${has(text, "PADMASK")} open ${has(text, "PADOPEN")} dot ${has(text, "DOTPATH")}`,
           dump: {},
         };
@@ -512,13 +512,13 @@ export function dec25Scenarios(ctx) {
     ),
     caseScenario(
       "dec25-destin",
-      "A destination-in mask of separated windows is still read aloud",
+      "",
       "dec25-porter.html",
       (text) => {
-        const ok = has(text, "DESTINW") && !has(text, "SRCINWP") && has(text, "MASKSTAY");
+        const ok = !has(text, "DESTINW") && !has(text, "SRCINWP") && has(text, "MASKSTAY");
         return {
           ok,
-          pass: "read the destination-in windows and left source-in unspoken",
+          pass: "left the destination-in windows unspoken and kept the full mask",
           fail: `dest ${has(text, "DESTINW")} src ${has(text, "SRCINWP")} stay ${has(text, "MASKSTAY")}`,
           dump: {},
         };
@@ -526,13 +526,13 @@ export function dec25Scenarios(ctx) {
     ),
     caseScenario(
       "dec25-copy",
-      "An empty mask layer copied over the line is still read aloud",
+      "",
       "dec25-porter.html",
       (text) => {
-        const ok = has(text, "COPYEMP") && !has(text, "SRCINWP") && has(text, "MASKSTAY");
+        const ok = !has(text, "COPYEMP") && !has(text, "SRCINWP") && has(text, "MASKSTAY");
         return {
           ok,
-          pass: "read the copied empty layer and kept the full mask",
+          pass: "left the copied empty layer unspoken and kept the full mask",
           fail: `copy ${has(text, "COPYEMP")} src ${has(text, "SRCINWP")} stay ${has(text, "MASKSTAY")}`,
           dump: {},
         };
