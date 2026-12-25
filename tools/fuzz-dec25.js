@@ -554,14 +554,14 @@ export function dec25Scenarios(ctx) {
     ),
     caseScenario(
       "dec25-inline",
-      "A scale on an inline run leaves painted words unspoken",
+      "",
       "dec25-inline.html",
       (text) => {
-        const ok = !has(text, "WQINMID") && has(text, "WQINLIN") && has(text, "WQINEND")
+        const ok = has(text, "WQINMID") && has(text, "WQINLIN") && has(text, "WQINEND")
           && !has(text, "WQFLATM") && apart(text, "WQFLATL", "WQFLATR");
         return {
           ok,
-          pass: "left the painted inline word unspoken and kept the inline-block apart",
+          pass: "read the painted inline word and kept the inline-block apart",
           fail: `mid ${has(text, "WQINMID")} flat ${JSON.stringify(hole(text, "WQFLATL", "WQFLATR"))}`,
           dump: { inline: hole(text, "WQINLIN", "WQINEND") },
         };
@@ -569,14 +569,14 @@ export function dec25Scenarios(ctx) {
     ),
     caseScenario(
       "dec25-nested",
-      "A nested clip lets the words beside its box touch",
+      "",
       "dec25-nested.html",
       (text) => {
         const gap = hole(text, "WQNESTL", "WQNESTR");
-        const ok = gap === "" && !has(text, "WQNESTM") && has(text, "KEEPBOTH");
+        const ok = apart(text, "WQNESTL", "WQNESTR") && !has(text, "WQNESTM") && has(text, "KEEPBOTH");
         return {
           ok,
-          pass: "joined the words beside the nested clip",
+          pass: "left a gap beside the nested clip",
           fail: `gap ${JSON.stringify(gap)} mid ${has(text, "WQNESTM")} keep ${has(text, "KEEPBOTH")}`,
           dump: { gap },
         };
