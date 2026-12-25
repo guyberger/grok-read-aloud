@@ -6968,7 +6968,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     for (const text of results) assert.equal(text.includes("POLYOUT"), false, text.slice(0, 240));
   });
 
-  test(CONTROL_BOW_BUG, { todo: true }, async () => {
+  test(CONTROL_BOW_BUG, async () => {
     const html = `<article><style>${face}
       .ctl { clip-path: path("M -220 8 C 80 8 -220 8 -160 14 Z"); }
     </style>
@@ -6979,7 +6979,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     for (const text of results) assert.equal(text.includes("CTLCURV"), false, text.slice(0, 240));
   });
 
-  test(SHAPE_ARC_BUG, { todo: true }, async () => {
+  test(SHAPE_ARC_BUG, async () => {
     const html = `<article><style>${face}
       .sh { clip-path: shape(from 20px -8px, arc to 70px -8px of 26px small cw, close); }
     </style>

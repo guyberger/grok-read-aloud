@@ -1807,18 +1807,17 @@
           area += cubicShoelace(x, y, c1.x, c1.y, c2.x, c2.y, next.x, next.y);
           ctrlX = c2.x;
           ctrlY = c2.y;
-          markBox(c1.x, c1.y);
-          markBox(c2.x, c2.y);
+          markCubicExtent(x, y, c1.x, c1.y, c2.x, c2.y, next.x, next.y, markBox);
         } else if (c1) {
           area += quadraticShoelace(x, y, c1.x, c1.y, next.x, next.y);
           ctrlX = c1.x;
           ctrlY = c1.y;
-          markBox(c1.x, c1.y);
+          markQuadExtent(x, y, c1.x, c1.y, next.x, next.y, markBox);
         } else {
           return false;
         }
-        // The curve lies in the hull of its controls. A hull that misses
-        // the box is a shape that misses it, bow included.
+        // The bow is the curve, not the control. A control on the line does
+        // not paint the line when the bow stays off the box.
         curved = true;
         ring = null;
         x = next.x;
@@ -1839,14 +1838,51 @@
         radiusY = take();
         if (!radiusY) return false;
       }
-      while (i < tokens.length && !command.has(tokens[i].toLowerCase())) i += 1;
+      let large = false;
+      let sweep = true;
+      let phi = 0;
+      while (i < tokens.length && !command.has(tokens[i].toLowerCase())) {
+        const word = tokens[i].toLowerCase();
+        if (word === "large") {
+          large = true;
+          i += 1;
+          continue;
+        }
+        if (word === "small") {
+          large = false;
+          i += 1;
+          continue;
+        }
+        if (word === "cw") {
+          sweep = true;
+          i += 1;
+          continue;
+        }
+        if (word === "ccw") {
+          sweep = false;
+          i += 1;
+          continue;
+        }
+        if (word === "rotate") {
+          i += 1;
+          const angle = take();
+          if (!angle) return false;
+          phi = angle.n;
+          continue;
+        }
+        if (word === "deg" || word === "rad" || word === "grad" || word === "turn") {
+          i += 1;
+          continue;
+        }
+        break;
+      }
       // A zero radius is the line between the endpoints. A real arc is the
-      // bow between them: the circle that holds that bow is the whole shape.
+      // bow of the sweep that was asked for, not the other one.
       if (Math.abs(radius.n) > 1e-6 || Math.abs(radiusY.n) > 1e-6) {
         curved = true;
         ring = null;
-        markShapeArc(x, y, next.x, next.y, radius.n, radiusY.n, markBox);
-        const piece = arcShoelace(x, y, radius.n, radiusY.n, 0, false, true, next.x, next.y);
+        markArcExtent(x, y, radius.n, radiusY.n, phi, large, sweep, next.x, next.y, markBox);
+        const piece = arcShoelace(x, y, radius.n, radiusY.n, phi, large, sweep, next.x, next.y);
         if (piece === null) lineTo(next.x, next.y);
         else {
           area += piece;
@@ -1938,9 +1974,11 @@
   /**
    * Whether the path just measured sits entirely off `element`.
    *
-   * The bounds include the controls of a curve and the bow of an arc, which
-   * is the whole shape. A bow that reaches the box stays. A path of lines
-   * is decided by its fill instead, before this is asked.
+   * The bounds are the curve that is painted, and the bow of an arc. A
+   * control the curve does not reach is not part of it, so a bow that stays
+   * off the box paints nothing even when a control sits on the line. A bow
+   * that reaches the box stays. A path of lines is decided by its fill
+   * instead, before this is asked.
    */
   function pathBoundsMiss(data, element) {
     const bounds = lastPathBounds;
@@ -2318,40 +2356,65 @@
     }
   }
 
+  /** A cubic Bézier at `t`. */
+  function cubicAt(p0, p1, p2, p3, t) {
+    const u = 1 - t;
+    return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
+  }
+
   /**
-   * The circles that can hold a `shape()` arc between two points.
+   * Parameters in (0, 1) where one axis of a cubic is extreme.
    *
-   * Either sweep and either size stays inside those circles. A radius too
-   * small for the chord is grown until the chord fits, which is the arc the
-   * browser draws. When both circles miss the box, every arc between the
-   * points misses it too.
+   * The derivative is quadratic. A control is not one of these points: the
+   * curve stays inside the hull and need not reach the control.
    */
-  function markShapeArc(x1, y1, x2, y2, rx, ry, mark) {
-    mark(x1, y1);
-    mark(x2, y2);
-    rx = Math.abs(rx);
-    ry = Math.abs(ry);
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const dist = Math.hypot(dx, dy);
-    if (!(dist > 1e-9) || !(rx > 1e-9) || !(ry > 1e-9)) return;
-    if (Math.abs(rx - ry) > 1e-6) {
-      mark(Math.min(x1, x2) - rx, Math.min(y1, y2) - ry);
-      mark(Math.max(x1, x2) + rx, Math.max(y1, y2) + ry);
-      return;
+  function cubicExtrema(p0, p1, p2, p3) {
+    const a = -p0 + 3 * p1 - 3 * p2 + p3;
+    const b = 3 * p0 - 6 * p1 + 3 * p2;
+    const c = -3 * p0 + 3 * p1;
+    const A = 3 * a;
+    const B = 2 * b;
+    const C = c;
+    const ts = [];
+    if (Math.abs(A) < 1e-9) {
+      if (Math.abs(B) > 1e-9) ts.push(-C / B);
+    } else {
+      const disc = B * B - 4 * A * C;
+      if (disc >= 0) {
+        const root = Math.sqrt(disc);
+        ts.push((-B + root) / (2 * A), (-B - root) / (2 * A));
+      }
     }
-    if (dist > 2 * rx) rx = dist / 2;
-    const midX = (x1 + x2) / 2;
-    const midY = (y1 + y2) / 2;
-    const offset = Math.sqrt(Math.max(0, rx * rx - (dist / 2) * (dist / 2)));
-    const ux = (-dy / dist) * offset;
-    const uy = (dx / dist) * offset;
-    for (const sign of [1, -1]) {
-      const cx = midX + sign * ux;
-      const cy = midY + sign * uy;
-      mark(cx - rx, cy - rx);
-      mark(cx + rx, cy + rx);
+    return ts.filter((t) => t > 1e-6 && t < 1 - 1e-6);
+  }
+
+  /** The points a cubic reaches, apart from its ends. */
+  function markCubicExtent(x0, y0, x1, y1, x2, y2, x3, y3, mark) {
+    const seen = new Set();
+    for (const t of [...cubicExtrema(x0, x1, x2, x3), ...cubicExtrema(y0, y1, y2, y3)]) {
+      const key = t.toFixed(6);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      mark(cubicAt(x0, x1, x2, x3, t), cubicAt(y0, y1, y2, y3, t));
     }
+  }
+
+  /** The point a quadratic reaches between its ends, when it turns. */
+  function markQuadExtent(x0, y0, x1, y1, x2, y2, mark) {
+    const turn = (p0, p1, p2) => {
+      const denom = p0 - 2 * p1 + p2;
+      if (Math.abs(denom) < 1e-9) return null;
+      const t = (p0 - p1) / denom;
+      return t > 1e-6 && t < 1 - 1e-6 ? t : null;
+    };
+    const at = (t) => {
+      const u = 1 - t;
+      return [u * u * x0 + 2 * u * t * x1 + t * t * x2, u * u * y0 + 2 * u * t * y1 + t * t * y2];
+    };
+    const tx = turn(x0, x1, x2);
+    const ty = turn(y0, y1, y2);
+    if (tx !== null) mark(...at(tx));
+    if (ty !== null && (tx === null || Math.abs(ty - tx) > 1e-6)) mark(...at(ty));
   }
 
   /** A closed SVG point ring, or null when the list is not pairs. */
@@ -2548,8 +2611,7 @@
           ctrlX = x2;
           ctrlY = y2;
           curved = true;
-          mark(x1, y1);
-          mark(x2, y2);
+          markCubicExtent(x, y, x1, y1, x2, y2, x3, y3, mark);
           x = x3;
           y = y3;
           mark(x, y);
@@ -2579,7 +2641,7 @@
           ctrlX = x1;
           ctrlY = y1;
           curved = true;
-          mark(x1, y1);
+          markQuadExtent(x, y, x1, y1, x2, y2, mark);
           x = x2;
           y = y2;
           mark(x, y);
@@ -2607,7 +2669,7 @@
           ctrlX = x1;
           ctrlY = y1;
           curved = true;
-          mark(x1, y1);
+          markQuadExtent(x, y, x1, y1, x2, y2, mark);
           x = x2;
           y = y2;
           mark(x, y);
@@ -2639,8 +2701,7 @@
           ctrlX = x2;
           ctrlY = y2;
           curved = true;
-          mark(x1, y1);
-          mark(x2, y2);
+          markCubicExtent(x, y, x1, y1, x2, y2, x3, y3, mark);
           x = x3;
           y = y3;
           mark(x, y);
