@@ -1228,19 +1228,27 @@
     }
     const box = paintRect(element);
     if (!box) return false;
-    return !maskGridHasInk(regions, ops, box.width, box.height);
+    return !maskGridHasInk(regions, ops, box);
   }
 
   /**
-   * Whether any cell of the border box still has ink.
+   * Whether any cell of the content box still has ink.
    *
    * The cells are the rectangles the tile edges cut the box into, so each
-   * cell is entirely inside a layer or entirely outside it. A cell thinner
-   * than a pixel is the same slop a mask that misses the box already uses.
+   * cell is entirely inside a layer or entirely outside it. Ink that lands
+   * only in the padding does not cover a glyph. A cell thinner than a pixel
+   * is the same slop a mask that misses the box already uses.
    */
-  function maskGridHasInk(regions, ops, width, height) {
+  function maskGridHasInk(regions, ops, box) {
+    const width = box.width;
+    const height = box.height;
+    const glyphs = glyphSpan(box);
     const xs = [0, width];
     const ys = [0, height];
+    if (glyphs) {
+      xs.push(glyphs.left, glyphs.right);
+      ys.push(glyphs.top, glyphs.bottom);
+    }
     for (const region of regions) {
       if (region.kind !== "rect") continue;
       xs.push(Math.max(0, Math.min(width, region.x)), Math.max(0, Math.min(width, region.x + region.w)));
@@ -1250,10 +1258,16 @@
     const yEdges = sortedUnique(ys);
     for (let y = 0; y < yEdges.length - 1; y += 1) {
       if (yEdges[y + 1] - yEdges[y] <= 0.5) continue;
-      const cy = (yEdges[y] + yEdges[y + 1]) / 2;
+      const y0 = yEdges[y];
+      const y1 = yEdges[y + 1];
+      if (glyphs && (y1 <= glyphs.top + 0.5 || y0 >= glyphs.bottom - 0.5)) continue;
+      const cy = (y0 + y1) / 2;
       for (let x = 0; x < xEdges.length - 1; x += 1) {
         if (xEdges[x + 1] - xEdges[x] <= 0.5) continue;
-        const cx = (xEdges[x] + xEdges[x + 1]) / 2;
+        const x0 = xEdges[x];
+        const x1 = xEdges[x + 1];
+        if (glyphs && (x1 <= glyphs.left + 0.5 || x0 >= glyphs.right - 0.5)) continue;
+        const cx = (x0 + x1) / 2;
         let acc = maskRegionCovers(regions[regions.length - 1], cx, cy) ? 1 : 0;
         for (let i = regions.length - 2; i >= 0; i -= 1) {
           const src = maskRegionCovers(regions[i], cx, cy) ? 1 : 0;
@@ -1289,9 +1303,12 @@
    *
    * A cell is either empty or covered, which is all a gradient tile can
    * prove. `subtract` is `source-out`: the upper layer outside the result.
-   * `destination-out` is the result outside the upper layer. `intersect` is
-   * `source-in`: only the overlap. `exclude` and `xor` are the same cancel.
-   * `add` and `source-over` keep either. Anything else is left unread.
+   * `destination-out` is the result outside the upper layer. `intersect`,
+   * `source-in`, and `destination-in` keep only the overlap: a covered cell
+   * is either in or out, so the two Porter-Duff forms are the same. `copy`
+   * keeps the upper layer and throws the rest away. `exclude` and `xor` are
+   * the same cancel. `add` and `source-over` keep either. Anything else is
+   * left unread.
    */
   function maskCombine(src, dst, op) {
     if (src === null || dst === null) return null;
@@ -1299,7 +1316,8 @@
     if (name === "add" || name === "source-over") return src || dst ? 1 : 0;
     if (name === "subtract" || name === "source-out") return src && !dst ? 1 : 0;
     if (name === "destination-out") return dst && !src ? 1 : 0;
-    if (name === "intersect" || name === "source-in") return src && dst ? 1 : 0;
+    if (name === "intersect" || name === "source-in" || name === "destination-in") return src && dst ? 1 : 0;
+    if (name === "copy") return src ? 1 : 0;
     if (name === "exclude" || name === "xor") return src === dst ? 0 : 1;
     return null;
   }
@@ -1403,7 +1421,22 @@
     if (paintBoxOverride && paintBoxOverride.width > 0 && paintBoxOverride.height > 0) return paintBoxOverride;
     const rect = element && typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : null;
     if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
-    return rect;
+    const style = typeof getComputedStyle === "function" ? getComputedStyle(element) : null;
+    const edge = (value) => cssPx(value) ?? 0;
+    return {
+      x: rect.x,
+      y: rect.y,
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      width: rect.width,
+      height: rect.height,
+      contentLeft: style ? edge(style.borderLeftWidth) + edge(style.paddingLeft) : 0,
+      contentRight: style ? edge(style.borderRightWidth) + edge(style.paddingRight) : 0,
+      contentTop: style ? edge(style.borderTopWidth) + edge(style.paddingTop) : 0,
+      contentBottom: style ? edge(style.borderBottomWidth) + edge(style.paddingBottom) : 0,
+    };
   }
 
   /** The border box, or null when the element has nothing to cover. */
@@ -1414,6 +1447,32 @@
   /** Whether a filled box misses the reference rectangle. */
   function boxMisses(minX, minY, maxX, maxY, width, height) {
     return maxX <= 0.5 || minX >= width - 0.5 || maxY <= 0.5 || minY >= height - 0.5;
+  }
+
+  /**
+   * The content box inside a border box, where the glyphs sit.
+   *
+   * Padding and border are empty of text. A clip or a mask that meets only
+   * that rim still leaves the line with no ink. No inset means the border
+   * box itself.
+   */
+  function glyphSpan(rect) {
+    if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+    const left = rect.contentLeft || 0;
+    const top = rect.contentTop || 0;
+    const right = rect.width - (rect.contentRight || 0);
+    const bottom = rect.height - (rect.contentBottom || 0);
+    if (!(right - left > 0.5) || !(bottom - top > 0.5)) {
+      return { left: 0, top: 0, right: rect.width, bottom: rect.height };
+    }
+    return { left, top, right, bottom };
+  }
+
+  /** Whether a filled box misses the glyphs, not merely the border box. */
+  function missesGlyphs(minX, minY, maxX, maxY, rect) {
+    const span = glyphSpan(rect);
+    if (!span) return false;
+    return maxX <= span.left + 0.5 || minX >= span.right - 0.5 || maxY <= span.top + 0.5 || minY >= span.bottom - 0.5;
   }
 
   /** A clip position, in pixels of one axis. */
@@ -1570,7 +1629,7 @@
     if (unit === "%") return boxMisses(minX, minY, maxX, maxY, 100, 100);
     const rect = elementBox(element);
     if (!rect) return false;
-    return boxMisses(minX, minY, maxX, maxY, rect.width, rect.height);
+    return missesGlyphs(minX, minY, maxX, maxY, rect);
   }
 
   /**

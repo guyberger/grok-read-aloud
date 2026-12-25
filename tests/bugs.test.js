@@ -6997,7 +6997,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     assert.match(text, /PADOPEN/);
   });
 
-  test(PAD_CLIP_BUG, { todo: true }, async () => {
+  test(PAD_CLIP_BUG, async () => {
     const html = `<article><style>${face}
       .pad { padding: 48px; width: 280px; clip-path: polygon(0px 0px, 22px 0px, 22px 22px); }
     </style>
@@ -7008,7 +7008,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     for (const text of results) assert.equal(text.includes("PADCLIP"), false, text.slice(0, 240));
   });
 
-  test(PAD_MASK_BUG, { todo: true }, async () => {
+  test(PAD_MASK_BUG, async () => {
     const html = `<article><style>${face}
       .pad {
         padding: 48px; width: 280px;
@@ -7046,7 +7046,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     assert.match(text, /MASKSTAY/);
   });
 
-  test(DESTIN_BUG, { todo: true }, async () => {
+  test(DESTIN_BUG, async () => {
     const html = `<article><style>${face}
       .dest {
         mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
@@ -7064,7 +7064,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     for (const text of results) assert.equal(text.includes("DESTINW"), false, text.slice(0, 240));
   });
 
-  test(COPY_MASK_BUG, { todo: true }, async () => {
+  test(COPY_MASK_BUG, async () => {
     const html = `<article><style>${face}
       .copy {
         mask-image: linear-gradient(transparent, transparent), linear-gradient(#000, #000);
