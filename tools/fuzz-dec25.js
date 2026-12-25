@@ -540,13 +540,13 @@ export function dec25Scenarios(ctx) {
     ),
     caseScenario(
       "dec25-box",
-      "A border-box label closed by an inset is still read aloud",
+      "",
       "dec25-box.html",
       (text) => {
-        const ok = has(text, "BOXLABL") && has(text, "BOXHOST") && has(text, "BOXOPEN") && has(text, "BOXKEEP");
+        const ok = !has(text, "BOXLABL") && has(text, "BOXHOST") && has(text, "BOXOPEN") && has(text, "BOXKEEP");
         return {
           ok,
-          pass: "read the closed border-box label and kept the open label",
+          pass: "left the closed border-box label unspoken and kept the open label",
           fail: `label ${has(text, "BOXLABL")} host ${has(text, "BOXHOST")} open ${has(text, "BOXOPEN")} keep ${has(text, "BOXKEEP")}`,
           dump: {},
         };

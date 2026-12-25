@@ -4104,14 +4104,19 @@
   /**
    * The generated box a clip or a mask is resolved against, or null.
    *
-   * `getComputedStyle` on a pseudo reports the used content box. The clip's
-   * reference is the border box, so the padding and the border are added
-   * back. A label with no used size is left to the host.
+   * The clip's reference is the border box. With `box-sizing: content-box`,
+   * `getComputedStyle` reports the content box, so the padding and the border
+   * are added back. With `border-box` the used width is already that border
+   * box, and adding them again opens an inset that has closed. A label with
+   * no used size is left to the host.
    */
   function pseudoBorderBox(style) {
     const width = cssPx(style.width);
     const height = cssPx(style.height);
     if (width === null || height === null || !(width > 0) || !(height > 0)) return null;
+    if (style.boxSizing === "border-box") {
+      return { width, height, left: 0, top: 0, right: width, bottom: height };
+    }
     const padX = (cssPx(style.paddingLeft) ?? 0) + (cssPx(style.paddingRight) ?? 0);
     const padY = (cssPx(style.paddingTop) ?? 0) + (cssPx(style.paddingBottom) ?? 0);
     const borderX = (cssPx(style.borderLeftWidth) ?? 0) + (cssPx(style.borderRightWidth) ?? 0);
