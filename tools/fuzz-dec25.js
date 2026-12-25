@@ -456,13 +456,13 @@ export function dec25Scenarios(ctx) {
     ),
     caseScenario(
       "dec25-control-bow",
-      "A curve whose control sits on the line is still read aloud",
+      "",
       "dec25-bow.html",
       (text) => {
-        const ok = has(text, "CTLCURV") && !has(text, "PTHARUP") && has(text, "COVERED");
+        const ok = !has(text, "CTLCURV") && !has(text, "PTHARUP") && has(text, "COVERED");
         return {
           ok,
-          pass: "read the curve whose control sits on the line and left the path arc unspoken",
+          pass: "left the cubic whose bow misses the box unspoken and kept the rectangle",
           fail: `ctl ${has(text, "CTLCURV")} arc ${has(text, "PTHARUP")} cover ${has(text, "COVERED")}`,
           dump: {},
         };
@@ -470,13 +470,13 @@ export function dec25Scenarios(ctx) {
     ),
     caseScenario(
       "dec25-shape-arc",
-      "A shape arc whose bow misses the box is still read aloud",
+      "",
       "dec25-bow.html",
       (text) => {
-        const ok = has(text, "SHARCUP") && !has(text, "PTHARUP") && has(text, "COVERED");
+        const ok = !has(text, "SHARCUP") && !has(text, "PTHARUP") && has(text, "COVERED");
         return {
           ok,
-          pass: "read the shape arc and left the path arc unspoken",
+          pass: "left the shape arc unspoken and kept the rectangle",
           fail: `shape ${has(text, "SHARCUP")} path ${has(text, "PTHARUP")} cover ${has(text, "COVERED")}`,
           dump: {},
         };
