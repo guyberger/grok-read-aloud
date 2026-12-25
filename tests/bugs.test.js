@@ -6865,7 +6865,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     assert.equal(text.includes("DOTPATH"), false, text.slice(0, 240));
   });
 
-  test(CURVE_JOIN_BUG, { todo: true }, async () => {
+  test(CURVE_JOIN_BUG, async () => {
     const html = `<article><style>${face}
       .path { clip-path: path("M 0 0 L 150 0 L 150 36 L 0 36 Z M 300 0 L 150 0 L 150 36 L 300 36 Z C 300 0 300 0 300 0"); }
       .shape { clip-path: shape(from 0px 0px, line to 150px 0px, line to 150px 36px, curve to 0px 36px with 110px 36px / 40px 36px, close, move to 300px 0px, line to 150px 0px, line to 150px 36px, curve to 300px 36px with 200px 36px / 260px 36px, close); }
@@ -6881,7 +6881,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     }
   });
 
-  test(EVEN_CURVE_BUG, { todo: true }, async () => {
+  test(EVEN_CURVE_BUG, async () => {
     const html = `<article><style>${face}
       .path { clip-path: path(evenodd, "M 0 0 L 400 0 L 400 36 C 300 36 100 36 0 36 L 0 0 L 400 0 L 400 36 C 280 36 80 36 0 36 Z"); }
       .shape { clip-path: shape(evenodd from 0px 0px, line to 400px 0px, line to 400px 36px, curve to 0px 36px with 300px 36px / 100px 36px, close, move to 0px 0px, line to 400px 0px, line to 400px 36px, curve to 0px 36px with 280px 36px / 80px 36px, close); }
@@ -6912,7 +6912,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     assert.equal(text.includes("SVGZERO"), false, text.slice(0, 240));
   });
 
-  test(SVG_OPPO_BUG, { todo: true }, async () => {
+  test(SVG_OPPO_BUG, async () => {
     const html = `<article><style>${face}.opp { clip-path: url(#svgoppo); }</style>
       <svg width="0" height="0"><clipPath id="svgoppo"><path d="M 0 0 L 150 0 L 150 36 L 0 36 Z M 300 0 L 150 0 L 150 36 L 300 36 Z"/></clipPath></svg>
       <p class="opp">SVGOPPO opposite svg halves both cover.</p>
@@ -6922,7 +6922,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     for (const text of results) assert.match(text, /SVGOPPO/);
   });
 
-  test(SVG_EVEN_BUG, { todo: true }, async () => {
+  test(SVG_EVEN_BUG, async () => {
     const html = `<article><style>${face}
       .dbl { clip-path: url(#svgdble); }
       .poly { clip-path: url(#svgpoly); }
@@ -6957,7 +6957,7 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     assert.equal(text.includes("POLYEVN"), false, text.slice(0, 240));
   });
 
-  test(POLY_HOLE_BUG, { todo: true }, async () => {
+  test(POLY_HOLE_BUG, async () => {
     const html = `<article><style>${face}
       .out { clip-path: polygon(-30px -30px, 460px -30px, 460px 80px, -30px 80px, -30px -30px, 0px 0px, 0px 60px, 440px 60px, 440px 0px, 0px 0px); }
     </style>

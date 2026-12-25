@@ -1414,10 +1414,14 @@
    * corner included. An inset that still leaves a window stays, rounded or
    * not. `circle(0)` and `ellipse(0px 0px)` are points. A circle or an
    * ellipse parked off the box paints nothing, and so does a polygon, a
-   * `shape()`, or a `path()` whose filled region misses the box. An evenodd
-   * pair of the same subpath cancels. A `url(#id)` clip hides when every
-   * shape in that SVG clip has no fill on the box: a point, a line, an open
-   * path, or text with no glyphs. Anything this cannot read stays.
+   * `shape()`, or a `path()` whose filled region misses the box. The fill
+   * rule decides that region. Nonzero keeps two opposite halves that do not
+   * overlap, even when a flat curve joins them and their signed areas sum to
+   * nothing. Evenodd cancels a shape traced twice, curve on the chord
+   * included, and a hole that covers the glyphs. A `url(#id)` clip uses
+   * `clip-rule` the same way. It hides when every shape in that SVG clip has
+   * no fill on the box: a point, a line, an open path, or text with no
+   * glyphs. Anything this cannot read stays.
    */
   function clipPathHides(clipPath, element) {
     if (!clipPath || clipPath === "none") return false;
@@ -1487,13 +1491,6 @@
       return { left: 0, top: 0, right: rect.width, bottom: rect.height };
     }
     return { left, top, right, bottom };
-  }
-
-  /** Whether a filled box misses the glyphs, not merely the border box. */
-  function missesGlyphs(minX, minY, maxX, maxY, rect) {
-    const span = glyphSpan(rect);
-    if (!span) return false;
-    return maxX <= span.left + 0.5 || minX >= span.right - 0.5 || maxY <= span.top + 0.5 || minY >= span.bottom - 0.5;
   }
 
   /** A clip position, in pixels of one axis. */
@@ -1601,7 +1598,11 @@
    * enclose nothing either. Area is compared in one unit: pixels keep the
    * one-pixel slop, percentages hide only a true zero, so a polygon that
    * covers its box stays. A polygon with area that sits entirely off the box
-   * paints nothing. Mixed units that are not all zero are left alone.
+   * paints nothing. The bounding box is not the fill: a nonzero hole whose
+   * frame sits outside the glyphs paints nothing, and evenodd does the same.
+   * The nonzero question is the glyphs, so a triangle that meets only the
+   * padding still paints nothing. Mixed units that are not all zero are left
+   * alone.
    */
   function polygonHides(clipPath, element) {
     const match = /^polygon\(\s*(?:(nonzero|evenodd)\s*,\s*)?(.+)\)$/i.exec(clipPath.trim());
@@ -1630,27 +1631,19 @@
       area += x1 * y2 - x2 * y1;
     }
     const span = Math.abs(area);
-    const minX = Math.min(...points.map((point) => point[0]));
-    const minY = Math.min(...points.map((point) => point[1]));
-    const maxX = Math.max(...points.map((point) => point[0]));
-    const maxY = Math.max(...points.map((point) => point[1]));
     if (span <= (unit === "%" ? 1e-6 : 1)) return true;
-    // Evenodd counts each edge. A rectangle traced twice has a box and a
-    // signed area, and still paints nothing: every crossing is even.
-    if (rule === "evenodd") {
-      const ring = points.slice();
-      const first = ring[0];
-      const last = ring[ring.length - 1];
-      if (first[0] !== last[0] || first[1] !== last[1]) ring.push([first[0], first[1]]);
-      if (unit === "%") return fillRingsMiss([ring], rule, 100, 100);
-      const rect = elementBox(element);
-      if (!rect) return false;
-      return fillRingsMiss([ring], rule, rect.width, rect.height);
-    }
-    if (unit === "%") return boxMisses(minX, minY, maxX, maxY, 100, 100);
+    // The ring is the fill, not the box around it. A rectangle traced twice
+    // has a box and a signed area, and still paints nothing: every crossing
+    // is even. A hole does the same when the glyphs sit in the unpainted part.
+    const ring = points.slice();
+    const first = ring[0];
+    const last = ring[ring.length - 1];
+    if (first[0] !== last[0] || first[1] !== last[1]) ring.push([first[0], first[1]]);
+    if (unit === "%") return fillRingsMiss([ring], rule, 100, 100);
     const rect = elementBox(element);
     if (!rect) return false;
-    return missesGlyphs(minX, minY, maxX, maxY, rect);
+    const glyphs = rule === "nonzero" ? glyphSpan(rect) : null;
+    return fillRingsMiss([ring], rule, rect.width, rect.height, glyphs);
   }
 
   /**
@@ -1660,7 +1653,8 @@
    * smooth, or an arc is the same point when every control sits on it, and
    * a zero radius is a line. The bow of a curve or an arc is part of the
    * shape: one that covers the line stays, and one whose whole bow misses
-   * the box paints nothing. Lines use the fill rule. Evenodd cancels a
+   * the box paints nothing. A curve whose controls sit on the chord is the
+   * chord, so it joins the lines. Lines use the fill rule. Evenodd cancels a
    * repeated outline. Nonzero keeps two opposite halves that do not overlap,
    * even when their signed areas sum to nothing.
    */
@@ -1796,6 +1790,19 @@
             c1 = { x: rx, y: ry };
           }
         }
+        const flatControls = [];
+        if (c1) flatControls.push(c1);
+        if (c2) flatControls.push(c2);
+        // A control on the chord adds no bow. The curve is the line, and the
+        // fill rule of the outline still applies.
+        if (
+          flatControls.length > 0 &&
+          flatControls.every((control) => pointOnChord(control.x, control.y, x, y, next.x, next.y))
+        ) {
+          lineTo(next.x, next.y);
+          clearCurve();
+          continue;
+        }
         if (c2) {
           area += cubicShoelace(x, y, c1.x, c1.y, c2.x, c2.y, next.x, next.y);
           ctrlX = c2.x;
@@ -1879,11 +1886,13 @@
    * A curve encloses ink only when its controls leave the chord, so a cubic,
    * a quadratic, or a smooth curve that sits on one point is blank, and one
    * that bows around the line stays. An arc with a zero radius is that same
-   * line. The bow is part of the bounds, so a curve or an arc whose whole
-   * shape misses the box paints nothing, and one that bows onto the line
-   * stays. Lines use the fill rule: nonzero keeps two opposite halves that
-   * do not overlap, and evenodd cancels a repeated outline. An arc this
-   * cannot measure is left alone.
+   * line. A curve whose controls sit on the chord is that line too, so two
+   * opposite halves joined by a flat cubic still use the fill rule, and so
+   * does an evenodd outline traced twice. The bow is part of the bounds, so
+   * a curve or an arc whose whole shape misses the box paints nothing, and
+   * one that bows onto the line stays. Lines use the fill rule: nonzero
+   * keeps two opposite halves that do not overlap, and evenodd cancels a
+   * repeated outline. An arc this cannot measure is left alone.
    */
   function pathHides(clipPath, element) {
     const match = /^path\(\s*(?:(nonzero|evenodd)\s*,\s*)?["']([^"']*)["']\s*\)$/i.exec(clipPath.trim());
@@ -2017,8 +2026,107 @@
   }
 
   /**
+   * The clip rule of an SVG shape.
+   *
+   * `clip-rule` on the shape wins, then one on an ancestor inside the
+   * clipPath. A stylesheet sets the same property. The initial value is
+   * nonzero, which is what a shape with neither uses.
+   */
+  function svgClipRule(node) {
+    let current = node;
+    while (current) {
+      const attr = String(current.getAttribute?.("clip-rule") || "").trim().toLowerCase();
+      if (attr === "evenodd" || attr === "nonzero") return attr;
+      if ((current.localName || "").toLowerCase() === "clippath") break;
+      current = current.parentElement;
+    }
+    if (typeof getComputedStyle === "function") {
+      const value = String(getComputedStyle(node).clipRule || "").trim().toLowerCase();
+      if (value === "evenodd" || value === "nonzero") return value;
+    }
+    return "nonzero";
+  }
+
+  /**
+   * Transform list from `node` out to the clipPath, in user space.
+   *
+   * Each matrix is the shape's own transform, not the transform to the
+   * screen. An empty list is the identity. Null means a transform this
+   * cannot read, and the caller leaves the shape to the box test.
+   */
+  function svgUserMatrices(node) {
+    const matrices = [];
+    let current = node;
+    while (current && (current.localName || "").toLowerCase() !== "clippath") {
+      const list = current.transform && current.transform.baseVal;
+      if (list && list.numberOfItems > 0) {
+        for (let i = 0; i < list.numberOfItems; i += 1) {
+          let matrix = null;
+          try {
+            matrix = list.getItem(i).matrix;
+          } catch {
+            return null;
+          }
+          if (!matrix) return null;
+          matrices.push(matrix);
+        }
+      }
+      current = current.parentElement;
+    }
+    return matrices;
+  }
+
+  /** One point through `matrices`, which are already in user-space order. */
+  function svgUserPoint(x, y, matrices) {
+    let px = x;
+    let py = y;
+    for (const matrix of matrices) {
+      const nx = matrix.a * px + matrix.c * py + matrix.e;
+      const ny = matrix.b * px + matrix.d * py + matrix.f;
+      px = nx;
+      py = ny;
+    }
+    return [px, py];
+  }
+
+  /**
+   * Whether the fill rule leaves `node` with no paint on `element`.
+   *
+   * Null when the shape is a curve or a transform this cannot read, so the
+   * box test still decides. A path of lines uses the rings the area walk
+   * kept. A polygon uses its point list. Opposite halves whose signed areas
+   * cancel still paint, and `clip-rule: evenodd` cancels a shape traced
+   * twice or a hole over the glyphs.
+   */
+  function svgFillMiss(node, element) {
+    const tag = (node.localName || "").toLowerCase();
+    const matrices = svgUserMatrices(node);
+    if (!matrices) return null;
+    const space = svgClipSpace(node, element);
+    if (!space) return null;
+    let rings = null;
+    if (tag === "path") {
+      const area = svgPathArea(node.getAttribute("d") || "");
+      if (area === null || !lastPathRings) return null;
+      rings = lastPathRings;
+    } else if (tag === "polygon") {
+      const parsed = svgPointRing(node.getAttribute("points") || "");
+      if (!parsed) return null;
+      if (Math.abs(parsed.area) <= 1e-4) return true;
+      rings = [parsed.ring];
+    } else {
+      return null;
+    }
+    const moved = matrices.length
+      ? rings.map((ring) => ring.map(([x, y]) => svgUserPoint(x, y, matrices)))
+      : rings;
+    return fillRingsMiss(moved, svgClipRule(node), space.width, space.height);
+  }
+
+  /**
    * Whether `node` paints none of `element`.
    *
+   * A path or a polygon is the fill rule in user space, `clip-rule` included.
    * `getBBox` ignores the transform. `getCTM` is that transform in the
    * clip's user space, which for a CSS reference is the border box. A point
    * covers nothing. A box that misses the element covers nothing either.
@@ -2031,6 +2139,10 @@
     // same blank.
     if (tag === "line") return true;
     if (tag === "text" || tag === "tspan") return !(node.textContent || "").trim();
+    if (tag === "path" || tag === "polygon") {
+      const ruled = svgFillMiss(node, element);
+      if (ruled !== null) return ruled;
+    }
     if (tag === "path") {
       const area = svgPathArea(node.getAttribute("d") || "");
       if (area !== null && Math.abs(area) <= 1e-4) return true;
@@ -2071,6 +2183,21 @@
     const misses =
       right <= slop || left >= space.width - slop || bottom <= slop || top >= space.height - slop;
     return misses;
+  }
+
+  /**
+   * Whether a control sits on the chord between two points.
+   *
+   * A cubic or a quadratic whose controls sit on that chord is the chord.
+   * The bow is what leaves the line. A control half a pixel off it is still
+   * the line, which is the slop the rest of a clip already uses.
+   */
+  function pointOnChord(px, py, x0, y0, x1, y1) {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const len = Math.hypot(dx, dy);
+    if (len <= 1e-6) return Math.hypot(px - x0, py - y0) <= 0.5;
+    return Math.abs((px - x0) * dy - (py - y0) * dx) / len <= 0.5;
   }
 
   /**
@@ -2227,10 +2354,10 @@
     }
   }
 
-  /** Shoelace of an SVG point list, or null when it is not pairs. */
-  function svgPointListArea(text) {
+  /** A closed SVG point ring, or null when the list is not pairs. */
+  function svgPointRing(text) {
     const nums = String(text).match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);
-    if (!nums || nums.length < 4 || nums.length % 2) return nums && nums.length < 4 ? 0 : null;
+    if (!nums || nums.length < 4 || nums.length % 2) return null;
     const pts = [];
     for (let i = 0; i < nums.length; i += 2) pts.push([Number(nums[i]), Number(nums[i + 1])]);
     let area = 0;
@@ -2239,7 +2366,19 @@
       const [x2, y2] = pts[(i + 1) % pts.length];
       area += x1 * y2 - x2 * y1;
     }
-    return area;
+    const ring = pts.slice();
+    const first = ring[0];
+    const last = ring[ring.length - 1];
+    if (first[0] !== last[0] || first[1] !== last[1]) ring.push([first[0], first[1]]);
+    return { area, ring };
+  }
+
+  /** Shoelace of an SVG point list, or null when it is not pairs. */
+  function svgPointListArea(text) {
+    const parsed = svgPointRing(text);
+    if (parsed) return parsed.area;
+    const nums = String(text).match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);
+    return nums && nums.length < 4 ? 0 : null;
   }
 
   /**
@@ -2249,10 +2388,16 @@
    * inside the fill or entirely outside it. Nonzero keeps a cell whose
    * winding is not zero, which is why two opposite halves that sit apart
    * both paint. Evenodd keeps a cell crossed an odd number of times, which
-   * is why a shape traced twice paints nothing.
+   * is why a shape traced twice paints nothing. `span` limits the cells to
+   * the glyphs, so paint that meets only the padding still misses.
    */
-  function fillRingsMiss(rings, rule, width, height) {
+  function fillRingsMiss(rings, rule, width, height, span) {
     if (!(width > 0) || !(height > 0)) return false;
+    const left = span ? Math.max(0, span.left) : 0;
+    const top = span ? Math.max(0, span.top) : 0;
+    const right = span ? Math.min(width, span.right) : width;
+    const bottom = span ? Math.min(height, span.bottom) : height;
+    if (!(right - left > 0.5) || !(bottom - top > 0.5)) return true;
     const edges = [];
     for (const ring of rings) {
       for (let i = 0; i < ring.length - 1; i += 1) {
@@ -2263,11 +2408,11 @@
       }
     }
     if (!edges.length) return true;
-    const xs = [0, width];
-    const ys = [0, height];
+    const xs = [left, right];
+    const ys = [top, bottom];
     for (const [x1, y1, x2, y2] of edges) {
-      xs.push(Math.max(0, Math.min(width, x1)), Math.max(0, Math.min(width, x2)));
-      ys.push(Math.max(0, Math.min(height, y1)), Math.max(0, Math.min(height, y2)));
+      xs.push(Math.max(left, Math.min(right, x1)), Math.max(left, Math.min(right, x2)));
+      ys.push(Math.max(top, Math.min(bottom, y1)), Math.max(top, Math.min(bottom, y2)));
     }
     const xEdges = sortedUnique(xs);
     const yEdges = sortedUnique(ys);
@@ -2394,6 +2539,11 @@
           const y2 = rel ? y + by : by;
           const x3 = rel ? x + cx : cx;
           const y3 = rel ? y + cy : cy;
+          if (pointOnChord(x1, y1, x, y, x3, y3) && pointOnChord(x2, y2, x, y, x3, y3)) {
+            line(x3, y3);
+            clearSmooth();
+            continue;
+          }
           area += cubicShoelace(x, y, x1, y1, x2, y2, x3, y3);
           ctrlX = x2;
           ctrlY = y2;
@@ -2420,6 +2570,11 @@
           const y1 = rel ? y + ay : ay;
           const x2 = rel ? x + bx : bx;
           const y2 = rel ? y + by : by;
+          if (pointOnChord(x1, y1, x, y, x2, y2)) {
+            line(x2, y2);
+            clearSmooth();
+            continue;
+          }
           area += quadraticShoelace(x, y, x1, y1, x2, y2);
           ctrlX = x1;
           ctrlY = y1;
@@ -2443,6 +2598,11 @@
           const y2 = rel ? y + ay : ay;
           const x1 = prevQuad ? 2 * x - ctrlX : x;
           const y1 = prevQuad ? 2 * y - ctrlY : y;
+          if (pointOnChord(x1, y1, x, y, x2, y2)) {
+            line(x2, y2);
+            clearSmooth();
+            continue;
+          }
           area += quadraticShoelace(x, y, x1, y1, x2, y2);
           ctrlX = x1;
           ctrlY = y1;
@@ -2470,6 +2630,11 @@
           const y3 = rel ? y + by : by;
           const x1 = prevCubic ? 2 * x - ctrlX : x;
           const y1 = prevCubic ? 2 * y - ctrlY : y;
+          if (pointOnChord(x1, y1, x, y, x3, y3) && pointOnChord(x2, y2, x, y, x3, y3)) {
+            line(x3, y3);
+            clearSmooth();
+            continue;
+          }
           area += cubicShoelace(x, y, x1, y1, x2, y2, x3, y3);
           ctrlX = x2;
           ctrlY = y2;
