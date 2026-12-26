@@ -303,9 +303,20 @@ function countDown() {
 function paintSentence(sentence, mark) {
   if (!el.sentence) return;
   el.sentence.replaceChildren();
-  el.sentence.hidden = !sentence;
   el.sentence.scrollTop = 0;
-  if (!sentence) return;
+  const text = String(sentence || "");
+  const loading = !text && (current.status === "pending" || current.status === "loading");
+  el.sentence.dataset.state = text ? "ready" : loading ? "loading" : "empty";
+  if (!text) {
+    if (loading) {
+      const full = document.createElement("span");
+      full.className = "skeleton skeleton--line";
+      const short = document.createElement("span");
+      short.className = "skeleton skeleton--line skeleton--short";
+      el.sentence.append(full, short);
+    }
+    return;
+  }
   const start = mark?.start;
   const end = mark?.end;
   const marked =
@@ -359,6 +370,7 @@ function render(state, { rateFromReader = false } = {}) {
   // there a choice to make about it.
   const left = scope === "page" && !ACTIVE.has(current.status) ? current.resume : null;
   el.resume.hidden = !left;
+  el.chunkLabel.hidden = Boolean(left);
   if (left) el.resumeLabel.textContent = `Left off ${Math.round(left.percent * 100)}% through`;
 
   el.toggleLabel.textContent =
@@ -392,7 +404,7 @@ function render(state, { rateFromReader = false } = {}) {
     const scopeWord = current.scope === "selection" ? "selection" : "page";
     el.chunkLabel.textContent = `Part ${(current.chunkIndex ?? 0) + 1} of ${current.chunkCount} · ${scopeWord}`;
   } else {
-    el.chunkLabel.textContent = "No audio loaded";
+    el.chunkLabel.textContent = "";
   }
 
   renderTimeLeft();

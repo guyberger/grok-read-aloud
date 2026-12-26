@@ -42,7 +42,7 @@ struct MenuBarView: View {
                 permission
             }
             Divider()
-            MacButton(title: "Settings…") { model.openSettings() }
+            NavigationRow(title: "Settings") { model.openSettings() }
             MacButton(title: "Quit") { NSApp.terminate(nil) }
         }
         .padding(14)
@@ -55,13 +55,30 @@ struct MenuBarView: View {
             Text("Read Aloud")
                 .font(.system(size: 15, weight: .semibold))
             Spacer()
-            Text(statusLabel)
+            statusMark
+        }
+        .frame(minHeight: 22)
+    }
+
+    /// Error is the exception, so it is the only badge. Loading is a fact the
+    /// transport button does not say. Ready, Playing, and Paused are the button.
+    @ViewBuilder
+    private var statusMark: some View {
+        switch model.status {
+        case .error:
+            Text("Error")
                 .font(.system(size: 11, weight: .semibold))
                 .textCase(.uppercase)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Color.primary.opacity(0.06), in: Capsule())
-                .foregroundStyle(model.status == .playing ? ReadAloudColor.accent : .secondary)
+                .background(Color.red.opacity(0.14), in: Capsule())
+                .foregroundStyle(.red)
+        case .loading:
+            Text("Loading")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+        case .idle, .playing, .paused:
+            Color.clear.frame(width: 1, height: 1)
         }
     }
 
@@ -73,9 +90,9 @@ struct MenuBarView: View {
                 model.jumpTo(progress: fraction)
             }
             HStack {
-                Text(model.chunkLabel)
+                Text(partLabel)
                 Spacer()
-                Text(model.timeLeft)
+                Text(model.timeLeft.isEmpty ? " " : model.timeLeft)
             }
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
@@ -148,18 +165,16 @@ struct MenuBarView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            MacButton(title: "Open Accessibility Settings") { model.requestAccessibility() }
+            NavigationRow(title: "Open Accessibility Settings") { model.requestAccessibility() }
         }
     }
 
-    private var statusLabel: String {
-        switch model.status {
-        case .idle: return "Ready"
-        case .loading: return "Loading"
-        case .playing: return "Playing"
-        case .paused: return "Paused"
-        case .error: return "Error"
-        }
+    /// Keeps the part line's height when nothing is loaded, without the
+    /// placeholder sentence.
+    private var partLabel: String {
+        let label = model.chunkLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        if label.isEmpty || label == "No audio loaded" { return " " }
+        return label
     }
 
     private var playLabel: String {

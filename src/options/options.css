@@ -70,11 +70,6 @@ h2 {
   color: var(--muted);
 }
 
-.subtitle {
-  margin: 6px 0 0;
-  color: var(--muted);
-}
-
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -227,6 +222,24 @@ input[type="checkbox"] {
   font-weight: 500;
 }
 
+.auth-slot {
+  min-height: 42px;
+}
+
+.skeleton {
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--border) 80%, var(--bg));
+}
+
+.skeleton--button {
+  width: 158px;
+  height: 42px;
+}
+
+.auth-slot:not([data-state="unknown"]) > .skeleton {
+  display: none;
+}
+
 .status[data-tone="ok"] {
   color: var(--ok);
 }
@@ -259,15 +272,3 @@ input[type="checkbox"] {
   user-select: all;
 }
 
-.saved {
-  position: sticky;
-  bottom: 12px;
-  align-self: center;
-  margin: 0;
-  padding: 7px 16px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 12px;
-  font-weight: 650;
-}

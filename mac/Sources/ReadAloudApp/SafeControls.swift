@@ -81,7 +81,48 @@ private final class ClickHitView: NSView {
     }
 }
 
-/// A push button backed by `NSButton`, for Settings and the menu bar.
+/// A full-width button that opens another surface. The whole row is the hit
+/// target, and the chevron sits at the trailing edge.
+struct NavigationRow: NSViewRepresentable {
+    var title: String
+    var action: () -> Void
+
+    func makeCoordinator() -> MacButton.Coordinator {
+        MacButton.Coordinator(action: action)
+    }
+
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton()
+        button.setButtonType(.momentaryPushIn)
+        button.isBordered = false
+        button.alignment = .left
+        button.imagePosition = .imageTrailing
+        button.imageScaling = .scaleProportionallyDown
+        button.font = .systemFont(ofSize: 13, weight: .semibold)
+        button.target = context.coordinator
+        button.action = #selector(MacButton.Coordinator.press(_:))
+        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        apply(button)
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.action = action
+        apply(button)
+    }
+
+    private func apply(_ button: NSButton) {
+        button.title = title
+        let symbol = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
+        symbol?.isTemplate = true
+        button.image = symbol
+        button.image?.size = NSSize(width: 8, height: 11)
+        button.contentTintColor = .secondaryLabelColor
+    }
+}
+
+/// A push button backed by `NSButton`, for the menu bar.
 ///
 /// Same crash as `ClickControl`: the action is an Objective-C click, not
 /// `ButtonAction.callAsFunction`.
