@@ -7327,7 +7327,7 @@ describe("clips and masks from the 20261226 fuzz", { skip }, () => {
     assert.match(text, /COPYFUL/);
   });
 
-  test(MASK_ORIGIN_BUG, { todo: true }, async () => {
+  test(MASK_ORIGIN_BUG, async () => {
     const html = `<article><style>${face}
       .origin {
         ${pad}
@@ -7342,7 +7342,7 @@ describe("clips and masks from the 20261226 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.match(text, /MSKORGQ/);
   });
 
-  test(DEST_ATOP_BUG, { todo: true }, async () => {
+  test(DEST_ATOP_BUG, async () => {
     const html = `<article><style>${face}
       .atop {
         ${pad}
@@ -7357,7 +7357,7 @@ describe("clips and masks from the 20261226 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.equal(text.includes("DESTATQ"), false, text.slice(0, 240));
   });
 
-  test(CLEAR_MASK_BUG, { todo: true }, async () => {
+  test(CLEAR_MASK_BUG, async () => {
     const html = `<article><style>${face}
       .clear {
         width: 420px;
