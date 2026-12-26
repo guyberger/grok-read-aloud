@@ -6,8 +6,8 @@
  * that meets only the padding stays unspoken, and so does a generated label
  * clipped to that padding. A bow is part of the outline, so an evenodd shape
  * traced twice, a bent hole, and a doubled SVG curve stay unspoken, and two
- * opposite curved halves stay spoken. A mask on the content box is left
- * unspoken. destination-atop and clear leave a blank line spoken.
+ * opposite curved halves stay spoken. A mask on the content box is spoken.
+ * destination-atop and clear leave a blank line unspoken.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -281,21 +281,21 @@ export function dec26Scenarios(ctx) {
       fail: `opp ${has(text, "OPPCUVQ")} cover ${has(text, "CURCOVER")} line ${has(text, "LINHOLE")}`,
       dump: {},
     })),
-    caseScenario("dec26-mask-origin", "A mask on the content box is left unspoken", "dec26-mask.html", (text) => ({
-      ok: !has(text, "MSKORGQ") && !has(text, "MSKBDRQ") && has(text, "MSKFULL") && has(text, "COPYFUL"),
-      pass: "left the content-box mask unspoken and kept the full mask",
+    caseScenario("dec26-mask-origin", "", "dec26-mask.html", (text) => ({
+      ok: has(text, "MSKORGQ") && !has(text, "MSKBDRQ") && has(text, "MSKFULL") && has(text, "COPYFUL"),
+      pass: "read the content-box mask and left the border mask unspoken",
       fail: `origin ${has(text, "MSKORGQ")} border ${has(text, "MSKBDRQ")} full ${has(text, "MSKFULL")} copy ${has(text, "COPYFUL")}`,
       dump: {},
     })),
-    caseScenario("dec26-dest-atop", "A destination-atop mask that misses the glyphs is still read aloud", "dec26-mask.html", (text) => ({
-      ok: has(text, "DESTATQ") && !has(text, "MSKBDRQ") && has(text, "COPYFUL"),
-      pass: "read the destination-atop line and left the border mask unspoken",
+    caseScenario("dec26-dest-atop", "", "dec26-mask.html", (text) => ({
+      ok: !has(text, "DESTATQ") && !has(text, "MSKBDRQ") && has(text, "COPYFUL"),
+      pass: "left the destination-atop window and the border mask unspoken",
       fail: `atop ${has(text, "DESTATQ")} border ${has(text, "MSKBDRQ")} copy ${has(text, "COPYFUL")}`,
       dump: {},
     })),
-    caseScenario("dec26-clear", "A clear mask composite is still read aloud", "dec26-mask.html", (text) => ({
-      ok: has(text, "CLRASKQ") && has(text, "COPYFUL") && has(text, "MSKFULL"),
-      pass: "read the clear composite and kept the full mask",
+    caseScenario("dec26-clear", "", "dec26-mask.html", (text) => ({
+      ok: !has(text, "CLRASKQ") && has(text, "COPYFUL") && has(text, "MSKFULL"),
+      pass: "left the clear composite unspoken and kept the full mask",
       fail: `clear ${has(text, "CLRASKQ")} copy ${has(text, "COPYFUL")} full ${has(text, "MSKFULL")}`,
       dump: {},
     })),

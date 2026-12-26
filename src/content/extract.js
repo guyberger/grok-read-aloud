@@ -1069,8 +1069,12 @@
    * the overlap, so two windows that do not meet leave nothing and two full
    * layers stay. `exclude` and `xor` are the same cancel: the overlap goes
    * and the rest stays, so two identical layers leave nothing and two
-   * separated windows both stay. An image mask is left alone. A mask does
-   * not inherit; a parent is asked on the way up.
+   * separated windows both stay. `clear` keeps nothing. `destination-atop`
+   * keeps the upper layer's coverage, so a small window over a full layer
+   * is only that window. The layer is placed on `mask-origin` and cut by
+   * `mask-clip`, so a window on the content box can meet the glyphs while
+   * the same window on the border box stays in the padding. An image mask
+   * is left alone. A mask does not inherit; a parent is asked on the way up.
    */
   function maskHides(style, element) {
     const image = maskImageOf(style);
@@ -1084,9 +1088,11 @@
     const positions = repeatCssList(splitCssList(maskValue(style, "webkitMaskPosition", "maskPosition")), count);
     const modes = repeatCssList(splitCssList(maskValue(style, "webkitMaskMode", "maskMode") || "match-source"), count);
     const ops = repeatCssList(splitCssList(maskValue(style, "webkitMaskComposite", "maskComposite") || "add"), count);
+    const origins = repeatCssList(splitCssList(maskValue(style, "webkitMaskOrigin", "maskOrigin") || "border-box"), count);
+    const clips = repeatCssList(splitCssList(maskValue(style, "webkitMaskClip", "maskClip") || "border-box"), count);
     const regions = [];
     for (let i = 0; i < count; i += 1) {
-      const region = maskLayerRegion(images[i], modes[i], sizes[i], repeats[i], positions[i], element);
+      const region = maskLayerRegion(images[i], modes[i], sizes[i], repeats[i], positions[i], element, origins[i], clips[i]);
       if (!region) return false;
       regions.push(region);
     }
@@ -1129,53 +1135,111 @@
    * the stops are opaque. A black luminance stop is transparent ink. A
    * layer this cannot place is left unread, and the mask stays.
    */
-  function maskLayerRegion(image, mode, size, repeat, position, element) {
+  function maskLayerRegion(image, mode, size, repeat, position, element, origin, clip) {
     if (!image || image === "none") return { kind: "empty" };
     const ink = maskInk(image, mode);
     if (ink === null) return null;
     if (ink === 0) return { kind: "empty" };
-    return maskTile(size, repeat, position, element);
+    return maskTile(size, repeat, position, element, origin, clip);
+  }
+
+  /**
+   * The box a mask layer is positioned or clipped against, in border-box pixels.
+   *
+   * `border-box` is the reference rectangle. `padding-box` insets the border.
+   * `content-box` insets the border and the padding, which is where the
+   * glyphs are. Anything else cannot be placed, and the caller leaves the
+   * mask unread.
+   */
+  function maskArea(box, keyword) {
+    const name = String(keyword || "border-box").trim().toLowerCase();
+    if (name === "border-box") return { x: 0, y: 0, w: box.width, h: box.height };
+    if (name === "padding-box") {
+      const x = box.borderLeft || 0;
+      const y = box.borderTop || 0;
+      const right = box.borderRight || 0;
+      const bottom = box.borderBottom || 0;
+      return { x, y, w: Math.max(0, box.width - x - right), h: Math.max(0, box.height - y - bottom) };
+    }
+    if (name === "content-box") {
+      const x = box.contentLeft || 0;
+      const y = box.contentTop || 0;
+      return {
+        x,
+        y,
+        w: Math.max(0, box.width - x - (box.contentRight || 0)),
+        h: Math.max(0, box.height - y - (box.contentBottom || 0)),
+      };
+    }
+    return null;
+  }
+
+  /** The tile cut to `clipBox`, or the tile itself when the mask is not clipped. */
+  function maskClipTile(tile, clipBox, box) {
+    if (!tile || tile.kind === "empty") return tile;
+    const x0 = tile.kind === "full" ? 0 : tile.x;
+    const y0 = tile.kind === "full" ? 0 : tile.y;
+    const x1 = tile.kind === "full" ? box.width : tile.x + tile.w;
+    const y1 = tile.kind === "full" ? box.height : tile.y + tile.h;
+    const left = clipBox ? Math.max(x0, clipBox.x) : x0;
+    const top = clipBox ? Math.max(y0, clipBox.y) : y0;
+    const right = clipBox ? Math.min(x1, clipBox.x + clipBox.w) : x1;
+    const bottom = clipBox ? Math.min(y1, clipBox.y + clipBox.h) : y1;
+    if (right - left <= 0.5 || bottom - top <= 0.5) return { kind: "empty" };
+    if (left <= 0.5 && top <= 0.5 && box.width - right <= 0.5 && box.height - bottom <= 0.5) return { kind: "full" };
+    return { kind: "rect", x: left, y: top, w: right - left, h: bottom - top };
   }
 
   /**
    * Where a layer's tile sits on the border box.
    *
-   * A gradient with `auto` has no intrinsic size, so the tile is the box.
+   * A gradient with `auto` has no intrinsic size, so the tile is the origin
+   * box: the border box, or the content box when `mask-origin` says so.
    * `repeat` tiles that box. `no-repeat` is one copy, and a copy that misses
-   * the box paints nothing. `space` and `round` can leave a gap, so they
-   * stay unread. A percentage needs the box; without one the layer stays
-   * unread too.
+   * the glyphs paints nothing. `mask-clip` cuts the copy to its box. `space`
+   * and `round` can leave a gap, so they stay unread. A percentage needs the
+   * origin box; without one the layer stays unread too.
    */
-  function maskTile(size, repeat, position, element) {
-    const parts = String(size || "auto").trim().split(/\s+/).filter(Boolean);
-    const fills = (token) => !token || token === "auto" || token === "cover" || token === "contain";
-    if (!parts.length || parts.every(fills)) return { kind: "full" };
+  function maskTile(size, repeat, position, element, origin, clip) {
     const box = paintRect(element);
     if (!box) return null;
-    const width = fills(parts[0]) ? box.width : maskExtent(parts[0], box.width);
+    const area = maskArea(box, origin || "border-box");
+    if (!area || !(area.w > 0) || !(area.h > 0)) return null;
+    const clipName = String(clip || "border-box").trim().toLowerCase();
+    const clipBox = clipName === "no-clip" ? null : maskArea(box, clipName);
+    if (clipName !== "no-clip" && !clipBox) return null;
+    const parts = String(size || "auto").trim().split(/\s+/).filter(Boolean);
+    const fills = (token) => !token || token === "auto" || token === "cover" || token === "contain";
+    if (!parts.length || parts.every(fills)) {
+      return maskClipTile({ kind: "rect", x: area.x, y: area.y, w: area.w, h: area.h }, clipBox, box);
+    }
+    const width = fills(parts[0]) ? area.w : maskExtent(parts[0], area.w);
     const heightToken = parts[1] || parts[0];
-    const height = fills(heightToken) ? box.height : maskExtent(heightToken, box.height);
+    const height = fills(heightToken) ? area.h : maskExtent(heightToken, area.h);
     if (width === null || height === null) return null;
     if (width <= 0.5 || height <= 0.5) return { kind: "empty" };
     const rep = String(repeat || "repeat").trim().split(/\s+/).filter(Boolean);
     const repX = (rep[0] || "repeat").toLowerCase();
     const repY = (rep[1] || rep[0] || "repeat").toLowerCase();
     if ((repX !== "repeat" && repX !== "no-repeat") || (repY !== "repeat" && repY !== "no-repeat")) return null;
-    if (repX === "repeat" && repY === "repeat") return { kind: "full" };
+    if (repX === "repeat" && repY === "repeat") {
+      return maskClipTile({ kind: "rect", x: area.x, y: area.y, w: area.w, h: area.h }, clipBox, box);
+    }
     const pair = maskPositionPair(position || "0% 0%");
     if (!pair) return null;
-    const tileW = repX === "no-repeat" ? width : box.width;
-    const tileH = repY === "no-repeat" ? height : box.height;
-    const x = repX === "no-repeat" ? maskOffset(pair[0], box.width, width) : 0;
-    const y = repY === "no-repeat" ? maskOffset(pair[1], box.height, height) : 0;
-    if (x === null || y === null) return null;
+    const tileW = repX === "no-repeat" ? width : area.w;
+    const tileH = repY === "no-repeat" ? height : area.h;
+    const localX = repX === "no-repeat" ? maskOffset(pair[0], area.w, width) : 0;
+    const localY = repY === "no-repeat" ? maskOffset(pair[1], area.h, height) : 0;
+    if (localX === null || localY === null) return null;
+    const x = localX + area.x;
+    const y = localY + area.y;
     const x0 = Math.max(0, x);
     const y0 = Math.max(0, y);
     const x1 = Math.min(box.width, x + tileW);
     const y1 = Math.min(box.height, y + tileH);
     if (x1 - x0 <= 0.5 || y1 - y0 <= 0.5) return { kind: "empty" };
-    if (x0 <= 0.5 && y0 <= 0.5 && box.width - x1 <= 0.5 && box.height - y1 <= 0.5) return { kind: "full" };
-    return { kind: "rect", x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    return maskClipTile({ kind: "rect", x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, clipBox, box);
   }
 
   /** One x and one y, or null when the position is a four-value offset. */
@@ -1327,18 +1391,22 @@
    * `destination-out` is the result outside the upper layer. `intersect`,
    * `source-in`, and `destination-in` keep only the overlap: a covered cell
    * is either in or out, so the two Porter-Duff forms are the same. `copy`
-   * keeps the upper layer and throws the rest away. `exclude` and `xor` are
-   * the same cancel. `add` and `source-over` keep either. Anything else is
-   * left unread.
+   * keeps the upper layer and throws the rest away. `destination-atop` has
+   * the same coverage: the result is as opaque as the upper layer, so a
+   * window over a full layer is only the window. `source-atop` keeps the
+   * lower layer. `clear` keeps nothing. `exclude` and `xor` are the same
+   * cancel. `add` and `source-over` keep either. Anything else is left unread.
    */
   function maskCombine(src, dst, op) {
     if (src === null || dst === null) return null;
     const name = String(op || "add").trim().toLowerCase();
-    if (name === "add" || name === "source-over") return src || dst ? 1 : 0;
+    if (name === "clear") return 0;
+    if (name === "add" || name === "source-over" || name === "destination-over") return src || dst ? 1 : 0;
     if (name === "subtract" || name === "source-out") return src && !dst ? 1 : 0;
     if (name === "destination-out") return dst && !src ? 1 : 0;
     if (name === "intersect" || name === "source-in" || name === "destination-in") return src && dst ? 1 : 0;
-    if (name === "copy") return src ? 1 : 0;
+    if (name === "copy" || name === "destination-atop") return src ? 1 : 0;
+    if (name === "destination" || name === "source-atop") return dst ? 1 : 0;
     if (name === "exclude" || name === "xor") return src === dst ? 0 : 1;
     return null;
   }
@@ -1459,6 +1527,10 @@
       bottom: rect.bottom,
       width: rect.width,
       height: rect.height,
+      borderLeft: style ? edge(style.borderLeftWidth) : 0,
+      borderRight: style ? edge(style.borderRightWidth) : 0,
+      borderTop: style ? edge(style.borderTopWidth) : 0,
+      borderBottom: style ? edge(style.borderBottomWidth) : 0,
       contentLeft: style ? edge(style.borderLeftWidth) + edge(style.paddingLeft) : 0,
       contentRight: style ? edge(style.borderRightWidth) + edge(style.paddingRight) : 0,
       contentTop: style ? edge(style.borderTopWidth) + edge(style.paddingTop) : 0,
@@ -4584,10 +4656,14 @@
     const width = cssPx(style.width);
     const height = cssPx(style.height);
     if (width === null || height === null || !(width > 0) || !(height > 0)) return null;
-    const contentLeft = (cssPx(style.borderLeftWidth) ?? 0) + (cssPx(style.paddingLeft) ?? 0);
-    const contentRight = (cssPx(style.borderRightWidth) ?? 0) + (cssPx(style.paddingRight) ?? 0);
-    const contentTop = (cssPx(style.borderTopWidth) ?? 0) + (cssPx(style.paddingTop) ?? 0);
-    const contentBottom = (cssPx(style.borderBottomWidth) ?? 0) + (cssPx(style.paddingBottom) ?? 0);
+    const borderLeft = cssPx(style.borderLeftWidth) ?? 0;
+    const borderRight = cssPx(style.borderRightWidth) ?? 0;
+    const borderTop = cssPx(style.borderTopWidth) ?? 0;
+    const borderBottom = cssPx(style.borderBottomWidth) ?? 0;
+    const contentLeft = borderLeft + (cssPx(style.paddingLeft) ?? 0);
+    const contentRight = borderRight + (cssPx(style.paddingRight) ?? 0);
+    const contentTop = borderTop + (cssPx(style.paddingTop) ?? 0);
+    const contentBottom = borderBottom + (cssPx(style.paddingBottom) ?? 0);
     const box = (boxW, boxH) => ({
       width: boxW,
       height: boxH,
@@ -4595,6 +4671,10 @@
       top: 0,
       right: boxW,
       bottom: boxH,
+      borderLeft,
+      borderRight,
+      borderTop,
+      borderBottom,
       contentLeft,
       contentRight,
       contentTop,
