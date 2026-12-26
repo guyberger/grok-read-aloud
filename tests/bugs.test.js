@@ -7196,10 +7196,12 @@ describe("clips and masks from the 20261226 fuzz", { skip }, () => {
     const text = await extracted(
       `<article><style>${face}
         .poly { ${pad} clip-path: polygon(0px 0px, 36px 0px, 36px 20px, 0px 20px); }
+        .keep { ${pad} clip-path: path("M 0 0 H 400 V 200 H 0 Z"); }
         .line { clip-path: path(evenodd, "M -10 -10 H 440 V 70 H -10 Z M 0 0 H 420 V 60 H 0 Z"); width: 420px; }
         .cover { clip-path: path("M 0 0 H 400 V 36 H 0 Z"); width: 420px; }
       </style>
       <p class="poly">POLYBAN a nonzero polygon sits in the padding.</p>
+      <p class="keep">PADKEEP a covering path on the padded line stays.</p>
       <p class="line">LINHOLE a straight hole covers this line.</p>
       <p class="cover">CURCOVER a plain path covers this line.</p>
       <p>PADOPEN the open line stays.</p>
@@ -7207,47 +7209,48 @@ describe("clips and masks from the 20261226 fuzz", { skip }, () => {
     );
     assert.equal(text.includes("POLYBAN"), false, text.slice(0, 300));
     assert.equal(text.includes("LINHOLE"), false, text.slice(0, 300));
+    assert.match(text, /PADKEEP/);
     assert.match(text, /CURCOVER/);
     assert.match(text, /PADOPEN/);
   });
 
-  test(PATH_BAND_BUG, { todo: true }, async () => {
+  test(PATH_BAND_BUG, async () => {
     const html = `<article><style>${face} .path { ${pad} clip-path: path("M 0 0 L 36 0 L 36 20 L 0 20 Z"); }</style>
       <p class="path">PTHBAND a path band sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("PTHBAND"), false, text.slice(0, 240));
   });
 
-  test(SHAPE_BAND_BUG, { todo: true }, async () => {
+  test(SHAPE_BAND_BUG, async () => {
     const html = `<article><style>${face} .shape { ${pad} clip-path: shape(from 0px 0px, line to 36px 0px, line to 36px 20px, line to 0px 20px, close); }</style>
       <p class="shape">SHPBAND a shape band sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("SHPBAND"), false, text.slice(0, 240));
   });
 
-  test(EVEN_BAND_BUG, { todo: true }, async () => {
+  test(EVEN_BAND_BUG, async () => {
     const html = `<article><style>${face} .even { ${pad} clip-path: polygon(evenodd, 0px 0px, 36px 0px, 36px 20px, 0px 20px); }</style>
       <p class="even">EVNBAND an evenodd polygon sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("EVNBAND"), false, text.slice(0, 240));
   });
 
-  test(CIRCLE_BAND_BUG, { todo: true }, async () => {
+  test(CIRCLE_BAND_BUG, async () => {
     const html = `<article><style>${face} .circle { ${pad} clip-path: circle(12px at 12px 12px); }</style>
       <p class="circle">CIRBAND a circle sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("CIRBAND"), false, text.slice(0, 240));
   });
 
-  test(ELLIPSE_BAND_BUG, { todo: true }, async () => {
+  test(ELLIPSE_BAND_BUG, async () => {
     const html = `<article><style>${face} .ellipse { ${pad} clip-path: ellipse(12px 12px at 12px 12px); }</style>
       <p class="ellipse">ELPBAND an ellipse sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("ELPBAND"), false, text.slice(0, 240));
   });
 
-  test(INSET_BAND_BUG, { todo: true }, async () => {
+  test(INSET_BAND_BUG, async () => {
     const html = `<article><style>${face} .inset { ${pad} clip-path: inset(0px 0px 0px 340px); }</style>
       <p class="inset">INSBAND an inset window sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("INSBAND"), false, text.slice(0, 240));
   });
 
-  test(LABEL_BAND_BUG, { todo: true }, async () => {
+  test(LABEL_BAND_BUG, async () => {
     const html = `<article><style>${face}
       .band::before { content: " BANLABQ"; display: inline-block; width: 140px; height: 28px; padding: 48px; background: #fff; clip-path: polygon(0px 0px, 36px 0px, 36px 20px, 0px 20px); }
     </style>
@@ -7256,6 +7259,7 @@ describe("clips and masks from the 20261226 fuzz", { skip }, () => {
       assert.equal(text.includes("BANLABQ"), false, text.slice(0, 240));
       assert.match(text, /HOSTBAN/);
       assert.match(text, /LABKEEP/);
+      assert.match(text, /HOSTBAN\s+LABKEEP/);
     }
   });
 

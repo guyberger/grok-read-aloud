@@ -1414,14 +1414,16 @@
    * corner included. An inset that still leaves a window stays, rounded or
    * not. `circle(0)` and `ellipse(0px 0px)` are points. A circle or an
    * ellipse parked off the box paints nothing, and so does a polygon, a
-   * `shape()`, or a `path()` whose filled region misses the box. The fill
+   * `shape()`, or a `path()` whose filled region misses the glyphs. The fill
    * rule decides that region. Nonzero keeps two opposite halves that do not
    * overlap, even when a flat curve joins them and their signed areas sum to
    * nothing. Evenodd cancels a shape traced twice, curve on the chord
-   * included, and a hole that covers the glyphs. A `url(#id)` clip uses
-   * `clip-rule` the same way. It hides when every shape in that SVG clip has
-   * no fill on the box: a point, a line, an open path, or text with no
-   * glyphs. Anything this cannot read stays.
+   * included, and a hole that covers the glyphs. Padding and border hold no
+   * glyphs, so a path, a shape, a polygon, a circle, an ellipse, or an inset
+   * that meets only that rim paints nothing, whichever fill rule it uses. A
+   * `url(#id)` clip uses `clip-rule` the same way. It hides when every shape
+   * in that SVG clip has no fill on the box: a point, a line, an open path,
+   * or text with no glyphs. Anything this cannot read stays.
    */
   function clipPathHides(clipPath, element) {
     if (!clipPath || clipPath === "none") return false;
@@ -1493,6 +1495,42 @@
     return { left, top, right, bottom };
   }
 
+  /**
+   * The content box in a clip's own units.
+   *
+   * Pixel clips share the border box. Percentage clips use 0–100 on that
+   * same box. Null when there is no box to measure, which leaves the caller
+   * on the whole reference rectangle.
+   */
+  function glyphSpanIn(rect, width, height) {
+    if (!rect || !(width > 0) || !(height > 0)) return null;
+    const glyphs = glyphSpan(rect);
+    if (!glyphs) return null;
+    if (width === rect.width && height === rect.height) return glyphs;
+    if (!(rect.width > 0) || !(rect.height > 0)) return null;
+    return {
+      left: (glyphs.left / rect.width) * width,
+      top: (glyphs.top / rect.height) * height,
+      right: (glyphs.right / rect.width) * width,
+      bottom: (glyphs.bottom / rect.height) * height,
+    };
+  }
+
+  /**
+   * Whether a painted rectangle misses the glyphs.
+   *
+   * The border box includes the padding. A circle, an inset window, or the
+   * bounds of a curve can sit in that rim and still miss every glyph. No
+   * measured box falls back to the reference rectangle.
+   */
+  function regionMissesGlyphs(minX, minY, maxX, maxY, rect, width, height) {
+    const spaceW = width ?? rect.width;
+    const spaceH = height ?? rect.height;
+    const glyphs = glyphSpanIn(rect, spaceW, spaceH);
+    if (!glyphs) return boxMisses(minX, minY, maxX, maxY, spaceW, spaceH);
+    return maxX <= glyphs.left + 0.5 || minX >= glyphs.right - 0.5 || maxY <= glyphs.top + 0.5 || minY >= glyphs.bottom - 0.5;
+  }
+
   /** A clip position, in pixels of one axis. */
   function clipAnchor(token, size) {
     if (!token) return null;
@@ -1513,8 +1551,9 @@
    *
    * A zero radius is a point, or a line when only one axis is zero. A
    * positive radius centered on the box still covers it. One parked off the
-   * box, such as `circle(8px at -400px 10px)`, does not. A radius this cannot
-   * place is left alone.
+   * box, such as `circle(8px at -400px 10px)`, does not. One that sits in the
+   * padding, such as `circle(12px at 12px 12px)` on a padded line, misses the
+   * glyphs the same way. A radius this cannot place is left alone.
    */
   function radialHides(value, element, kind) {
     const circle = kind === "circle";
@@ -1536,7 +1575,7 @@
     const cx = clipAnchor(atX, rect.width);
     const cy = clipAnchor(atY || "center", rect.height);
     if (cx === null || cy === null || rxPx === null || ryPx === null) return false;
-    return boxMisses(cx - rxPx, cy - ryPx, cx + rxPx, cy + ryPx, rect.width, rect.height);
+    return regionMissesGlyphs(cx - rxPx, cy - ryPx, cx + rxPx, cy + ryPx, rect);
   }
 
   /**
@@ -1547,7 +1586,9 @@
    * `inset(50%)` closes both; `inset(50% 0)` closes only the block axis.
    * `inset(8% round 8px)` still has a window. A pixel inset closes when the
    * offsets eat the border box, which is how `inset(40px)` blanks a line
-   * and `inset(4px)` does not.
+   * and `inset(4px)` does not. A window that remains on the border box but
+   * sits only in the padding, such as `inset(0px 0px 0px 340px)` beside a
+   * narrow line, leaves the glyphs blank.
    */
   function insetHides(clipPath, element) {
     const match = /^inset\(\s*([\s\S]*)\)$/i.exec(clipPath.trim());
@@ -1563,7 +1604,16 @@
       const right = n.length > 1 ? n[1] : n[0];
       const bottom = n.length > 2 ? n[2] : n[0];
       const left = n.length > 3 ? n[3] : right;
-      return top + bottom >= 100 || left + right >= 100;
+      if (top + bottom >= 100 || left + right >= 100) return true;
+      const rect = paintRect(element);
+      if (!rect || !(rect.width > 0) || !(rect.height > 0)) return false;
+      return insetWindowMisses(
+        (rect.height * top) / 100,
+        (rect.width * right) / 100,
+        (rect.height * bottom) / 100,
+        (rect.width * left) / 100,
+        rect,
+      );
     }
     const rect = paintRect(element);
     const boxW = rect && rect.width > 0 ? rect.width : null;
@@ -1587,7 +1637,18 @@
     const left = along(leftT, boxW);
     const right = along(rightT, boxW);
     if (top === null || bottom === null || left === null || right === null) return false;
-    return top + bottom >= boxH - 0.5 || left + right >= boxW - 0.5;
+    if (top + bottom >= boxH - 0.5 || left + right >= boxW - 0.5) return true;
+    return insetWindowMisses(top, right, bottom, left, rect);
+  }
+
+  /** Whether the inset window that remains misses the glyphs. */
+  function insetWindowMisses(top, right, bottom, left, rect) {
+    const winLeft = left;
+    const winTop = top;
+    const winRight = rect.width - right;
+    const winBottom = rect.height - bottom;
+    if (winRight - winLeft <= 0.5 || winBottom - winTop <= 0.5) return true;
+    return regionMissesGlyphs(winLeft, winTop, winRight, winBottom, rect);
   }
 
   /**
@@ -1600,7 +1661,7 @@
    * covers its box stays. A polygon with area that sits entirely off the box
    * paints nothing. The bounding box is not the fill: a nonzero hole whose
    * frame sits outside the glyphs paints nothing, and evenodd does the same.
-   * The nonzero question is the glyphs, so a triangle that meets only the
+   * Either fill rule asks about the glyphs, so a band that meets only the
    * padding still paints nothing. Mixed units that are not all zero are left
    * alone.
    */
@@ -1639,11 +1700,10 @@
     const first = ring[0];
     const last = ring[ring.length - 1];
     if (first[0] !== last[0] || first[1] !== last[1]) ring.push([first[0], first[1]]);
-    if (unit === "%") return fillRingsMiss([ring], rule, 100, 100);
     const rect = elementBox(element);
+    if (unit === "%") return fillRingsMiss([ring], rule, 100, 100, glyphSpanIn(rect, 100, 100));
     if (!rect) return false;
-    const glyphs = rule === "nonzero" ? glyphSpan(rect) : null;
-    return fillRingsMiss([ring], rule, rect.width, rect.height, glyphs);
+    return fillRingsMiss([ring], rule, rect.width, rect.height, glyphSpan(rect));
   }
 
   /**
@@ -1656,7 +1716,8 @@
    * the box paints nothing. A curve whose controls sit on the chord is the
    * chord, so it joins the lines. Lines use the fill rule. Evenodd cancels a
    * repeated outline. Nonzero keeps two opposite halves that do not overlap,
-   * even when their signed areas sum to nothing.
+   * even when their signed areas sum to nothing. A band of those lines that
+   * meets only the padding paints nothing, for either fill rule.
    */
   function shapeHides(clipPath, element) {
     const match = /^shape\(\s*([\s\S]*)\)$/i.exec(clipPath.trim());
@@ -1899,20 +1960,21 @@
     if (open) lineTo(sx, sy);
     if (ring && ring.length) rings.push(ring);
     if (!curved) {
-      if (unit === "%") return fillRingsMiss(rings, rule, 100, 100);
       const rect = elementBox(element);
+      if (unit === "%") return fillRingsMiss(rings, rule, 100, 100, glyphSpanIn(rect, 100, 100));
       if (!rect) return false;
-      return fillRingsMiss(rings, rule, rect.width, rect.height);
+      return fillRingsMiss(rings, rule, rect.width, rect.height, glyphSpan(rect));
     }
     const span = Math.abs(area);
+    const rect = elementBox(element);
     if (unit === "%") {
       if (span <= 1e-6) return true;
-      return boxMisses(minX, minY, maxX, maxY, 100, 100);
+      if (!rect) return boxMisses(minX, minY, maxX, maxY, 100, 100);
+      return regionMissesGlyphs(minX, minY, maxX, maxY, rect, 100, 100);
     }
     if (span <= 1) return true;
-    const rect = elementBox(element);
     if (!rect) return false;
-    return boxMisses(minX, minY, maxX, maxY, rect.width, rect.height);
+    return regionMissesGlyphs(minX, minY, maxX, maxY, rect);
   }
 
   /**
@@ -1928,7 +1990,8 @@
    * a curve or an arc whose whole shape misses the box paints nothing, and
    * one that bows onto the line stays. Lines use the fill rule: nonzero
    * keeps two opposite halves that do not overlap, and evenodd cancels a
-   * repeated outline. An arc this cannot measure is left alone.
+   * repeated outline. A path of lines whose fill meets only the padding
+   * paints nothing. An arc this cannot measure is left alone.
    */
   function pathHides(clipPath, element) {
     const match = /^path\(\s*(?:(nonzero|evenodd)\s*,\s*)?["']([^"']*)["']\s*\)$/i.exec(clipPath.trim());
@@ -1940,7 +2003,7 @@
     if (lastPathRings) {
       const rect = elementBox(element);
       if (!rect) return Math.abs(area) <= 1e-4;
-      return fillRingsMiss(lastPathRings, rule, rect.width, rect.height);
+      return fillRingsMiss(lastPathRings, rule, rect.width, rect.height, glyphSpan(rect));
     }
     if (rule === "evenodd" && evenOddHides(data, element)) return true;
     if (Math.abs(area) <= 1e-4) return true;
@@ -1985,7 +2048,7 @@
     if (!bounds || !Number.isFinite(bounds.minX)) return false;
     const rect = elementBox(element);
     if (!rect) return false;
-    return boxMisses(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY, rect.width, rect.height);
+    return regionMissesGlyphs(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY, rect);
   }
 
   /**
@@ -4413,24 +4476,36 @@
    * The clip's reference is the border box. With `box-sizing: content-box`,
    * `getComputedStyle` reports the content box, so the padding and the border
    * are added back. With `border-box` the used width is already that border
-   * box, and adding them again opens an inset that has closed. A label with
-   * no used size is left to the host.
+   * box, and adding them again opens an inset that has closed. The content
+   * edge is recorded either way, so a clip that meets only the padding can
+   * be told from one that meets the glyphs. A label with no used size is
+   * left to the host.
    */
   function pseudoBorderBox(style) {
     const width = cssPx(style.width);
     const height = cssPx(style.height);
     if (width === null || height === null || !(width > 0) || !(height > 0)) return null;
-    if (style.boxSizing === "border-box") {
-      return { width, height, left: 0, top: 0, right: width, bottom: height };
-    }
-    const padX = (cssPx(style.paddingLeft) ?? 0) + (cssPx(style.paddingRight) ?? 0);
-    const padY = (cssPx(style.paddingTop) ?? 0) + (cssPx(style.paddingBottom) ?? 0);
-    const borderX = (cssPx(style.borderLeftWidth) ?? 0) + (cssPx(style.borderRightWidth) ?? 0);
-    const borderY = (cssPx(style.borderTopWidth) ?? 0) + (cssPx(style.borderBottomWidth) ?? 0);
-    const boxW = width + padX + borderX;
-    const boxH = height + padY + borderY;
+    const contentLeft = (cssPx(style.borderLeftWidth) ?? 0) + (cssPx(style.paddingLeft) ?? 0);
+    const contentRight = (cssPx(style.borderRightWidth) ?? 0) + (cssPx(style.paddingRight) ?? 0);
+    const contentTop = (cssPx(style.borderTopWidth) ?? 0) + (cssPx(style.paddingTop) ?? 0);
+    const contentBottom = (cssPx(style.borderBottomWidth) ?? 0) + (cssPx(style.paddingBottom) ?? 0);
+    const box = (boxW, boxH) => ({
+      width: boxW,
+      height: boxH,
+      left: 0,
+      top: 0,
+      right: boxW,
+      bottom: boxH,
+      contentLeft,
+      contentRight,
+      contentTop,
+      contentBottom,
+    });
+    if (style.boxSizing === "border-box") return box(width, height);
+    const boxW = width + contentLeft + contentRight;
+    const boxH = height + contentTop + contentBottom;
     if (!(boxW > 0) || !(boxH > 0)) return null;
-    return { width: boxW, height: boxH, left: 0, top: 0, right: boxW, bottom: boxH };
+    return box(boxW, boxH);
   }
 
   /**
