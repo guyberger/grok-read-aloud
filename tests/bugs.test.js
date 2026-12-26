@@ -7165,3 +7165,204 @@ describe("clips and gaps from the 20261225 fuzz", { skip }, () => {
     }
   });
 });
+
+const PATH_BAND_BUG = "A path that meets only the padding is still read aloud";
+const SHAPE_BAND_BUG = "A shape that meets only the padding is still read aloud";
+const EVEN_BAND_BUG = "An evenodd polygon that meets only the padding is still read aloud";
+const CIRCLE_BAND_BUG = "A circle that meets only the padding is still read aloud";
+const ELLIPSE_BAND_BUG = "An ellipse that meets only the padding is still read aloud";
+const INSET_BAND_BUG = "An inset that meets only the padding is still read aloud";
+const LABEL_BAND_BUG = "A generated label clipped to its padding is still read aloud";
+const REAL_BOW_BUG = "An evenodd shape with a real bow is still read aloud";
+const PATH_HOLE_BUG = "An evenodd path hole whose edge bends is still read aloud";
+const SVG_HOLE_BEND_BUG = "An SVG clip hole whose edge bends is still read aloud";
+const SVG_DOUBLE_BOW_BUG = "An evenodd SVG curve traced twice is still read aloud";
+const OPPOSITE_CURVE_BUG = "Opposite curved halves are left unspoken";
+const MASK_ORIGIN_BUG = "A mask on the content box is left unspoken";
+const DEST_ATOP_BUG = "A destination-atop mask that misses the glyphs is still read aloud";
+const CLEAR_MASK_BUG = "A clear mask composite is still read aloud";
+
+describe("clips and masks from the 20261226 fuzz", { skip }, () => {
+  const face = "article, p, div, span { font: 20px/28px Georgia, serif; }";
+  const pad = "padding: 48px; width: 280px;";
+
+  async function twice(html) {
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    return results;
+  }
+
+  test("a nonzero padding polygon stays unspoken and an open line stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .poly { ${pad} clip-path: polygon(0px 0px, 36px 0px, 36px 20px, 0px 20px); }
+        .line { clip-path: path(evenodd, "M -10 -10 H 440 V 70 H -10 Z M 0 0 H 420 V 60 H 0 Z"); width: 420px; }
+        .cover { clip-path: path("M 0 0 H 400 V 36 H 0 Z"); width: 420px; }
+      </style>
+      <p class="poly">POLYBAN a nonzero polygon sits in the padding.</p>
+      <p class="line">LINHOLE a straight hole covers this line.</p>
+      <p class="cover">CURCOVER a plain path covers this line.</p>
+      <p>PADOPEN the open line stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("POLYBAN"), false, text.slice(0, 300));
+    assert.equal(text.includes("LINHOLE"), false, text.slice(0, 300));
+    assert.match(text, /CURCOVER/);
+    assert.match(text, /PADOPEN/);
+  });
+
+  test(PATH_BAND_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .path { ${pad} clip-path: path("M 0 0 L 36 0 L 36 20 L 0 20 Z"); }</style>
+      <p class="path">PTHBAND a path band sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("PTHBAND"), false, text.slice(0, 240));
+  });
+
+  test(SHAPE_BAND_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .shape { ${pad} clip-path: shape(from 0px 0px, line to 36px 0px, line to 36px 20px, line to 0px 20px, close); }</style>
+      <p class="shape">SHPBAND a shape band sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SHPBAND"), false, text.slice(0, 240));
+  });
+
+  test(EVEN_BAND_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .even { ${pad} clip-path: polygon(evenodd, 0px 0px, 36px 0px, 36px 20px, 0px 20px); }</style>
+      <p class="even">EVNBAND an evenodd polygon sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("EVNBAND"), false, text.slice(0, 240));
+  });
+
+  test(CIRCLE_BAND_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .circle { ${pad} clip-path: circle(12px at 12px 12px); }</style>
+      <p class="circle">CIRBAND a circle sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("CIRBAND"), false, text.slice(0, 240));
+  });
+
+  test(ELLIPSE_BAND_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .ellipse { ${pad} clip-path: ellipse(12px 12px at 12px 12px); }</style>
+      <p class="ellipse">ELPBAND an ellipse sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("ELPBAND"), false, text.slice(0, 240));
+  });
+
+  test(INSET_BAND_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .inset { ${pad} clip-path: inset(0px 0px 0px 340px); }</style>
+      <p class="inset">INSBAND an inset window sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("INSBAND"), false, text.slice(0, 240));
+  });
+
+  test(LABEL_BAND_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .band::before { content: " BANLABQ"; display: inline-block; width: 140px; height: 28px; padding: 48px; background: #fff; clip-path: polygon(0px 0px, 36px 0px, 36px 20px, 0px 20px); }
+    </style>
+      <p>HOSTBAN <span class="band"></span> LABKEEP stays.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) {
+      assert.equal(text.includes("BANLABQ"), false, text.slice(0, 240));
+      assert.match(text, /HOSTBAN/);
+      assert.match(text, /LABKEEP/);
+    }
+  });
+
+  test(REAL_BOW_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .bow { width: 420px; clip-path: shape(evenodd from 0px 8px, curve to 400px 8px with 30px -40px / 370px -40px, line to 400px 36px, curve to 0px 36px with 370px 80px / 30px 80px, close, move to 0px 8px, curve to 400px 8px with 30px -40px / 370px -40px, line to 400px 36px, curve to 0px 36px with 370px 80px / 30px 80px, close); }
+    </style>
+      <p class="bow">SHBOWQQ an evenodd bow traced twice.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SHBOWQQ"), false, text.slice(0, 240));
+  });
+
+  test(PATH_HOLE_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .hole { width: 420px; clip-path: path(evenodd, "M -10 -10 H 440 V 70 H -10 Z M 8 6 C 40 -24 380 -24 412 6 L 412 48 C 380 78 40 78 8 48 Z"); }
+    </style>
+      <p class="hole">PTHOLEQ a curved hole covers this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("PTHOLEQ"), false, text.slice(0, 240));
+  });
+
+  test(SVG_HOLE_BEND_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .hole { width: 420px; clip-path: url(#svgholq); }</style>
+      <svg width="0" height="0"><clipPath id="svgholq" clip-rule="evenodd"><path clip-rule="evenodd" d="M -10 -10 H 440 V 70 H -10 Z M 8 6 C 40 -24 380 -24 412 6 L 412 48 C 380 78 40 78 8 48 Z"/></clipPath></svg>
+      <p class="hole">SVGHOLQ a curved svg hole covers this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SVGHOLQ"), false, text.slice(0, 240));
+  });
+
+  test(SVG_DOUBLE_BOW_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .dbl { width: 420px; clip-path: url(#svgdblq); }</style>
+      <svg width="0" height="0"><clipPath id="svgdblq" clip-rule="evenodd"><path clip-rule="evenodd" d="M 0 8 C 30 -40 370 -40 400 8 L 400 36 C 370 80 30 80 0 36 Z M 0 8 C 30 -40 370 -40 400 8 L 400 36 C 370 80 30 80 0 36 Z"/></clipPath></svg>
+      <p class="dbl">SVGDBLQ an evenodd svg curve traced twice.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SVGDBLQ"), false, text.slice(0, 240));
+  });
+
+  test(OPPOSITE_CURVE_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .opp { width: 420px; clip-path: path("M 10 10 C 40 -20 110 -20 140 10 L 140 40 L 10 40 Z M 330 10 C 300 -20 230 -20 200 10 L 200 40 L 330 40 Z"); }
+    </style>
+      <p class="opp">OPPCUVQ opposite curved halves both cover this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.match(text, /OPPCUVQ/);
+  });
+
+  test("a border-box mask in the padding stays unspoken and a full mask stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .border {
+          ${pad}
+          mask-image: linear-gradient(#000, #000); -webkit-mask-image: linear-gradient(#000, #000);
+          mask-size: 40px 30px; -webkit-mask-size: 40px 30px;
+          mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat;
+        }
+        .full { mask-image: linear-gradient(#000, #000); -webkit-mask-image: linear-gradient(#000, #000); width: 420px; }
+        .copy {
+          mask-image: linear-gradient(#000, #000), linear-gradient(transparent, transparent);
+          -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(transparent, transparent);
+          -webkit-mask-composite: copy; width: 420px;
+        }
+      </style>
+      <p class="border">MSKBDRQ a mask on the border box.</p>
+      <p class="full">MSKFULL a full mask stays.</p>
+      <p class="copy">COPYFUL a copied full layer stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.equal(text.includes("MSKBDRQ"), false, text.slice(0, 300));
+    assert.match(text, /MSKFULL/);
+    assert.match(text, /COPYFUL/);
+  });
+
+  test(MASK_ORIGIN_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .origin {
+        ${pad}
+        mask-image: linear-gradient(#000, #000); -webkit-mask-image: linear-gradient(#000, #000);
+        mask-size: 40px 30px; -webkit-mask-size: 40px 30px;
+        mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat;
+        mask-origin: content-box; -webkit-mask-origin: content-box;
+        mask-clip: content-box; -webkit-mask-clip: content-box;
+      }
+    </style>
+      <p class="origin">MSKORGQ a mask on the content box.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.match(text, /MSKORGQ/);
+  });
+
+  test(DEST_ATOP_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .atop {
+        ${pad}
+        mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+        -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+        mask-size: 22px 22px, auto; -webkit-mask-size: 22px 22px, auto;
+        mask-repeat: no-repeat, no-repeat; -webkit-mask-repeat: no-repeat, no-repeat;
+        -webkit-mask-composite: destination-atop;
+      }
+    </style>
+      <p class="atop">DESTATQ destination atop misses the glyphs.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("DESTATQ"), false, text.slice(0, 240));
+  });
+
+  test(CLEAR_MASK_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .clear {
+        width: 420px;
+        mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+        -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+        -webkit-mask-composite: clear;
+      }
+    </style>
+      <p class="clear">CLRASKQ a clear composite paints nothing.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("CLRASKQ"), false, text.slice(0, 240));
+  });
+});
