@@ -3,8 +3,8 @@
  * Product code is not involved: these only drive the packaged extension.
  *
  * A path, a shape, an evenodd polygon, a circle, an ellipse, or an inset
- * that meets only the padding is still read. A generated label clipped to
- * that padding is still read. A real bow skips the fill rule, so an evenodd
+ * that meets only the padding stays unspoken, and so does a generated label
+ * clipped to that padding. A real bow skips the fill rule, so an evenodd
  * shape traced twice, a bent hole, and a doubled SVG curve stay spoken, and
  * opposite curved halves stay unspoken. A mask on the content box is left
  * unspoken. destination-atop and clear leave a blank line spoken.
@@ -209,45 +209,45 @@ export function dec26Scenarios(ctx) {
   const kept = (text) => !has(text, "POLYBAN") && has(text, "PADOPEN");
 
   return [
-    caseScenario("dec26-path-band", "A path that meets only the padding is still read aloud", "dec26-padding.html", (text) => ({
-      ok: has(text, "PTHBAND") && kept(text),
-      pass: "read the path band and left the polygon unspoken",
+    caseScenario("dec26-path-band", "", "dec26-padding.html", (text) => ({
+      ok: !has(text, "PTHBAND") && kept(text),
+      pass: "left the path band unspoken and kept the open line",
       fail: `path ${has(text, "PTHBAND")} poly ${has(text, "POLYBAN")} open ${has(text, "PADOPEN")}`,
       dump: {},
     })),
-    caseScenario("dec26-shape-band", "A shape that meets only the padding is still read aloud", "dec26-padding.html", (text) => ({
-      ok: has(text, "SHPBAND") && kept(text),
-      pass: "read the shape band and left the polygon unspoken",
+    caseScenario("dec26-shape-band", "", "dec26-padding.html", (text) => ({
+      ok: !has(text, "SHPBAND") && kept(text),
+      pass: "left the shape band unspoken and kept the open line",
       fail: `shape ${has(text, "SHPBAND")} poly ${has(text, "POLYBAN")} open ${has(text, "PADOPEN")}`,
       dump: {},
     })),
-    caseScenario("dec26-even-band", "An evenodd polygon that meets only the padding is still read aloud", "dec26-padding.html", (text) => ({
-      ok: has(text, "EVNBAND") && kept(text),
-      pass: "read the evenodd band and left the nonzero polygon unspoken",
+    caseScenario("dec26-even-band", "", "dec26-padding.html", (text) => ({
+      ok: !has(text, "EVNBAND") && kept(text),
+      pass: "left the evenodd band unspoken and kept the open line",
       fail: `even ${has(text, "EVNBAND")} poly ${has(text, "POLYBAN")} open ${has(text, "PADOPEN")}`,
       dump: {},
     })),
-    caseScenario("dec26-circle", "A circle that meets only the padding is still read aloud", "dec26-padding.html", (text) => ({
-      ok: has(text, "CIRBAND") && kept(text),
-      pass: "read the circle and left the polygon unspoken",
+    caseScenario("dec26-circle", "", "dec26-padding.html", (text) => ({
+      ok: !has(text, "CIRBAND") && kept(text),
+      pass: "left the circle unspoken and kept the open line",
       fail: `circle ${has(text, "CIRBAND")} poly ${has(text, "POLYBAN")} open ${has(text, "PADOPEN")}`,
       dump: {},
     })),
-    caseScenario("dec26-ellipse", "An ellipse that meets only the padding is still read aloud", "dec26-padding.html", (text) => ({
-      ok: has(text, "ELPBAND") && kept(text),
-      pass: "read the ellipse and left the polygon unspoken",
+    caseScenario("dec26-ellipse", "", "dec26-padding.html", (text) => ({
+      ok: !has(text, "ELPBAND") && kept(text),
+      pass: "left the ellipse unspoken and kept the open line",
       fail: `ellipse ${has(text, "ELPBAND")} poly ${has(text, "POLYBAN")} open ${has(text, "PADOPEN")}`,
       dump: {},
     })),
-    caseScenario("dec26-inset", "An inset that meets only the padding is still read aloud", "dec26-padding.html", (text) => ({
-      ok: has(text, "INSBAND") && kept(text),
-      pass: "read the inset and left the polygon unspoken",
+    caseScenario("dec26-inset", "", "dec26-padding.html", (text) => ({
+      ok: !has(text, "INSBAND") && kept(text),
+      pass: "left the inset unspoken and kept the open line",
       fail: `inset ${has(text, "INSBAND")} poly ${has(text, "POLYBAN")} open ${has(text, "PADOPEN")}`,
       dump: {},
     })),
-    caseScenario("dec26-label", "A generated label clipped to its padding is still read aloud", "dec26-label.html", (text) => ({
-      ok: has(text, "BANLABQ") && has(text, "HOSTBAN") && has(text, "LABKEEP") && has(text, "LABOPEN"),
-      pass: "read the clipped label and kept the host",
+    caseScenario("dec26-label", "", "dec26-label.html", (text) => ({
+      ok: !has(text, "BANLABQ") && has(text, "HOSTBAN") && has(text, "LABKEEP") && has(text, "LABOPEN"),
+      pass: "left the clipped label unspoken and kept the host",
       fail: `label ${has(text, "BANLABQ")} host ${has(text, "HOSTBAN")} keep ${has(text, "LABKEEP")} open ${has(text, "LABOPEN")}`,
       dump: {},
     })),
