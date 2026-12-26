@@ -4,9 +4,9 @@
  *
  * A path, a shape, an evenodd polygon, a circle, an ellipse, or an inset
  * that meets only the padding stays unspoken, and so does a generated label
- * clipped to that padding. A real bow skips the fill rule, so an evenodd
- * shape traced twice, a bent hole, and a doubled SVG curve stay spoken, and
- * opposite curved halves stay unspoken. A mask on the content box is left
+ * clipped to that padding. A bow is part of the outline, so an evenodd shape
+ * traced twice, a bent hole, and a doubled SVG curve stay unspoken, and two
+ * opposite curved halves stay spoken. A mask on the content box is left
  * unspoken. destination-atop and clear leave a blank line spoken.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
@@ -251,33 +251,33 @@ export function dec26Scenarios(ctx) {
       fail: `label ${has(text, "BANLABQ")} host ${has(text, "HOSTBAN")} keep ${has(text, "LABKEEP")} open ${has(text, "LABOPEN")}`,
       dump: {},
     })),
-    caseScenario("dec26-shape-bow", "An evenodd shape with a real bow is still read aloud", "dec26-curve.html", (text) => ({
-      ok: has(text, "SHBOWQQ") && !has(text, "LINHOLE") && has(text, "CURCOVER"),
-      pass: "read the doubled bow and left the straight hole unspoken",
+    caseScenario("dec26-shape-bow", "", "dec26-curve.html", (text) => ({
+      ok: !has(text, "SHBOWQQ") && !has(text, "LINHOLE") && has(text, "CURCOVER"),
+      pass: "left the doubled bow and the straight hole unspoken",
       fail: `bow ${has(text, "SHBOWQQ")} line ${has(text, "LINHOLE")} cover ${has(text, "CURCOVER")}`,
       dump: {},
     })),
-    caseScenario("dec26-path-hole", "An evenodd path hole whose edge bends is still read aloud", "dec26-curve.html", (text) => ({
-      ok: has(text, "PTHOLEQ") && !has(text, "LINHOLE") && has(text, "CURCOVER"),
-      pass: "read the bent hole and left the straight hole unspoken",
+    caseScenario("dec26-path-hole", "", "dec26-curve.html", (text) => ({
+      ok: !has(text, "PTHOLEQ") && !has(text, "LINHOLE") && has(text, "CURCOVER"),
+      pass: "left the bent hole and the straight hole unspoken",
       fail: `hole ${has(text, "PTHOLEQ")} line ${has(text, "LINHOLE")} cover ${has(text, "CURCOVER")}`,
       dump: {},
     })),
-    caseScenario("dec26-svg-hole", "An SVG clip hole whose edge bends is still read aloud", "dec26-curve.html", (text) => ({
-      ok: has(text, "SVGHOLQ") && has(text, "SVGCOVR") && !has(text, "SVGZERO"),
-      pass: "read the bent svg hole and kept the covering rect",
+    caseScenario("dec26-svg-hole", "", "dec26-curve.html", (text) => ({
+      ok: !has(text, "SVGHOLQ") && has(text, "SVGCOVR") && !has(text, "SVGZERO"),
+      pass: "left the bent svg hole unspoken and kept the covering rect",
       fail: `hole ${has(text, "SVGHOLQ")} cover ${has(text, "SVGCOVR")} zero ${has(text, "SVGZERO")}`,
       dump: {},
     })),
-    caseScenario("dec26-svg-double", "An evenodd SVG curve traced twice is still read aloud", "dec26-curve.html", (text) => ({
-      ok: has(text, "SVGDBLQ") && has(text, "SVGCOVR") && !has(text, "SVGZERO"),
-      pass: "read the doubled svg curve and kept the covering rect",
+    caseScenario("dec26-svg-double", "", "dec26-curve.html", (text) => ({
+      ok: !has(text, "SVGDBLQ") && has(text, "SVGCOVR") && !has(text, "SVGZERO"),
+      pass: "left the doubled svg curve unspoken and kept the covering rect",
       fail: `double ${has(text, "SVGDBLQ")} cover ${has(text, "SVGCOVR")} zero ${has(text, "SVGZERO")}`,
       dump: {},
     })),
-    caseScenario("dec26-opposite", "Opposite curved halves are left unspoken", "dec26-curve.html", (text) => ({
-      ok: !has(text, "OPPCUVQ") && has(text, "CURCOVER") && !has(text, "LINHOLE"),
-      pass: "left the opposite halves unspoken and kept the plain path",
+    caseScenario("dec26-opposite", "", "dec26-curve.html", (text) => ({
+      ok: has(text, "OPPCUVQ") && has(text, "CURCOVER") && !has(text, "LINHOLE"),
+      pass: "read both opposite halves and left the straight hole unspoken",
       fail: `opp ${has(text, "OPPCUVQ")} cover ${has(text, "CURCOVER")} line ${has(text, "LINHOLE")}`,
       dump: {},
     })),

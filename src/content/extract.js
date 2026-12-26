@@ -1416,10 +1416,10 @@
    * ellipse parked off the box paints nothing, and so does a polygon, a
    * `shape()`, or a `path()` whose filled region misses the glyphs. The fill
    * rule decides that region. Nonzero keeps two opposite halves that do not
-   * overlap, even when a flat curve joins them and their signed areas sum to
-   * nothing. Evenodd cancels a shape traced twice, curve on the chord
-   * included, and a hole that covers the glyphs. Padding and border hold no
-   * glyphs, so a path, a shape, a polygon, a circle, an ellipse, or an inset
+   * overlap, even when a curve joins them and their signed areas sum to
+   * nothing. Evenodd cancels a shape traced twice, bow included, and a hole
+   * that covers the glyphs. Padding and border hold no glyphs, so a path, a
+   * shape, a polygon, a circle, an ellipse, or an inset
    * that meets only that rim paints nothing, whichever fill rule it uses. A
    * `url(#id)` clip uses `clip-rule` the same way. It hides when every shape
    * in that SVG clip has no fill on the box: a point, a line, an open path,
@@ -1701,9 +1701,9 @@
     const last = ring[ring.length - 1];
     if (first[0] !== last[0] || first[1] !== last[1]) ring.push([first[0], first[1]]);
     const rect = elementBox(element);
-    if (unit === "%") return fillRingsMiss([ring], rule, 100, 100, glyphSpanIn(rect, 100, 100));
+    if (unit === "%") return fillRingsMiss([ring], rule, 100, 100, glyphSpanIn(rect, 100, 100), typeRun(element, 100));
     if (!rect) return false;
-    return fillRingsMiss([ring], rule, rect.width, rect.height, glyphSpan(rect));
+    return fillRingsMiss([ring], rule, rect.width, rect.height, glyphSpan(rect), typeRun(element, rect.width));
   }
 
   /**
@@ -1714,10 +1714,12 @@
    * a zero radius is a line. The bow of a curve or an arc is part of the
    * shape: one that covers the line stays, and one whose whole bow misses
    * the box paints nothing. A curve whose controls sit on the chord is the
-   * chord, so it joins the lines. Lines use the fill rule. Evenodd cancels a
-   * repeated outline. Nonzero keeps two opposite halves that do not overlap,
-   * even when their signed areas sum to nothing. A band of those lines that
-   * meets only the padding paints nothing, for either fill rule.
+   * chord, so it joins the lines. A bow is part of the outline too, so the
+   * fill rule is asked of that outline. Evenodd cancels a repeated outline,
+   * bowed or not, and a hole over the glyphs. Nonzero keeps two opposite
+   * halves that do not overlap, even when a bow closes each one and their
+   * signed areas sum to nothing. A band that meets only the padding paints
+   * nothing, for either fill rule.
    */
   function shapeHides(clipPath, element) {
     const match = /^shape\(\s*([\s\S]*)\)$/i.exec(clipPath.trim());
@@ -1761,6 +1763,7 @@
     let maxX = x;
     let minY = y;
     let maxY = y;
+    // An arc is still decided by the bow's bounds. A cubic joins the outline.
     let curved = false;
     const rings = [];
     let ring = [[x, y]];
@@ -1776,6 +1779,15 @@
       y = ny;
       markBox(x, y);
       if (ring) ring.push([x, y]);
+    };
+    const bendTo = (points) => {
+      for (const [px, py] of points) {
+        markBox(px, py);
+        if (ring) ring.push([px, py]);
+      }
+      const end = points[points.length - 1];
+      x = end[0];
+      y = end[1];
     };
     const point = (rel) => {
       const px = take();
@@ -1864,26 +1876,21 @@
           clearCurve();
           continue;
         }
+        // The bow joins the outline. The fill rule still decides, so a shape
+        // traced twice cancels and two opposite halves both stay.
+        const startX = x;
+        const startY = y;
         if (c2) {
-          area += cubicShoelace(x, y, c1.x, c1.y, c2.x, c2.y, next.x, next.y);
           ctrlX = c2.x;
           ctrlY = c2.y;
-          markCubicExtent(x, y, c1.x, c1.y, c2.x, c2.y, next.x, next.y, markBox);
+          bendTo(cubicSamples(startX, startY, c1.x, c1.y, c2.x, c2.y, next.x, next.y));
         } else if (c1) {
-          area += quadraticShoelace(x, y, c1.x, c1.y, next.x, next.y);
           ctrlX = c1.x;
           ctrlY = c1.y;
-          markQuadExtent(x, y, c1.x, c1.y, next.x, next.y, markBox);
+          bendTo(quadSamples(startX, startY, c1.x, c1.y, next.x, next.y));
         } else {
           return false;
         }
-        // The bow is the curve, not the control. A control on the line does
-        // not paint the line when the bow stays off the box.
-        curved = true;
-        ring = null;
-        x = next.x;
-        y = next.y;
-        markBox(x, y);
         prevCurve = true;
         continue;
       }
@@ -1938,7 +1945,8 @@
         break;
       }
       // A zero radius is the line between the endpoints. A real arc is the
-      // bow of the sweep that was asked for, not the other one.
+      // bow of the sweep that was asked for. The bow's bounds decide, the
+      // same way a path arc's extent does when the sweep cannot be a ring.
       if (Math.abs(radius.n) > 1e-6 || Math.abs(radiusY.n) > 1e-6) {
         curved = true;
         ring = null;
@@ -1959,14 +1967,13 @@
     }
     if (open) lineTo(sx, sy);
     if (ring && ring.length) rings.push(ring);
+    const rect = elementBox(element);
     if (!curved) {
-      const rect = elementBox(element);
-      if (unit === "%") return fillRingsMiss(rings, rule, 100, 100, glyphSpanIn(rect, 100, 100));
+      if (unit === "%") return fillRingsMiss(rings, rule, 100, 100, glyphSpanIn(rect, 100, 100), typeRun(element, 100));
       if (!rect) return false;
-      return fillRingsMiss(rings, rule, rect.width, rect.height, glyphSpan(rect));
+      return fillRingsMiss(rings, rule, rect.width, rect.height, glyphSpan(rect), typeRun(element, rect.width));
     }
     const span = Math.abs(area);
-    const rect = elementBox(element);
     if (unit === "%") {
       if (span <= 1e-6) return true;
       if (!rect) return boxMisses(minX, minY, maxX, maxY, 100, 100);
@@ -1984,14 +1991,12 @@
    * A curve encloses ink only when its controls leave the chord, so a cubic,
    * a quadratic, or a smooth curve that sits on one point is blank, and one
    * that bows around the line stays. An arc with a zero radius is that same
-   * line. A curve whose controls sit on the chord is that line too, so two
-   * opposite halves joined by a flat cubic still use the fill rule, and so
-   * does an evenodd outline traced twice. The bow is part of the bounds, so
-   * a curve or an arc whose whole shape misses the box paints nothing, and
-   * one that bows onto the line stays. Lines use the fill rule: nonzero
-   * keeps two opposite halves that do not overlap, and evenodd cancels a
-   * repeated outline. A path of lines whose fill meets only the padding
-   * paints nothing. An arc this cannot measure is left alone.
+   * line. A curve whose controls sit on the chord is that line too. A bow is
+   * part of the outline, so the fill rule is asked of the outline and not of
+   * the signed area: nonzero keeps two opposite halves that do not overlap,
+   * even when each is closed by a cubic that leaves the chord, and evenodd
+   * cancels a shape traced twice or a hole over the glyphs. A fill that meets
+   * only the padding paints nothing. An arc this cannot measure is left alone.
    */
   function pathHides(clipPath, element) {
     const match = /^path\(\s*(?:(nonzero|evenodd)\s*,\s*)?["']([^"']*)["']\s*\)$/i.exec(clipPath.trim());
@@ -2003,7 +2008,7 @@
     if (lastPathRings) {
       const rect = elementBox(element);
       if (!rect) return Math.abs(area) <= 1e-4;
-      return fillRingsMiss(lastPathRings, rule, rect.width, rect.height, glyphSpan(rect));
+      return fillRingsMiss(lastPathRings, rule, rect.width, rect.height, glyphSpan(rect), typeRun(element, rect.width));
     }
     if (rule === "evenodd" && evenOddHides(data, element)) return true;
     if (Math.abs(area) <= 1e-4) return true;
@@ -2193,11 +2198,11 @@
   /**
    * Whether the fill rule leaves `node` with no paint on `element`.
    *
-   * Null when the shape is a curve or a transform this cannot read, so the
-   * box test still decides. A path of lines uses the rings the area walk
-   * kept. A polygon uses its point list. Opposite halves whose signed areas
-   * cancel still paint, and `clip-rule: evenodd` cancels a shape traced
-   * twice or a hole over the glyphs.
+   * Null when a transform or an arc cannot be read, so the box test still
+   * decides. A path keeps the rings the walk built, and a bow is flattened
+   * into that outline. A polygon uses its point list. Opposite halves whose
+   * signed areas cancel still paint, and `clip-rule: evenodd` cancels a
+   * shape traced twice or a hole over the glyphs.
    */
   function svgFillMiss(node, element) {
     const tag = (node.localName || "").toLowerCase();
@@ -2221,7 +2226,7 @@
     const moved = matrices.length
       ? rings.map((ring) => ring.map(([x, y]) => svgUserPoint(x, y, matrices)))
       : rings;
-    return fillRingsMiss(moved, svgClipRule(node), space.width, space.height);
+    return fillRingsMiss(moved, svgClipRule(node), space.width, space.height, null, typeRun(element, space.width));
   }
 
   /**
@@ -2426,6 +2431,61 @@
   }
 
   /**
+   * Points along a cubic, from just after the start through the end.
+   *
+   * The outline the fill rule sees is this polyline. Sixteen steps keep a
+   * bow on the side of the chord it actually bends, which is enough for a
+   * hole or a doubled trace to agree with the curve.
+   */
+  function cubicSamples(x0, y0, x1, y1, x2, y2, x3, y3) {
+    const steps = 16;
+    const points = [];
+    for (let step = 1; step <= steps; step += 1) {
+      const t = step / steps;
+      points.push([cubicAt(x0, x1, x2, x3, t), cubicAt(y0, y1, y2, y3, t)]);
+    }
+    return points;
+  }
+
+  /** Points along a quadratic, from just after the start through the end. */
+  function quadSamples(x0, y0, x1, y1, x2, y2) {
+    const steps = 16;
+    const points = [];
+    for (let step = 1; step <= steps; step += 1) {
+      const t = step / steps;
+      const u = 1 - t;
+      points.push([u * u * x0 + 2 * u * t * x1 + t * t * x2, u * u * y0 + 2 * u * t * y1 + t * t * y2]);
+    }
+    return points;
+  }
+
+  /**
+   * Points along an arc, from just after the start through the end.
+   *
+   * A zero radius, or ends that meet, is only the end point. The sweep is
+   * the one `arcCenter` already chose.
+   */
+  function arcSamples(x1, y1, rx, ry, phiDeg, large, sweep, x2, y2) {
+    const center = arcCenter(x1, y1, rx, ry, phiDeg, large, sweep, x2, y2);
+    if (!center) return [[x2, y2]];
+    const steps = Math.max(8, Math.ceil(Math.abs(center.delta) / (Math.PI / 12)));
+    const phi = center.phi;
+    const points = [];
+    for (let step = 1; step <= steps; step += 1) {
+      const theta = center.theta1 + (center.delta * step) / steps;
+      const ct = Math.cos(theta);
+      const st = Math.sin(theta);
+      const cos = Math.cos(phi);
+      const sin = Math.sin(phi);
+      points.push([
+        center.cx + center.rx * ct * cos - center.ry * st * sin,
+        center.cy + center.rx * ct * sin + center.ry * st * cos,
+      ]);
+    }
+    return points;
+  }
+
+  /**
    * Parameters in (0, 1) where one axis of a cubic is extreme.
    *
    * The derivative is quadratic. A control is not one of these points: the
@@ -2515,9 +2575,12 @@
    * winding is not zero, which is why two opposite halves that sit apart
    * both paint. Evenodd keeps a cell crossed an odd number of times, which
    * is why a shape traced twice paints nothing. `span` limits the cells to
-   * the glyphs, so paint that meets only the padding still misses.
+   * the glyphs, so paint that meets only the padding still misses. Adjacent
+   * covered cells are one run. A run thinner than the type does not show a
+   * glyph, so the frame a hole leaves along the edge stays unspoken while a
+   * half as wide as the type stays.
    */
-  function fillRingsMiss(rings, rule, width, height, span) {
+  function fillRingsMiss(rings, rule, width, height, span, minRun = 0.5) {
     if (!(width > 0) || !(height > 0)) return false;
     const left = span ? Math.max(0, span.left) : 0;
     const top = span ? Math.max(0, span.top) : 0;
@@ -2543,16 +2606,54 @@
     const xEdges = sortedUnique(xs);
     const yEdges = sortedUnique(ys);
     const even = rule === "evenodd";
+    const need = minRun > 0.5 ? minRun : 0.5;
+    let widest = 0;
     for (let y = 0; y < yEdges.length - 1; y += 1) {
       if (yEdges[y + 1] - yEdges[y] <= 0.5) continue;
-      const cy = (yEdges[y] + yEdges[y + 1]) / 2;
+      const y0 = yEdges[y];
+      const y1 = yEdges[y + 1];
+      if (span && (y1 <= top + 0.5 || y0 >= bottom - 0.5)) continue;
+      const cy = (y0 + y1) / 2;
+      let run = 0;
       for (let x = 0; x < xEdges.length - 1; x += 1) {
-        if (xEdges[x + 1] - xEdges[x] <= 0.5) continue;
-        const cx = (xEdges[x] + xEdges[x + 1]) / 2;
-        if (fillCovers(edges, cx, cy, even)) return false;
+        const x0 = xEdges[x];
+        const x1 = xEdges[x + 1];
+        if (x1 - x0 <= 0.5) continue;
+        if (span && (x1 <= left + 0.5 || x0 >= right - 0.5)) {
+          if (run > widest) widest = run;
+          run = 0;
+          continue;
+        }
+        const cx = (x0 + x1) / 2;
+        if (fillCovers(edges, cx, cy, even)) run += x1 - x0;
+        else {
+          if (run > widest) widest = run;
+          run = 0;
+        }
       }
+      if (run > widest) widest = run;
+      if (widest >= need) return false;
     }
     return true;
+  }
+
+  /**
+   * How wide a painted run must be before it shows a glyph.
+   *
+   * The type size is that width, in the clip's own units. A percentage clip
+   * and an object-bounding-box clip measure the box as 100 or 1, so the type
+   * is scaled into that space. Anything thinner is the edge of a hole, not
+   * a word.
+   */
+  function typeRun(element, spaceWidth) {
+    if (!element || typeof getComputedStyle !== "function") return 0.5;
+    const size = cssPx(getComputedStyle(element).fontSize);
+    if (!(size > 1)) return 0.5;
+    const box = paintRect(element);
+    if (box && spaceWidth > 0 && box.width > 0 && Math.abs(spaceWidth - box.width) > 0.5) {
+      return (size / box.width) * spaceWidth;
+    }
+    return size;
   }
 
   /** Whether the fill rule covers one point. The ray runs toward +x. */
@@ -2584,7 +2685,7 @@
   /** Bounds of the path `svgPathArea` just walked, or null when it could not. */
   let lastPathBounds = null;
 
-  /** Closed line rings of that path, or null when a curve or an arc bends it. */
+  /** Closed rings of that path. A bow is flattened into the outline. */
   let lastPathRings = null;
 
   /** Shoelace area of a path of lines, curves, and arcs, or null when an arc cannot be measured. */
@@ -2616,7 +2717,6 @@
     let prevQuad = false;
     let ctrlX = 0;
     let ctrlY = 0;
-    let curved = false;
     const rings = [];
     let ring = null;
     const clearSmooth = () => {
@@ -2632,7 +2732,16 @@
       x = nx;
       y = ny;
       mark(x, y);
-      if (!curved && ring) ring.push([x, y]);
+      if (ring) ring.push([x, y]);
+    };
+    const bend = (points) => {
+      for (const [px, py] of points) {
+        mark(px, py);
+        if (ring) ring.push([px, py]);
+      }
+      const end = points[points.length - 1];
+      x = end[0];
+      y = end[1];
     };
     const close = () => {
       line(sx, sy);
@@ -2670,14 +2779,12 @@
             clearSmooth();
             continue;
           }
+          const samples = cubicSamples(x, y, x1, y1, x2, y2, x3, y3);
           area += cubicShoelace(x, y, x1, y1, x2, y2, x3, y3);
           ctrlX = x2;
           ctrlY = y2;
-          curved = true;
           markCubicExtent(x, y, x1, y1, x2, y2, x3, y3, mark);
-          x = x3;
-          y = y3;
-          mark(x, y);
+          bend(samples);
           prevCubic = true;
           prevQuad = false;
         }
@@ -2700,14 +2807,12 @@
             clearSmooth();
             continue;
           }
+          const samples = quadSamples(x, y, x1, y1, x2, y2);
           area += quadraticShoelace(x, y, x1, y1, x2, y2);
           ctrlX = x1;
           ctrlY = y1;
-          curved = true;
           markQuadExtent(x, y, x1, y1, x2, y2, mark);
-          x = x2;
-          y = y2;
-          mark(x, y);
+          bend(samples);
           prevQuad = true;
           prevCubic = false;
         }
@@ -2728,14 +2833,12 @@
             clearSmooth();
             continue;
           }
+          const samples = quadSamples(x, y, x1, y1, x2, y2);
           area += quadraticShoelace(x, y, x1, y1, x2, y2);
           ctrlX = x1;
           ctrlY = y1;
-          curved = true;
           markQuadExtent(x, y, x1, y1, x2, y2, mark);
-          x = x2;
-          y = y2;
-          mark(x, y);
+          bend(samples);
           prevQuad = true;
           prevCubic = false;
         }
@@ -2760,14 +2863,12 @@
             clearSmooth();
             continue;
           }
+          const samples = cubicSamples(x, y, x1, y1, x2, y2, x3, y3);
           area += cubicShoelace(x, y, x1, y1, x2, y2, x3, y3);
           ctrlX = x2;
           ctrlY = y2;
-          curved = true;
           markCubicExtent(x, y, x1, y1, x2, y2, x3, y3, mark);
-          x = x3;
-          y = y3;
-          mark(x, y);
+          bend(samples);
           prevCubic = true;
           prevQuad = false;
         }
@@ -2788,12 +2889,10 @@
           const y2 = rel ? y + ay : ay;
           const piece = arcShoelace(x, y, rx, ry, rot, large !== 0, sweep !== 0, x2, y2);
           if (piece === null) return null;
+          const samples = arcSamples(x, y, rx, ry, rot, large !== 0, sweep !== 0, x2, y2);
           area += piece;
-          curved = true;
           markArcExtent(x, y, rx, ry, rot, large !== 0, sweep !== 0, x2, y2, mark);
-          x = x2;
-          y = y2;
-          mark(x, y);
+          bend(samples);
           clearSmooth();
         }
         continue;
@@ -2859,7 +2958,7 @@
     if (open) close();
     if (ring && ring.length) rings.push(ring);
     lastPathBounds = { minX, maxX, minY, maxY };
-    lastPathRings = curved ? null : rings;
+    lastPathRings = rings;
     return area;
   }
 

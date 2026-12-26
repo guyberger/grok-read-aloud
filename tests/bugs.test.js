@@ -7263,7 +7263,7 @@ describe("clips and masks from the 20261226 fuzz", { skip }, () => {
     }
   });
 
-  test(REAL_BOW_BUG, { todo: true }, async () => {
+  test(REAL_BOW_BUG, async () => {
     const html = `<article><style>${face}
       .bow { width: 420px; clip-path: shape(evenodd from 0px 8px, curve to 400px 8px with 30px -40px / 370px -40px, line to 400px 36px, curve to 0px 36px with 370px 80px / 30px 80px, close, move to 0px 8px, curve to 400px 8px with 30px -40px / 370px -40px, line to 400px 36px, curve to 0px 36px with 370px 80px / 30px 80px, close); }
     </style>
@@ -7271,7 +7271,7 @@ describe("clips and masks from the 20261226 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.equal(text.includes("SHBOWQQ"), false, text.slice(0, 240));
   });
 
-  test(PATH_HOLE_BUG, { todo: true }, async () => {
+  test(PATH_HOLE_BUG, async () => {
     const html = `<article><style>${face}
       .hole { width: 420px; clip-path: path(evenodd, "M -10 -10 H 440 V 70 H -10 Z M 8 6 C 40 -24 380 -24 412 6 L 412 48 C 380 78 40 78 8 48 Z"); }
     </style>
@@ -7279,21 +7279,21 @@ describe("clips and masks from the 20261226 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.equal(text.includes("PTHOLEQ"), false, text.slice(0, 240));
   });
 
-  test(SVG_HOLE_BEND_BUG, { todo: true }, async () => {
+  test(SVG_HOLE_BEND_BUG, async () => {
     const html = `<article><style>${face} .hole { width: 420px; clip-path: url(#svgholq); }</style>
       <svg width="0" height="0"><clipPath id="svgholq" clip-rule="evenodd"><path clip-rule="evenodd" d="M -10 -10 H 440 V 70 H -10 Z M 8 6 C 40 -24 380 -24 412 6 L 412 48 C 380 78 40 78 8 48 Z"/></clipPath></svg>
       <p class="hole">SVGHOLQ a curved svg hole covers this line.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("SVGHOLQ"), false, text.slice(0, 240));
   });
 
-  test(SVG_DOUBLE_BOW_BUG, { todo: true }, async () => {
+  test(SVG_DOUBLE_BOW_BUG, async () => {
     const html = `<article><style>${face} .dbl { width: 420px; clip-path: url(#svgdblq); }</style>
       <svg width="0" height="0"><clipPath id="svgdblq" clip-rule="evenodd"><path clip-rule="evenodd" d="M 0 8 C 30 -40 370 -40 400 8 L 400 36 C 370 80 30 80 0 36 Z M 0 8 C 30 -40 370 -40 400 8 L 400 36 C 370 80 30 80 0 36 Z"/></clipPath></svg>
       <p class="dbl">SVGDBLQ an evenodd svg curve traced twice.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("SVGDBLQ"), false, text.slice(0, 240));
   });
 
-  test(OPPOSITE_CURVE_BUG, { todo: true }, async () => {
+  test(OPPOSITE_CURVE_BUG, async () => {
     const html = `<article><style>${face}
       .opp { width: 420px; clip-path: path("M 10 10 C 40 -20 110 -20 140 10 L 140 40 L 10 40 Z M 330 10 C 300 -20 230 -20 200 10 L 200 40 L 330 40 Z"); }
     </style>
