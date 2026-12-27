@@ -7583,19 +7583,19 @@ describe("clips and masks from the 20261227 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.match(text, /LABCLIP/);
   });
 
-  test(OBB_POLY_BUG, { todo: true }, async () => {
+  test(OBB_POLY_BUG, async () => {
     const html = `<article><style>${face} .poly { ${pad} clip-path: url(#obbpoly); }</style>${svg}
       <p class="poly">OBBPOLY an object box polygon covers this line.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.match(text, /OBBPOLY/);
   });
 
-  test(OBB_PATH_BUG, { todo: true }, async () => {
+  test(OBB_PATH_BUG, async () => {
     const html = `<article><style>${face} .path { ${pad} clip-path: url(#obbpath); }</style>${svg}
       <p class="path">OBBPATH an object box path covers this line.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.match(text, /OBBPATH/);
   });
 
-  test(OBB_RECT_BUG, { todo: true }, async () => {
+  test(OBB_RECT_BUG, async () => {
     const html = `<article><style>${face} .rect { ${pad} clip-path: url(#obbrect); }</style>${svg}
       <p class="rect">OBBRECT an object box rect covers this line.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.match(text, /OBBRECT/);
