@@ -2204,6 +2204,34 @@
   }
 
   /**
+   * The clip space in pixels of the border box.
+   *
+   * User space is already that box. An object-bounding-box clip counts the
+   * box as 1 by 1, so a half-pixel test there is half the element and a
+   * band over the glyphs looks empty. The scale puts those numbers into
+   * the same pixels the rest of a clip uses. No box to measure leaves the
+   * clip in its own units.
+   */
+  function svgClipPixels(node, element) {
+    const space = svgClipSpace(node, element);
+    if (!space) return null;
+    const rect = paintRect(element);
+    const same =
+      rect &&
+      Math.abs(space.width - rect.width) <= 0.5 &&
+      Math.abs(space.height - rect.height) <= 0.5;
+    if (!rect || same || !(space.width > 0) || !(space.height > 0)) {
+      return { sx: 1, sy: 1, width: space.width, height: space.height };
+    }
+    return {
+      sx: rect.width / space.width,
+      sy: rect.height / space.height,
+      width: rect.width,
+      height: rect.height,
+    };
+  }
+
+  /**
    * The clip rule of an SVG shape.
    *
    * `clip-rule` on the shape wins, then one on an ancestor inside the
@@ -2280,8 +2308,8 @@
     const tag = (node.localName || "").toLowerCase();
     const matrices = svgUserMatrices(node);
     if (!matrices) return null;
-    const space = svgClipSpace(node, element);
-    if (!space) return null;
+    const pixels = svgClipPixels(node, element);
+    if (!pixels) return null;
     let rings = null;
     if (tag === "path") {
       const area = svgPathArea(node.getAttribute("d") || "");
@@ -2298,17 +2326,19 @@
     const moved = matrices.length
       ? rings.map((ring) => ring.map(([x, y]) => svgUserPoint(x, y, matrices)))
       : rings;
-    return fillRingsMiss(moved, svgClipRule(node), space.width, space.height, null, typeRun(element, space.width));
+    const scaled = moved.map((ring) => ring.map(([x, y]) => [x * pixels.sx, y * pixels.sy]));
+    return fillRingsMiss(scaled, svgClipRule(node), pixels.width, pixels.height, null, typeRun(element, pixels.width));
   }
 
   /**
    * Whether `node` paints none of `element`.
    *
-   * A path or a polygon is the fill rule in user space, `clip-rule` included.
-   * `getBBox` ignores the transform. `getCTM` is that transform in the
-   * clip's user space, which for a CSS reference is the border box. A point
-   * covers nothing. A box that misses the element covers nothing either.
-   * An unknown shape is treated as covering, so the text stays.
+   * A path or a polygon is the fill rule in the clip's pixels, `clip-rule`
+   * included. `getBBox` ignores the transform. `getCTM` is that transform
+   * in the clip's own units, and an object-bounding-box clip is then scaled
+   * onto the border box. A point covers nothing. A box that misses the
+   * element covers nothing either. An unknown shape is treated as covering,
+   * so the text stays.
    */
   function svgShapeMisses(node, element) {
     const tag = (node.localName || "").toLowerCase();
@@ -2354,12 +2384,19 @@
     const right = Math.max(...corners.map((point) => point[0]));
     const top = Math.min(...corners.map((point) => point[1]));
     const bottom = Math.max(...corners.map((point) => point[1]));
-    if (right - left <= 0.5 || bottom - top <= 0.5) return true;
-    const space = svgClipSpace(node, element);
-    if (!space) return false;
+    const pixels = svgClipPixels(node, element);
+    if (!pixels) return false;
+    const boxLeft = left * pixels.sx;
+    const boxRight = right * pixels.sx;
+    const boxTop = top * pixels.sy;
+    const boxBottom = bottom * pixels.sy;
+    if (boxRight - boxLeft <= 0.5 || boxBottom - boxTop <= 0.5) return true;
     const slop = 0.5;
     const misses =
-      right <= slop || left >= space.width - slop || bottom <= slop || top >= space.height - slop;
+      boxRight <= slop ||
+      boxLeft >= pixels.width - slop ||
+      boxBottom <= slop ||
+      boxTop >= pixels.height - slop;
     return misses;
   }
 

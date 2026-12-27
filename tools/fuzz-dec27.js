@@ -8,8 +8,8 @@
  * is still spoken, and so is a circle or an ellipse whose radius was left
  * off. A gradient that is opaque only in the padding is still spoken. A
  * solid background clipped to the glyphs, on the line or on a label, is
- * spoken. An object-bounding-box shape that covers the line is left
- * unspoken when the box is a polygon, a path, or a short rect.
+ * spoken. An object-bounding-box polygon, path, or short rect that covers
+ * the line is spoken.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -445,39 +445,24 @@ export function dec27Scenarios(ctx) {
       fail: `stroke ${has(text, "INKSTRK")} host ${has(text, "HOSTLAB")} keep ${has(text, "LABKEEP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario(
-      "dec27-obb-poly",
-      "An object-bounding-box polygon that covers the line is left unspoken",
-      "dec27-obb.html",
-      (text) => ({
-        ok: !has(text, "OBBPOLY") && has(text, "OBBTALL") && has(text, "USRCOVR") && open(text),
-        pass: "left the object box polygon unspoken and kept the taller rect",
-        fail: `poly ${has(text, "OBBPOLY")} tall ${has(text, "OBBTALL")} user ${has(text, "USRCOVR")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
-    caseScenario(
-      "dec27-obb-path",
-      "An object-bounding-box path that covers the line is left unspoken",
-      "dec27-obb.html",
-      (text) => ({
-        ok: !has(text, "OBBPATH") && has(text, "OBBTALL") && has(text, "USRCOVR") && open(text),
-        pass: "left the object box path unspoken and kept the taller rect",
-        fail: `path ${has(text, "OBBPATH")} tall ${has(text, "OBBTALL")} user ${has(text, "USRCOVR")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
-    caseScenario(
-      "dec27-obb-rect",
-      "An object-bounding-box rect that covers the line is left unspoken",
-      "dec27-obb.html",
-      (text) => ({
-        ok: !has(text, "OBBRECT") && has(text, "OBBTALL") && has(text, "USRCOVR") && open(text),
-        pass: "left the object box rect unspoken and kept the taller rect",
-        fail: `rect ${has(text, "OBBRECT")} tall ${has(text, "OBBTALL")} user ${has(text, "USRCOVR")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
+    caseScenario("dec27-obb-poly", "", "dec27-obb.html", (text) => ({
+      ok: has(text, "OBBPOLY") && has(text, "OBBTALL") && has(text, "USRCOVR") && open(text),
+      pass: "read the object box polygon and kept the taller rect",
+      fail: `poly ${has(text, "OBBPOLY")} tall ${has(text, "OBBTALL")} user ${has(text, "USRCOVR")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec27-obb-path", "", "dec27-obb.html", (text) => ({
+      ok: has(text, "OBBPATH") && has(text, "OBBTALL") && has(text, "USRCOVR") && open(text),
+      pass: "read the object box path and kept the taller rect",
+      fail: `path ${has(text, "OBBPATH")} tall ${has(text, "OBBTALL")} user ${has(text, "USRCOVR")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec27-obb-rect", "", "dec27-obb.html", (text) => ({
+      ok: has(text, "OBBRECT") && has(text, "OBBTALL") && has(text, "USRCOVR") && open(text),
+      pass: "read the object box rect and kept the taller rect",
+      fail: `rect ${has(text, "OBBRECT")} tall ${has(text, "OBBTALL")} user ${has(text, "USRCOVR")} open ${open(text)}`,
+      dump: {},
+    })),
     caseScenario("dec27-obb-controls", "", "dec27-obb.html", (text) => ({
       ok: has(text, "OBBTALL") && has(text, "USRCOVR") && open(text),
       pass: "kept the taller object box rect and the user space rect",
