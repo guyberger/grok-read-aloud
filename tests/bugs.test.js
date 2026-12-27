@@ -7370,3 +7370,234 @@ describe("clips and masks from the 20261226 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.equal(text.includes("CLRASKQ"), false, text.slice(0, 240));
   });
 });
+
+describe("clips and masks from the 20261227 fuzz", { skip }, () => {
+  const face = "article, p, div, span { font: 20px/28px Georgia, serif; }";
+  const pad = "padding: 48px; width: 280px;";
+  const svg = `<svg width="0" height="0" style="position:absolute">
+    <clipPath id="svgrect"><rect x="0" y="0" width="30" height="18"/></clipPath>
+    <clipPath id="svgcirc"><circle cx="14" cy="14" r="12"/></clipPath>
+    <clipPath id="svgelip"><ellipse cx="16" cy="12" rx="14" ry="10"/></clipPath>
+    <clipPath id="svgpoly"><polygon points="0,0 36,0 36,20 0,20"/></clipPath>
+    <clipPath id="svgpthp"><path d="M 0 0 L 36 0 L 36 20 L 0 20 Z"/></clipPath>
+    <clipPath id="svgtext"><text x="2" y="14" font-size="12">x</text></clipPath>
+    <defs><rect id="usedrect" x="0" y="0" width="30" height="18"/></defs>
+    <clipPath id="svguseq"><use href="#usedrect"/></clipPath>
+    <clipPath id="svgcovr"><rect width="440" height="80"/></clipPath>
+    <clipPath id="svgzero"><rect width="0" height="0"/></clipPath>
+    <clipPath id="svginnr"><rect x="60" y="56" width="180" height="30"/></clipPath>
+    <clipPath id="obbpoly" clipPathUnits="objectBoundingBox"><polygon points="0.15,0.35 0.85,0.35 0.85,0.7 0.15,0.7"/></clipPath>
+    <clipPath id="obbpath" clipPathUnits="objectBoundingBox"><path d="M 0.15 0.35 H 0.85 V 0.7 H 0.15 Z"/></clipPath>
+    <clipPath id="obbrect" clipPathUnits="objectBoundingBox"><rect x="0.15" y="0.35" width="0.7" height="0.4"/></clipPath>
+    <clipPath id="obbtall" clipPathUnits="objectBoundingBox"><rect x="0.15" y="0.2" width="0.7" height="0.6"/></clipPath>
+  </svg>`;
+
+  async function twice(html) {
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    return results;
+  }
+
+  const SVG_RECT_BUG = "An SVG rect that meets only the padding is still read aloud";
+  const SVG_CIRCLE_BUG = "An SVG circle that meets only the padding is still read aloud";
+  const SVG_ELLIPSE_BUG = "An SVG ellipse that meets only the padding is still read aloud";
+  const SVG_POLY_BUG = "An SVG polygon that meets only the padding is still read aloud";
+  const SVG_PATH_BUG = "An SVG path that meets only the padding is still read aloud";
+  const SVG_TEXT_BUG = "An SVG text clip that misses the line is still read aloud";
+  const SVG_USE_BUG = "An SVG use that meets only the padding is still read aloud";
+  const SHAPE_ARC_BUG = "An evenodd shape traced twice with an arc is still read aloud";
+  const CALC_INSET_BUG = "An inset written with calc() that meets only the padding is still read aloud";
+  const CIRCLE_AT_BUG = "A circle with no radius that sits in the padding is still read aloud";
+  const ELLIPSE_AT_BUG = "An ellipse with no radius that sits in the padding is still read aloud";
+  const GRADIENT_BUG = "A gradient that meets only the padding is still read aloud";
+  const INK_CLIP_BUG = "Text filled by a solid background clipped to the glyphs is left unspoken";
+  const INK_LABEL_BUG = "A generated label filled by a solid background clipped to the glyphs is left unspoken";
+  const OBB_POLY_BUG = "An object-bounding-box polygon that covers the line is left unspoken";
+  const OBB_PATH_BUG = "An object-bounding-box path that covers the line is left unspoken";
+  const OBB_RECT_BUG = "An object-bounding-box rect that covers the line is left unspoken";
+
+  test("a covering SVG rect stays spoken and a zero rect stays unspoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .cov { clip-path: url(#svgcovr); width: 440px; }
+        .zero { clip-path: url(#svgzero); width: 440px; }
+        .inn { ${pad} clip-path: url(#svginnr); }
+        .tall { ${pad} clip-path: url(#obbtall); }
+      </style>
+      ${svg}
+      <p class="cov">SVGCOVR a covering rect stays.</p>
+      <p class="zero">SVGZERO a zero rect stays unspoken.</p>
+      <p class="inn">SVGINNR a rect over the glyphs stays.</p>
+      <p class="tall">OBBTALL a taller object box rect stays.</p>
+      <p>PADOPEN the open line stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /SVGCOVR/);
+    assert.equal(text.includes("SVGZERO"), false, text.slice(0, 300));
+    assert.match(text, /SVGINNR/);
+    assert.match(text, /OBBTALL/);
+    assert.match(text, /PADOPEN/);
+  });
+
+  test(SVG_RECT_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .rect { ${pad} clip-path: url(#svgrect); }</style>${svg}
+      <p class="rect">SVGRECT a rect sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SVGRECT"), false, text.slice(0, 240));
+  });
+
+  test(SVG_CIRCLE_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .circ { ${pad} clip-path: url(#svgcirc); }</style>${svg}
+      <p class="circ">SVGCIRC a circle sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SVGCIRC"), false, text.slice(0, 240));
+  });
+
+  test(SVG_ELLIPSE_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .elip { ${pad} clip-path: url(#svgelip); }</style>${svg}
+      <p class="elip">SVGELIP an ellipse sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SVGELIP"), false, text.slice(0, 240));
+  });
+
+  test(SVG_POLY_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .poly { ${pad} clip-path: url(#svgpoly); }</style>${svg}
+      <p class="poly">SVGPOLY a polygon sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SVGPOLY"), false, text.slice(0, 240));
+  });
+
+  test(SVG_PATH_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .path { ${pad} clip-path: url(#svgpthp); }</style>${svg}
+      <p class="path">SVGPTHP a path sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SVGPTHP"), false, text.slice(0, 240));
+  });
+
+  test(SVG_TEXT_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .text { ${pad} clip-path: url(#svgtext); }</style>${svg}
+      <p class="text">SVGTEXT a text clip misses this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SVGTEXT"), false, text.slice(0, 240));
+  });
+
+  test(SVG_USE_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .use { ${pad} clip-path: url(#svguseq); }</style>${svg}
+      <p class="use">SVGUSEQ a use sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SVGUSEQ"), false, text.slice(0, 240));
+  });
+
+  test("a shape arc that covers the line stays spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .cover { width: 440px; clip-path: shape(from 0px 4px, line to 420px 4px, arc to 420px 48px of 40px, line to 0px 48px, close); }
+        .cent { width: 440px; clip-path: circle(at 50% 50%); }
+        .elcent { width: 440px; clip-path: ellipse(at 50% 50%); }
+        .cov { ${pad} clip-path: inset(40px calc(100% - 240px) 20px 60px); }
+        .full { ${pad} mask-image: linear-gradient(transparent 0 40px, #000 40px); -webkit-mask-image: linear-gradient(transparent 0 40px, #000 40px); mask-size: 100% 100%; -webkit-mask-size: 100% 100%; }
+        .stroke { color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1px #141414; }
+      </style>
+      <p class="cover">SHARCCOV a shape arc covers this line.</p>
+      <p class="cent">CIRCENT a circle with no radius covers this line.</p>
+      <p class="elcent">ELPCENT an ellipse with no radius covers this line.</p>
+      <p class="cov">CALCCOV a calc inset covers the line.</p>
+      <p class="full">MSKGRDC a gradient covers the glyphs.</p>
+      <p class="stroke">INKSTRK a stroke keeps this line.</p>
+      <p>PADOPEN the open line stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    for (const token of ["SHARCCOV", "CIRCENT", "ELPCENT", "CALCCOV", "MSKGRDC", "INKSTRK", "PADOPEN"]) {
+      assert.match(text, new RegExp(token));
+    }
+  });
+
+  test(SHAPE_ARC_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .bow { width: 440px; clip-path: shape(evenodd from 0px 8px, line to 420px 8px, arc to 420px 40px of 50px, line to 0px 40px, arc to 0px 8px of 50px, close, move to 0px 8px, line to 420px 8px, arc to 420px 40px of 50px, line to 0px 40px, arc to 0px 8px of 50px, close); }
+    </style>
+      <p class="bow">SHARCDB an evenodd arc traced twice.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SHARCDB"), false, text.slice(0, 240));
+  });
+
+  test(CALC_INSET_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .rect { ${pad} clip-path: rect(0px 30px 18px 0px); }
+      .xywh { ${pad} clip-path: xywh(0px 0px 30px 18px); }
+      .calc { ${pad} clip-path: inset(0px calc(100% - 30px) calc(100% - 18px) 0px); }
+    </style>
+      <p class="rect">RECTPAD a rect window sits in the padding.</p>
+      <p class="xywh">XYWHPAD an xywh window sits in the padding.</p>
+      <p class="calc">CALCPAD a calc inset sits in the padding.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) {
+      for (const token of ["RECTPAD", "XYWHPAD", "CALCPAD"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 300));
+      }
+    }
+  });
+
+  test(CIRCLE_AT_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .circ { ${pad} clip-path: circle(at 12px 12px); }</style>
+      <p class="circ">CIRAT12 a circle with no radius sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("CIRAT12"), false, text.slice(0, 240));
+  });
+
+  test(ELLIPSE_AT_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .elip { ${pad} clip-path: ellipse(at 12px 12px); }</style>
+      <p class="elip">ELPAT12 an ellipse with no radius sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("ELPAT12"), false, text.slice(0, 240));
+  });
+
+  test(GRADIENT_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .lin { ${pad} mask-image: linear-gradient(#000 0 20px, transparent 20px); -webkit-mask-image: linear-gradient(#000 0 20px, transparent 20px); mask-size: 100% 100%; -webkit-mask-size: 100% 100%; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; }
+      .rad { ${pad} mask-image: radial-gradient(circle at 10px 10px, #000 0 14px, transparent 14px); -webkit-mask-image: radial-gradient(circle at 10px 10px, #000 0 14px, transparent 14px); }
+    </style>
+      <p class="lin">MSKGRAD a linear gradient covers only the padding.</p>
+      <p class="rad">RADPADQ a radial gradient covers only the padding.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) {
+      assert.equal(text.includes("MSKGRAD"), false, text.slice(0, 300));
+      assert.equal(text.includes("RADPADQ"), false, text.slice(0, 300));
+    }
+  });
+
+  test(INK_CLIP_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .ink { color: transparent; -webkit-text-fill-color: transparent; background-color: #141414; -webkit-background-clip: text; background-clip: text; }
+    </style>
+      <p class="ink">INKCLIP a solid background is clipped to these glyphs.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.match(text, /INKCLIP/);
+  });
+
+  test("the words beside a clipped label stay spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .lab::before { content: " LABCLIP"; color: transparent; -webkit-text-fill-color: transparent; background-color: #141414; -webkit-background-clip: text; background-clip: text; }
+      </style>
+      <p>HOSTLAB <span class="lab"></span> LABKEEP stays beside the label.</p><p>${SLOT_PAD}</p></article>`,
+    );
+    assert.match(text, /HOSTLAB/);
+    assert.match(text, /LABKEEP/);
+  });
+
+  test(INK_LABEL_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .lab::before { content: " LABCLIP"; color: transparent; -webkit-text-fill-color: transparent; background-color: #141414; -webkit-background-clip: text; background-clip: text; }
+    </style>
+      <p>HOSTLAB <span class="lab"></span> LABKEEP stays beside the label.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.match(text, /LABCLIP/);
+  });
+
+  test(OBB_POLY_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .poly { ${pad} clip-path: url(#obbpoly); }</style>${svg}
+      <p class="poly">OBBPOLY an object box polygon covers this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.match(text, /OBBPOLY/);
+  });
+
+  test(OBB_PATH_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .path { ${pad} clip-path: url(#obbpath); }</style>${svg}
+      <p class="path">OBBPATH an object box path covers this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.match(text, /OBBPATH/);
+  });
+
+  test(OBB_RECT_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .rect { ${pad} clip-path: url(#obbrect); }</style>${svg}
+      <p class="rect">OBBRECT an object box rect covers this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.match(text, /OBBRECT/);
+  });
+});
