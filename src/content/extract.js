@@ -1073,8 +1073,11 @@
    * keeps the upper layer's coverage, so a small window over a full layer
    * is only that window. The layer is placed on `mask-origin` and cut by
    * `mask-clip`, so a window on the content box can meet the glyphs while
-   * the same window on the border box stays in the padding. An image mask
-   * is left alone. A mask does not inherit; a parent is asked on the way up.
+   * the same window on the border box stays in the padding. A gradient that
+   * is opaque only along part of its line is that part: a band or a disk in
+   * the padding paints nothing, and one that still reaches the glyphs stays.
+   * An image mask is left alone. A mask does not inherit; a parent is asked
+   * on the way up.
    */
   function maskHides(style, element) {
     const image = maskImageOf(style);
@@ -1133,14 +1136,287 @@
    * `empty` paints nothing. `full` covers the border box. `rect` is one
    * no-repeat tile that meets the box. A size of zero is empty even when
    * the stops are opaque. A black luminance stop is transparent ink. A
-   * layer this cannot place is left unread, and the mask stays.
+   * gradient that is opaque only for part of its line paints that part, so
+   * a band or a disk in the padding misses the glyphs. A layer this cannot
+   * place is left unread, and the mask stays.
    */
   function maskLayerRegion(image, mode, size, repeat, position, element, origin, clip) {
     if (!image || image === "none") return { kind: "empty" };
     const ink = maskInk(image, mode);
     if (ink === null) return null;
     if (ink === 0) return { kind: "empty" };
-    return maskTile(size, repeat, position, element, origin, clip);
+    const tile = maskTile(size, repeat, position, element, origin, clip);
+    if (!tile || tile.kind === "empty") return tile;
+    const imageBox = gradientImageBox(size, repeat, position, element, origin);
+    if (!imageBox) return tile;
+    const opaque = gradientOpaqueRect(image, imageBox, mode);
+    if (!opaque) return tile;
+    if (opaque.empty) return { kind: "empty" };
+    const box = paintRect(element);
+    if (!box) return tile;
+    const clipName = String(clip || "border-box").trim().toLowerCase();
+    const clipBox = clipName === "no-clip" ? null : maskArea(box, clipName);
+    if (clipName !== "no-clip" && !clipBox) return tile;
+    return maskClipTile({ kind: "rect", x: opaque.x, y: opaque.y, w: opaque.w, h: opaque.h }, clipBox, box);
+  }
+
+  /**
+   * The one gradient image, when it is not tiled across the origin box.
+   *
+   * `auto` and a size that fills the origin are that box. `no-repeat` is the
+   * one copy at `mask-position`. A smaller image that repeats is many copies,
+   * and this leaves that to the tile: the stops are not one rectangle.
+   */
+  function gradientImageBox(size, repeat, position, element, origin) {
+    const box = paintRect(element);
+    if (!box) return null;
+    const area = maskArea(box, origin || "border-box");
+    if (!area || !(area.w > 0) || !(area.h > 0)) return null;
+    const parts = String(size || "auto").trim().split(/\s+/).filter(Boolean);
+    const fills = (token) => !token || token === "auto" || token === "cover" || token === "contain";
+    const width = !parts.length || fills(parts[0]) ? area.w : maskExtent(parts[0], area.w);
+    const heightToken = parts[1] || parts[0];
+    const height = !parts.length || fills(heightToken) ? area.h : maskExtent(heightToken, area.h);
+    if (width === null || height === null || width <= 0.5 || height <= 0.5) return null;
+    const rep = String(repeat || "repeat").trim().split(/\s+/).filter(Boolean);
+    const repX = (rep[0] || "repeat").toLowerCase();
+    const repY = (rep[1] || rep[0] || "repeat").toLowerCase();
+    if ((repX !== "repeat" && repX !== "no-repeat") || (repY !== "repeat" && repY !== "no-repeat")) return null;
+    if ((repX === "repeat" && width < area.w - 0.5) || (repY === "repeat" && height < area.h - 0.5)) return null;
+    let x = area.x;
+    let y = area.y;
+    if (repX === "no-repeat" || repY === "no-repeat") {
+      const pair = maskPositionPair(position || "0% 0%");
+      if (!pair) return null;
+      if (repX === "no-repeat") {
+        const local = maskOffset(pair[0], area.w, width);
+        if (local === null) return null;
+        x += local;
+      }
+      if (repY === "no-repeat") {
+        const local = maskOffset(pair[1], area.h, height);
+        if (local === null) return null;
+        y += local;
+      }
+    }
+    return { x, y, w: width, h: height };
+  }
+
+  /**
+   * The rectangle of a gradient that still has ink, in border-box pixels.
+   *
+   * A linear gradient on a side of the box is a band. A circle is a disk.
+   * The color before the first stop and after the last one is that stop, so
+   * a hard stop to transparent ends the ink and a color that runs to the
+   * edge covers the image. Null when the ink is the whole image, or when
+   * the gradient is not one this can place: the caller keeps the tile.
+   */
+  function gradientOpaqueRect(image, box, mode) {
+    const linear = /^linear-gradient\(\s*([\s\S]*)\)$/i.exec(String(image).trim());
+    if (linear) return linearOpaqueRect(linear[1], box, mode);
+    const radial = /^radial-gradient\(\s*([\s\S]*)\)$/i.exec(String(image).trim());
+    if (radial) return radialOpaqueRect(radial[1], box, mode);
+    return null;
+  }
+
+  /** A cardinal linear gradient's ink, or null when it is the whole image. */
+  function linearOpaqueRect(body, box, mode) {
+    const text = body.trim();
+    let dir = "bottom";
+    let rest = text;
+    const to = /^to\s+(top|bottom|left|right)(?:\s+(top|bottom|left|right))?\s*,\s*/i.exec(text);
+    if (to) {
+      if (to[2]) return null;
+      dir = to[1].toLowerCase();
+      rest = text.slice(to[0].length);
+    } else {
+      const angle = /^([+-]?[\d.]+)deg\s*,\s*/i.exec(text);
+      if (angle) {
+        const deg = ((Number(angle[1]) % 360) + 360) % 360;
+        const named = { 0: "top", 90: "right", 180: "bottom", 270: "left" };
+        if (!(deg in named)) return null;
+        dir = named[deg];
+        rest = text.slice(angle[0].length);
+      }
+    }
+    const stops = gradientStops(rest, mode);
+    if (!stops) return null;
+    const vertical = dir === "top" || dir === "bottom";
+    const span = vertical ? box.h : box.w;
+    const ink = gradientInkSpan(stops, span);
+    if (!ink) return null;
+    if (ink.empty) return ink;
+    if (ink.min <= 0.5 && span - ink.max <= 0.5) return null;
+    if (dir === "bottom") return { x: box.x, y: box.y + ink.min, w: box.w, h: ink.max - ink.min };
+    if (dir === "top") return { x: box.x, y: box.y + (span - ink.max), w: box.w, h: ink.max - ink.min };
+    if (dir === "right") return { x: box.x + ink.min, y: box.y, w: ink.max - ink.min, h: box.h };
+    return { x: box.x + (span - ink.max), y: box.y, w: ink.max - ink.min, h: box.h };
+  }
+
+  /**
+   * A circle's ink, or null when the disk covers the image.
+   *
+   * The center and the stops are in the gradient box. A length is a radius.
+   * A percentage is that fraction of the distance to the farthest corner,
+   * which is the circle the gradient fills. An ellipse is left unread.
+   */
+  function radialOpaqueRect(body, box, mode) {
+    const head = /^circle\s+at\s+(\S+)\s+(\S+)\s*,\s*/i.exec(body.trim());
+    if (!head) return null;
+    const cx = gradientLengthPx(head[1], box.w);
+    const cy = gradientLengthPx(head[2], box.h);
+    if (cx === null || cy === null) return null;
+    const stops = gradientStops(body.trim().slice(head[0].length), mode);
+    if (!stops) return null;
+    const ending = Math.hypot(Math.max(cx, box.w - cx), Math.max(cy, box.h - cy));
+    const ink = gradientInkSpan(stops, ending);
+    if (!ink) return null;
+    if (ink.empty) return ink;
+    if (ink.max >= ending - 0.5) return null;
+    return { x: box.x + cx - ink.max, y: box.y + cy - ink.max, w: ink.max * 2, h: ink.max * 2 };
+  }
+
+  /** Color stops of one gradient, or null when a stop cannot be read. */
+  function gradientStops(text, mode) {
+    const stops = [];
+    let i = 0;
+    const source = String(text);
+    while (i < source.length) {
+      while (i < source.length && /[\s,]/.test(source[i])) i += 1;
+      if (i >= source.length) break;
+      const color = readGradientColor(source, i);
+      if (!color) return null;
+      i = color.end;
+      const positions = [];
+      while (positions.length < 2) {
+        const pos = readGradientLength(source, i);
+        if (!pos) break;
+        positions.push(pos);
+        i = pos.end;
+      }
+      const ink = gradientStopInk(color.value, mode);
+      if (ink === null) return null;
+      if (!positions.length) stops.push({ ink, at: null });
+      else for (const pos of positions) stops.push({ ink, at: pos });
+      while (i < source.length && /\s/.test(source[i])) i += 1;
+      if (i < source.length && source[i] !== ",") return null;
+    }
+    return stops.length ? stops : null;
+  }
+
+  /** 1 when the stop has ink, 0 when it is blank, null when it cannot be read. */
+  function gradientStopInk(color, mode) {
+    const luminance = String(mode || "").trim().toLowerCase() === "luminance";
+    const amount = luminance ? colorLuma(color) : colorAlpha(color);
+    if (amount === null) return null;
+    return amount > 0.001 ? 1 : 0;
+  }
+
+  /**
+   * Where along `span` the stops still have ink.
+   *
+   * A missing position is the start, the end, or an even step between the
+   * stops that have one. The color runs back to the start and on to the end.
+   * A hard stop has no length of its own. A fade counts as ink, because
+   * either end still paints. `empty` is a line with no painted stretch.
+   */
+  function gradientInkSpan(stops, span) {
+    if (!(span > 0) || !stops || stops.length < 2) return null;
+    const resolved = stops.map((stop) => ({
+      ink: stop.ink,
+      at: stop.at ? (stop.at.unit === "%" ? (span * stop.at.n) / 100 : stop.at.n) : null,
+    }));
+    if (resolved[0].at === null) resolved[0].at = 0;
+    if (resolved[resolved.length - 1].at === null) resolved[resolved.length - 1].at = span;
+    for (let i = 0; i < resolved.length; i += 1) {
+      if (resolved[i].at !== null) continue;
+      let next = i + 1;
+      while (next < resolved.length && resolved[next].at === null) next += 1;
+      if (next >= resolved.length || resolved[next].at === null) return null;
+      const left = resolved[i - 1].at;
+      const right = resolved[next].at;
+      const steps = next - (i - 1);
+      for (let k = i; k < next; k += 1) resolved[k].at = left + ((right - left) * (k - (i - 1))) / steps;
+      i = next;
+    }
+    for (let i = 1; i < resolved.length; i += 1) {
+      if (resolved[i].at < resolved[i - 1].at) resolved[i].at = resolved[i - 1].at;
+    }
+    let min = Infinity;
+    let max = -Infinity;
+    const add = (from, to, ink) => {
+      if (!ink || to - from <= 0.5) return;
+      if (from < min) min = from;
+      if (to > max) max = to;
+    };
+    add(0, resolved[0].at, resolved[0].ink);
+    for (let i = 0; i < resolved.length - 1; i += 1) {
+      const from = resolved[i];
+      const to = resolved[i + 1];
+      if (to.at - from.at <= 0.5) continue;
+      add(from.at, to.at, from.ink || to.ink);
+    }
+    const last = resolved[resolved.length - 1];
+    add(last.at, span, last.ink);
+    if (!Number.isFinite(min)) return { empty: true };
+    return { min: Math.max(0, min), max: Math.min(span, max) };
+  }
+
+  /** A gradient color, including a function that holds its own commas. */
+  function readGradientColor(text, index) {
+    let i = index;
+    while (i < text.length && /\s/.test(text[i])) i += 1;
+    if (i >= text.length) return null;
+    if (text[i] === "#") {
+      const hex = /^#[0-9a-f]{3,8}/i.exec(text.slice(i));
+      if (!hex) return null;
+      return { value: hex[0], end: i + hex[0].length };
+    }
+    if (/^[a-z-]+\(/i.test(text.slice(i))) {
+      let depth = 0;
+      let j = i;
+      for (; j < text.length; j += 1) {
+        if (text[j] === "(") depth += 1;
+        else if (text[j] === ")") {
+          depth -= 1;
+          if (depth === 0) {
+            j += 1;
+            break;
+          }
+        }
+      }
+      return { value: text.slice(i, j), end: j };
+    }
+    const word = /^[a-z]+/i.exec(text.slice(i));
+    if (!word) return null;
+    return { value: word[0], end: i + word[0].length };
+  }
+
+  /** A px or percentage stop position, or null when the next token is a color. */
+  function readGradientLength(text, index) {
+    let i = index;
+    while (i < text.length && /\s/.test(text[i])) i += 1;
+    const match = /^([+-]?(?:\d+\.?\d*|\.\d+))(px|%)/i.exec(text.slice(i));
+    if (!match) return null;
+    const n = Number(match[1]);
+    if (!Number.isFinite(n)) return null;
+    return { n, unit: match[2].toLowerCase(), end: i + match[0].length };
+  }
+
+  /** A gradient center: a length, a percentage, or a side. */
+  function gradientLengthPx(token, axis) {
+    const name = String(token || "").trim().toLowerCase();
+    if (!name) return null;
+    if (name === "center") return axis / 2;
+    if (name === "left" || name === "top") return 0;
+    if (name === "right" || name === "bottom") return axis;
+    if (/^0([a-z%]+)?$/.test(name)) return 0;
+    if (name.endsWith("%")) {
+      const n = Number.parseFloat(name);
+      return Number.isFinite(n) ? (axis * n) / 100 : null;
+    }
+    if (name.endsWith("px")) return cssPx(name);
+    return null;
   }
 
   /**

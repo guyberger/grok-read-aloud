@@ -7542,7 +7542,7 @@ describe("clips and masks from the 20261227 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.equal(text.includes("ELPAT12"), false, text.slice(0, 240));
   });
 
-  test(GRADIENT_BUG, { todo: true }, async () => {
+  test(GRADIENT_BUG, async () => {
     const html = `<article><style>${face}
       .lin { ${pad} mask-image: linear-gradient(#000 0 20px, transparent 20px); -webkit-mask-image: linear-gradient(#000 0 20px, transparent 20px); mask-size: 100% 100%; -webkit-mask-size: 100% 100%; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; }
       .rad { ${pad} mask-image: radial-gradient(circle at 10px 10px, #000 0 14px, transparent 14px); -webkit-mask-image: radial-gradient(circle at 10px 10px, #000 0 14px, transparent 14px); }
