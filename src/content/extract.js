@@ -2329,7 +2329,8 @@
    * decides. A path keeps the rings the walk built, and a bow is flattened
    * into that outline. A polygon uses its point list. Opposite halves whose
    * signed areas cancel still paint, and `clip-rule: evenodd` cancels a
-   * shape traced twice or a hole over the glyphs.
+   * shape traced twice or a hole over the glyphs. The fill is asked of the
+   * glyphs, so a shape that meets only the padding paints nothing.
    */
   function svgFillMiss(node, element) {
     const tag = (node.localName || "").toLowerCase();
@@ -2354,7 +2355,11 @@
       ? rings.map((ring) => ring.map(([x, y]) => svgUserPoint(x, y, matrices)))
       : rings;
     const scaled = moved.map((ring) => ring.map(([x, y]) => [x * pixels.sx, y * pixels.sy]));
-    return fillRingsMiss(scaled, svgClipRule(node), pixels.width, pixels.height, null, typeRun(element, pixels.width));
+    // The rings are in border-box pixels. Padding is not a glyph, so a fill
+    // that meets only that rim still misses, the same way a CSS polygon does.
+    const rect = paintRect(element);
+    const span = rect ? glyphSpanIn(rect, pixels.width, pixels.height) : null;
+    return fillRingsMiss(scaled, svgClipRule(node), pixels.width, pixels.height, span, typeRun(element, pixels.width));
   }
 
   /**
@@ -2364,16 +2369,18 @@
    * included. `getBBox` ignores the transform. `getCTM` is that transform
    * in the clip's own units, and an object-bounding-box clip is then scaled
    * onto the border box. A point covers nothing. A box that misses the
-   * element covers nothing either. An unknown shape is treated as covering,
-   * so the text stays.
+   * glyphs covers nothing either: the border box includes the padding, and
+   * a rect, circle, ellipse, text glyph, or use that meets only that rim
+   * paints nothing. An unknown shape is treated as covering, so the text stays.
    */
   function svgShapeMisses(node, element) {
     const tag = (node.localName || "").toLowerCase();
     // A clip paints the fill, not the stroke. A line has no fill. Text with
     // no glyphs has none either. An open path that closes on itself is the
-    // same blank.
+    // same blank. A text glyph that does exist is a shape: its box is asked
+    // the same question as a rect.
     if (tag === "line") return true;
-    if (tag === "text" || tag === "tspan") return !(node.textContent || "").trim();
+    if ((tag === "text" || tag === "tspan") && !(node.textContent || "").trim()) return true;
     if (tag === "path" || tag === "polygon") {
       const ruled = svgFillMiss(node, element);
       if (ruled !== null) return ruled;
@@ -2388,7 +2395,17 @@
       const area = svgPointListArea(node.getAttribute("points") || "");
       if (area !== null && Math.abs(area) <= 1e-4) return true;
     }
-    if (tag !== "rect" && tag !== "circle" && tag !== "ellipse" && tag !== "path" && tag !== "polygon" && tag !== "polyline" && tag !== "use") {
+    if (
+      tag !== "rect" &&
+      tag !== "circle" &&
+      tag !== "ellipse" &&
+      tag !== "path" &&
+      tag !== "polygon" &&
+      tag !== "polyline" &&
+      tag !== "use" &&
+      tag !== "text" &&
+      tag !== "tspan"
+    ) {
       return false;
     }
     if (typeof node.getBBox !== "function" || typeof node.getCTM !== "function") return false;
@@ -2418,13 +2435,17 @@
     const boxTop = top * pixels.sy;
     const boxBottom = bottom * pixels.sy;
     if (boxRight - boxLeft <= 0.5 || boxBottom - boxTop <= 0.5) return true;
-    const slop = 0.5;
-    const misses =
-      boxRight <= slop ||
-      boxLeft >= pixels.width - slop ||
-      boxBottom <= slop ||
-      boxTop >= pixels.height - slop;
-    return misses;
+    const rect = paintRect(element);
+    if (!rect) {
+      const slop = 0.5;
+      return (
+        boxRight <= slop ||
+        boxLeft >= pixels.width - slop ||
+        boxBottom <= slop ||
+        boxTop >= pixels.height - slop
+      );
+    }
+    return regionMissesGlyphs(boxLeft, boxTop, boxRight, boxBottom, rect, pixels.width, pixels.height);
   }
 
   /**

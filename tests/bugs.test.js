@@ -7439,43 +7439,43 @@ describe("clips and masks from the 20261227 fuzz", { skip }, () => {
     assert.match(text, /PADOPEN/);
   });
 
-  test(SVG_RECT_BUG, { todo: true }, async () => {
+  test(SVG_RECT_BUG, async () => {
     const html = `<article><style>${face} .rect { ${pad} clip-path: url(#svgrect); }</style>${svg}
       <p class="rect">SVGRECT a rect sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("SVGRECT"), false, text.slice(0, 240));
   });
 
-  test(SVG_CIRCLE_BUG, { todo: true }, async () => {
+  test(SVG_CIRCLE_BUG, async () => {
     const html = `<article><style>${face} .circ { ${pad} clip-path: url(#svgcirc); }</style>${svg}
       <p class="circ">SVGCIRC a circle sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("SVGCIRC"), false, text.slice(0, 240));
   });
 
-  test(SVG_ELLIPSE_BUG, { todo: true }, async () => {
+  test(SVG_ELLIPSE_BUG, async () => {
     const html = `<article><style>${face} .elip { ${pad} clip-path: url(#svgelip); }</style>${svg}
       <p class="elip">SVGELIP an ellipse sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("SVGELIP"), false, text.slice(0, 240));
   });
 
-  test(SVG_POLY_BUG, { todo: true }, async () => {
+  test(SVG_POLY_BUG, async () => {
     const html = `<article><style>${face} .poly { ${pad} clip-path: url(#svgpoly); }</style>${svg}
       <p class="poly">SVGPOLY a polygon sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("SVGPOLY"), false, text.slice(0, 240));
   });
 
-  test(SVG_PATH_BUG, { todo: true }, async () => {
+  test(SVG_PATH_BUG, async () => {
     const html = `<article><style>${face} .path { ${pad} clip-path: url(#svgpthp); }</style>${svg}
       <p class="path">SVGPTHP a path sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("SVGPTHP"), false, text.slice(0, 240));
   });
 
-  test(SVG_TEXT_BUG, { todo: true }, async () => {
+  test(SVG_TEXT_BUG, async () => {
     const html = `<article><style>${face} .text { ${pad} clip-path: url(#svgtext); }</style>${svg}
       <p class="text">SVGTEXT a text clip misses this line.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("SVGTEXT"), false, text.slice(0, 240));
   });
 
-  test(SVG_USE_BUG, { todo: true }, async () => {
+  test(SVG_USE_BUG, async () => {
     const html = `<article><style>${face} .use { ${pad} clip-path: url(#svguseq); }</style>${svg}
       <p class="use">SVGUSEQ a use sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("SVGUSEQ"), false, text.slice(0, 240));
