@@ -7513,7 +7513,7 @@ describe("clips and masks from the 20261227 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.equal(text.includes("SHARCDB"), false, text.slice(0, 240));
   });
 
-  test(CALC_INSET_BUG, { todo: true }, async () => {
+  test(CALC_INSET_BUG, async () => {
     const html = `<article><style>${face}
       .rect { ${pad} clip-path: rect(0px 30px 18px 0px); }
       .xywh { ${pad} clip-path: xywh(0px 0px 30px 18px); }
@@ -7530,13 +7530,13 @@ describe("clips and masks from the 20261227 fuzz", { skip }, () => {
     }
   });
 
-  test(CIRCLE_AT_BUG, { todo: true }, async () => {
+  test(CIRCLE_AT_BUG, async () => {
     const html = `<article><style>${face} .circ { ${pad} clip-path: circle(at 12px 12px); }</style>
       <p class="circ">CIRAT12 a circle with no radius sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("CIRAT12"), false, text.slice(0, 240));
   });
 
-  test(ELLIPSE_AT_BUG, { todo: true }, async () => {
+  test(ELLIPSE_AT_BUG, async () => {
     const html = `<article><style>${face} .elip { ${pad} clip-path: ellipse(at 12px 12px); }</style>
       <p class="elip">ELPAT12 an ellipse with no radius sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("ELPAT12"), false, text.slice(0, 240));
