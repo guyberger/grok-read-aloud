@@ -3200,9 +3200,10 @@
    * `color` when it is set, so a transparent fill on opaque text is blank.
    * A child that sets its own color or size still draws, which is why this
    * is asked of the element that owns the text node and not of every
-   * ancestor. A shadow, a stroke, or a gradient clipped to the glyphs is
-   * ink even when the fill matches the page. So is text on a photo or a
-   * gradient. Text whose fill is the same color as a solid background
+   * ancestor. A shadow, a stroke, or a background clipped to the glyphs is
+   * ink even when the fill is transparent. The background may be a gradient
+   * or a solid chip, and the chip is the glyph color. So is text on a photo
+   * or a gradient. Text whose paint is the same color as a solid background
    * behind it is not: white letters on a white page are not on the page.
    */
   /**
@@ -3340,6 +3341,41 @@
   }
 
   /**
+   * Whether a background clipped to the glyphs leaves no ink.
+   *
+   * `background-clip: text` paints that background in the shape of the
+   * glyphs. A gradient is ink. A solid chip is the glyph color, so it is
+   * compared with the box behind the element and not with itself: the
+   * element's own chip is the paint, and a pseudo's chip is compared with
+   * the host. A chip that matches that ground is the same blank as white
+   * letters on a white page. A translucent chip is a blend, and the glyphs
+   * stay. Null when the background is not clipped to the glyphs, or it adds
+   * no color, so the caller still decides.
+   */
+  function clippedBackgroundBlanks(style, element) {
+    const clip = String(style.webkitBackgroundClip || style.backgroundClip || "")
+      .trim()
+      .toLowerCase();
+    if (clip !== "text") return null;
+    if (style.backgroundImage && style.backgroundImage !== "none") return false;
+    const chip = rgbParts(style.backgroundColor);
+    if (!chip || chip.a <= 0.02) return null;
+    if (chip.a < 0.92) return false;
+    const live = element && typeof getComputedStyle === "function" ? getComputedStyle(element) : null;
+    const liveClip = live
+      ? String(live.webkitBackgroundClip || live.backgroundClip || "")
+          .trim()
+          .toLowerCase()
+      : "";
+    const ownPaint = Boolean(live && liveClip === "text" && live.backgroundColor === style.backgroundColor);
+    const start = ownPaint ? flatParent(element) : element;
+    if (!isElementNode(start)) return false;
+    const bg = opaqueBackground(start);
+    if (!bg) return false;
+    return contrastRatio(compositeOver(chip, bg), bg) < 1.15;
+  }
+
+  /**
    * Whether `style` draws no glyphs. `element` is the box behind them when
    * `style` itself has no opaque ground: the element for its own text, and
    * the host for a `::before` or `::after`.
@@ -3347,20 +3383,28 @@
    * A background on the style is the ground under those glyphs. A pseudo
    * with its own chip is compared with that chip, not with the page, so a
    * white badge on a dark label stays. A gradient or a photo is not a color
-   * this can match, and the glyphs stay.
+   * this can match, and the glyphs stay. A background clipped to the glyphs
+   * is the paint, not that ground.
    */
   function stylePaintsNothing(style, element) {
     const size = cssPx(style.fontSize);
     if (size !== null && size <= 0) return true;
     const fill = style.webkitTextFillColor;
     const paint = fill && fill.toLowerCase() !== "currentcolor" ? fill : style.color;
-    const clip = style.webkitBackgroundClip || style.backgroundClip;
+    const clip = String(style.webkitBackgroundClip || style.backgroundClip || "")
+      .trim()
+      .toLowerCase();
     const gradientText = clip === "text" && style.backgroundImage && style.backgroundImage !== "none";
     const shadow = Boolean(style.textShadow && style.textShadow !== "none");
     const stroke = Number.parseFloat(style.webkitTextStrokeWidth || "0") > 0;
     // A transparent fill is blank unless the page drew the glyphs another
-    // way: a gradient clipped to them, a shadow, or a stroke.
-    if ((colorAlpha(paint) ?? 1) <= 0) return !(gradientText || shadow || stroke);
+    // way: a background clipped to them, a shadow, or a stroke.
+    if ((colorAlpha(paint) ?? 1) <= 0) {
+      if (shadow || stroke) return false;
+      const clipped = clippedBackgroundBlanks(style, element);
+      if (clipped !== null) return clipped;
+      return true;
+    }
     if (gradientText || shadow || stroke) return false;
     if (style.backgroundImage && style.backgroundImage !== "none") return false;
     const own = rgbParts(style.backgroundColor);

@@ -8,7 +8,7 @@
  * is still spoken, and so is a circle or an ellipse whose radius was left
  * off. A gradient that is opaque only in the padding is still spoken. A
  * solid background clipped to the glyphs, on the line or on a label, is
- * left unspoken. An object-bounding-box shape that covers the line is left
+ * spoken. An object-bounding-box shape that covers the line is left
  * unspoken when the box is a polygon, a path, or a short rect.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
@@ -427,28 +427,18 @@ export function dec27Scenarios(ctx) {
       fail: `cover ${has(text, "MSKGRDC")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario(
-      "dec27-ink-clip",
-      "Text filled by a solid background clipped to the glyphs is left unspoken",
-      "dec27-ink.html",
-      (text) => ({
-        ok: !has(text, "INKCLIP") && has(text, "INKSTRK") && open(text),
-        pass: "left the clipped fill unspoken and kept the stroke",
-        fail: `clip ${has(text, "INKCLIP")} stroke ${has(text, "INKSTRK")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
-    caseScenario(
-      "dec27-ink-label",
-      "A generated label filled by a solid background clipped to the glyphs is left unspoken",
-      "dec27-ink.html",
-      (text) => ({
-        ok: !has(text, "LABCLIP") && has(text, "HOSTLAB") && has(text, "LABKEEP") && has(text, "INKSTRK") && open(text),
-        pass: "left the clipped label unspoken and kept the host words",
-        fail: `label ${has(text, "LABCLIP")} host ${has(text, "HOSTLAB")} keep ${has(text, "LABKEEP")} stroke ${has(text, "INKSTRK")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
+    caseScenario("dec27-ink-clip", "", "dec27-ink.html", (text) => ({
+      ok: has(text, "INKCLIP") && has(text, "INKSTRK") && open(text),
+      pass: "read the clipped fill and kept the stroke",
+      fail: `clip ${has(text, "INKCLIP")} stroke ${has(text, "INKSTRK")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec27-ink-label", "", "dec27-ink.html", (text) => ({
+      ok: has(text, "LABCLIP") && has(text, "HOSTLAB") && has(text, "LABKEEP") && has(text, "INKSTRK") && open(text),
+      pass: "read the clipped label and kept the host words",
+      fail: `label ${has(text, "LABCLIP")} host ${has(text, "HOSTLAB")} keep ${has(text, "LABKEEP")} stroke ${has(text, "INKSTRK")} open ${open(text)}`,
+      dump: {},
+    })),
     caseScenario("dec27-ink-controls", "", "dec27-ink.html", (text) => ({
       ok: has(text, "INKSTRK") && has(text, "HOSTLAB") && has(text, "LABKEEP") && open(text),
       pass: "kept the stroke and the host words and the open line",

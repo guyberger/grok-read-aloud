@@ -7556,7 +7556,7 @@ describe("clips and masks from the 20261227 fuzz", { skip }, () => {
     }
   });
 
-  test(INK_CLIP_BUG, { todo: true }, async () => {
+  test(INK_CLIP_BUG, async () => {
     const html = `<article><style>${face}
       .ink { color: transparent; -webkit-text-fill-color: transparent; background-color: #141414; -webkit-background-clip: text; background-clip: text; }
     </style>
@@ -7575,7 +7575,7 @@ describe("clips and masks from the 20261227 fuzz", { skip }, () => {
     assert.match(text, /LABKEEP/);
   });
 
-  test(INK_LABEL_BUG, { todo: true }, async () => {
+  test(INK_LABEL_BUG, async () => {
     const html = `<article><style>${face}
       .lab::before { content: " LABCLIP"; color: transparent; -webkit-text-fill-color: transparent; background-color: #141414; -webkit-background-clip: text; background-clip: text; }
     </style>
