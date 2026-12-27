@@ -5,7 +5,7 @@
  * An SVG shape that meets only the padding is still spoken, and so is a
  * text clip or a use that misses the line. An evenodd shape traced twice
  * with an arc is still spoken. An inset that calc() places in the padding
- * is still spoken, and so is a circle or an ellipse whose radius was left
+ * is unspoken, and so is a circle or an ellipse whose radius was left
  * off. A gradient that is opaque only in the padding is still spoken. A
  * solid background clipped to the glyphs, on the line or on a label, is
  * spoken. An object-bounding-box polygon, path, or short rect that covers
@@ -365,45 +365,30 @@ export function dec27Scenarios(ctx) {
       fail: `cover ${has(text, "SHARCCOV")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario(
-      "dec27-calc-inset",
-      "An inset written with calc() that meets only the padding is still read aloud",
-      "dec27-calc.html",
-      (text) => ({
-        ok: has(text, "RECTPAD") && has(text, "XYWHPAD") && has(text, "CALCPAD") && has(text, "CALCCOV") && open(text),
-        pass: "read the calc insets in the padding and kept the covering inset",
-        fail: `rect ${has(text, "RECTPAD")} xywh ${has(text, "XYWHPAD")} calc ${has(text, "CALCPAD")} cover ${has(text, "CALCCOV")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
+    caseScenario("dec27-calc-inset", "", "dec27-calc.html", (text) => ({
+      ok: !has(text, "RECTPAD") && !has(text, "XYWHPAD") && !has(text, "CALCPAD") && has(text, "CALCCOV") && open(text),
+      pass: "left the calc insets in the padding unspoken and kept the covering inset",
+      fail: `rect ${has(text, "RECTPAD")} xywh ${has(text, "XYWHPAD")} calc ${has(text, "CALCPAD")} cover ${has(text, "CALCCOV")} open ${open(text)}`,
+      dump: {},
+    })),
     caseScenario("dec27-calc-controls", "", "dec27-calc.html", (text) => ({
       ok: has(text, "CALCCOV") && open(text),
       pass: "kept the covering calc inset and the open line",
       fail: `cover ${has(text, "CALCCOV")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario(
-      "dec27-circle-at",
-      "A circle with no radius that sits in the padding is still read aloud",
-      "dec27-radius.html",
-      (text) => ({
-        ok: has(text, "CIRAT12") && has(text, "CIRCENT") && open(text),
-        pass: "read the padding circle and kept the covering circle",
-        fail: `pad ${has(text, "CIRAT12")} cover ${has(text, "CIRCENT")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
-    caseScenario(
-      "dec27-ellipse-at",
-      "An ellipse with no radius that sits in the padding is still read aloud",
-      "dec27-radius.html",
-      (text) => ({
-        ok: has(text, "ELPAT12") && has(text, "ELPCENT") && open(text),
-        pass: "read the padding ellipse and kept the covering ellipse",
-        fail: `pad ${has(text, "ELPAT12")} cover ${has(text, "ELPCENT")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
+    caseScenario("dec27-circle-at", "", "dec27-radius.html", (text) => ({
+      ok: !has(text, "CIRAT12") && has(text, "CIRCENT") && open(text),
+      pass: "left the padding circle unspoken and kept the covering circle",
+      fail: `pad ${has(text, "CIRAT12")} cover ${has(text, "CIRCENT")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec27-ellipse-at", "", "dec27-radius.html", (text) => ({
+      ok: !has(text, "ELPAT12") && has(text, "ELPCENT") && open(text),
+      pass: "left the padding ellipse unspoken and kept the covering ellipse",
+      fail: `pad ${has(text, "ELPAT12")} cover ${has(text, "ELPCENT")} open ${open(text)}`,
+      dump: {},
+    })),
     caseScenario("dec27-radius-controls", "", "dec27-radius.html", (text) => ({
       ok: has(text, "CIRCENT") && has(text, "ELPCENT") && open(text),
       pass: "kept the covering circle and ellipse and the open line",

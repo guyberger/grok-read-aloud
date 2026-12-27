@@ -1625,10 +1625,18 @@
    * positive radius centered on the box still covers it. One parked off the
    * box, such as `circle(8px at -400px 10px)`, does not. One that sits in the
    * padding, such as `circle(12px at 12px 12px)` on a padded line, misses the
-   * glyphs the same way. A radius this cannot place is left alone.
+   * glyphs the same way. A radius that was left off is `closest-side`: the
+   * distance from the center to the nearest side, so `circle(at 12px 12px)`
+   * on a padded line is that same padding dot and `circle(at 50% 50%)` still
+   * covers the line. `farthest-side` is the far edge. A radius this cannot
+   * place is left alone.
    */
   function radialHides(value, element, kind) {
     const circle = kind === "circle";
+    const side = circle
+      ? /^circle\(\s*(?:(closest-side|farthest-side)\s+)?(?:at\s+(\S+)(?:\s+(\S+))?)?\s*\)$/i.exec(value.trim())
+      : /^ellipse\(\s*(?:(closest-side|farthest-side)\s+)?(?:at\s+(\S+)(?:\s+(\S+))?)?\s*\)$/i.exec(value.trim());
+    if (side) return sideRadiusHides(side[1], side[2], side[3], element, circle);
     const match = circle
       ? /^circle\(\s*([+-]?[\d.]+)(px|%)(?:\s+at\s+(\S+)(?:\s+(\S+))?)?\s*\)$/i.exec(value.trim())
       : /^ellipse\(\s*([+-]?[\d.]+)(px|%)\s+([+-]?[\d.]+)(px|%)(?:\s+at\s+(\S+)(?:\s+(\S+))?)?\s*\)$/i.exec(value.trim());
@@ -1651,6 +1659,31 @@
   }
 
   /**
+   * A circle or ellipse whose radius is a side of the reference box.
+   *
+   * The omitted radius is `closest-side`. For a circle that is the nearest
+   * of the four sides. For an ellipse each axis uses its own nearest side,
+   * so `ellipse(at 12px 12px)` is a 12 by 12 dot in the padding. The
+   * position that was left off is the center. `farthest-side` uses the far
+   * edge instead. A center this cannot place is left alone.
+   */
+  function sideRadiusHides(keyword, atX, atY, element, circle) {
+    const rect = elementBox(element);
+    if (!rect) return false;
+    const cx = clipAnchor(atX || "center", rect.width);
+    const cy = clipAnchor(atY || "center", rect.height);
+    if (cx === null || cy === null) return false;
+    const far = (keyword || "closest-side").toLowerCase() === "farthest-side";
+    const axis = (here, size) => (far ? Math.max(here, size - here) : Math.min(here, size - here));
+    const hx = axis(cx, rect.width);
+    const hy = axis(cy, rect.height);
+    const rx = circle ? (far ? Math.max(hx, hy) : Math.min(hx, hy)) : hx;
+    const ry = circle ? rx : hy;
+    if (!(rx > 0) || !(ry > 0)) return true;
+    return regionMissesGlyphs(cx - rx, cy - ry, cx + rx, cy + ry, rect);
+  }
+
+  /**
    * Whether an `inset()` leaves no window.
    *
    * The round corner is a radius on that window, not a new one. Stripping
@@ -1660,14 +1693,16 @@
    * offsets eat the border box, which is how `inset(40px)` blanks a line
    * and `inset(4px)` does not. A window that remains on the border box but
    * sits only in the padding, such as `inset(0px 0px 0px 340px)` beside a
-   * narrow line, leaves the glyphs blank.
+   * narrow line, leaves the glyphs blank. `calc(100% - 30px)` is that same
+   * length once the percentage is the reference box: a rect and an xywh
+   * come back from the engine as that inset.
    */
   function insetHides(clipPath, element) {
     const match = /^inset\(\s*([\s\S]*)\)$/i.exec(clipPath.trim());
     if (!match) return false;
     const roundAt = match[1].search(/\sround\b/i);
     const body = (roundAt >= 0 ? match[1].slice(0, roundAt) : match[1]).trim();
-    const parts = body.split(/\s+/).filter(Boolean);
+    const parts = insetEdges(body);
     if (parts.length < 1 || parts.length > 4) return false;
     // A bare `0` computes to `0px`. Percentages close on their own sum.
     const n = parts.map(insetPercent);
@@ -1695,15 +1730,7 @@
     const rightT = parts.length > 1 ? parts[1] : parts[0];
     const bottomT = parts.length > 2 ? parts[2] : parts[0];
     const leftT = parts.length > 3 ? parts[3] : rightT;
-    const along = (token, axis) => {
-      if (/^0([a-z%]+)?$/.test(token)) return 0;
-      if (token.endsWith("%")) {
-        const pct = Number.parseFloat(token);
-        return Number.isFinite(pct) ? (axis * pct) / 100 : null;
-      }
-      if (token.endsWith("px")) return cssPx(token);
-      return null;
-    };
+    const along = (token, axis) => insetLength(token, axis);
     const top = along(topT, boxH);
     const bottom = along(bottomT, boxH);
     const left = along(leftT, boxW);
@@ -3087,6 +3114,86 @@
     }
     if (/^0([a-z]+)?$/.test(part)) return 0;
     return null;
+  }
+
+  /**
+   * The offset arguments of an inset, stopping before `round`.
+   *
+   * A `calc()` is one edge. Splitting it on spaces would turn
+   * `calc(100% - 30px)` into three tokens and leave the window unread.
+   */
+  function insetEdges(body) {
+    const edges = [];
+    const text = String(body);
+    let i = 0;
+    while (i < text.length) {
+      while (i < text.length && /\s/.test(text[i])) i += 1;
+      if (i >= text.length) break;
+      if (/^round\b/i.test(text.slice(i))) break;
+      if (/^calc\(/i.test(text.slice(i))) {
+        const start = i;
+        let depth = 0;
+        for (; i < text.length; i += 1) {
+          if (text[i] === "(") depth += 1;
+          else if (text[i] === ")") {
+            depth -= 1;
+            if (depth === 0) {
+              i += 1;
+              break;
+            }
+          }
+        }
+        edges.push(text.slice(start, i));
+        continue;
+      }
+      const start = i;
+      while (i < text.length && !/\s/.test(text[i])) i += 1;
+      edges.push(text.slice(start, i));
+    }
+    return edges;
+  }
+
+  /**
+   * An inset edge in pixels of one axis.
+   *
+   * A percentage is that fraction of the reference box. `calc()` adds and
+   * subtracts those same lengths, which is how `calc(100% - 30px)` places
+   * an edge 30px in from the far side. Anything else — an em the engine has
+   * not resolved, a nested function — is left alone.
+   */
+  function insetLength(token, axis) {
+    if (!token) return null;
+    if (/^0([a-z%]+)?$/i.test(token)) return 0;
+    const calc = /^calc\(\s*(.+)\s*\)$/i.exec(token);
+    if (calc) return insetCalc(calc[1], axis);
+    if (token.endsWith("%")) {
+      const pct = Number.parseFloat(token);
+      return Number.isFinite(pct) ? (axis * pct) / 100 : null;
+    }
+    if (token.endsWith("px")) return cssPx(token);
+    return null;
+  }
+
+  /** A sum of percentages and pixel lengths. Null when a term is not one. */
+  function insetCalc(body, axis) {
+    const parts = String(body).match(/[+-]?[^+-]+/g);
+    if (!parts || !parts.length) return null;
+    let total = 0;
+    for (const raw of parts) {
+      const part = raw.trim();
+      if (!part) continue;
+      const sign = part.startsWith("-") ? -1 : 1;
+      const term = part.replace(/^[+-]\s*/, "").trim();
+      let value = null;
+      if (/^0([a-z%]+)?$/i.test(term)) value = 0;
+      else if (term.endsWith("%")) {
+        const pct = Number.parseFloat(term);
+        value = Number.isFinite(pct) ? (axis * pct) / 100 : null;
+      } else if (term.endsWith("px")) value = cssPx(term);
+      if (value === null || !Number.isFinite(value)) return null;
+      total += sign * value;
+    }
+    return total;
   }
 
   /** Whether overflow on an axis is a scrollport the reader can move. */
