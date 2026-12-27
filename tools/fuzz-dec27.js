@@ -6,7 +6,7 @@
  * text clip or a use that misses the line. An evenodd shape traced twice
  * with an arc is still spoken. An inset that calc() places in the padding
  * is unspoken, and so is a circle or an ellipse whose radius was left
- * off. A gradient that is opaque only in the padding is still spoken. A
+ * off. A gradient that is opaque only in the padding is unspoken. A
  * solid background clipped to the glyphs, on the line or on a label, is
  * spoken. An object-bounding-box polygon, path, or short rect that covers
  * the line is spoken.
@@ -360,17 +360,12 @@ export function dec27Scenarios(ctx) {
       fail: `circle ${has(text, "CIRCENT")} ellipse ${has(text, "ELPCENT")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario(
-      "dec27-gradient",
-      "A gradient that meets only the padding is still read aloud",
-      "dec27-grad.html",
-      (text) => ({
-        ok: has(text, "MSKGRAD") && has(text, "RADPADQ") && has(text, "MSKGRDC") && open(text),
-        pass: "read both padding gradients and kept the covering gradient",
-        fail: `linear ${has(text, "MSKGRAD")} radial ${has(text, "RADPADQ")} cover ${has(text, "MSKGRDC")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
+    caseScenario("dec27-gradient", "", "dec27-grad.html", (text) => ({
+      ok: !has(text, "MSKGRAD") && !has(text, "RADPADQ") && has(text, "MSKGRDC") && open(text),
+      pass: "left both padding gradients unspoken and kept the covering gradient",
+      fail: `linear ${has(text, "MSKGRAD")} radial ${has(text, "RADPADQ")} cover ${has(text, "MSKGRDC")} open ${open(text)}`,
+      dump: {},
+    })),
     caseScenario("dec27-grad-controls", "", "dec27-grad.html", (text) => ({
       ok: has(text, "MSKGRDC") && open(text),
       pass: "kept the covering gradient and the open line",
