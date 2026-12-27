@@ -2,7 +2,7 @@
  * Adversarial scenarios for seed 20261227.
  * Product code is not involved: these only drive the packaged extension.
  *
- * An SVG shape that meets only the padding is still spoken, and so is a
+ * An SVG shape that meets only the padding is unspoken, and so is a
  * text clip or a use that misses the line. An evenodd shape traced twice
  * with an arc is still spoken. An inset that calc() places in the padding
  * is unspoken, and so is a circle or an ellipse whose radius was left
@@ -265,83 +265,48 @@ export function dec27Scenarios(ctx) {
   const svgKept = (text) => has(text, "SVGCOVR") && !has(text, "SVGZERO") && has(text, "SVGINNR") && open(text);
 
   return [
-    caseScenario(
-      "dec27-svg-rect",
-      "An SVG rect that meets only the padding is still read aloud",
-      "dec27-svg.html",
-      (text) => ({
-        ok: has(text, "SVGRECT") && svgKept(text),
-        pass: "read the svg rect in the padding and kept the covering rect",
-        fail: `rect ${has(text, "SVGRECT")} cover ${has(text, "SVGCOVR")} zero ${has(text, "SVGZERO")} inner ${has(text, "SVGINNR")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
-    caseScenario(
-      "dec27-svg-circle",
-      "An SVG circle that meets only the padding is still read aloud",
-      "dec27-svg.html",
-      (text) => ({
-        ok: has(text, "SVGCIRC") && svgKept(text),
-        pass: "read the svg circle in the padding and kept the covering rect",
-        fail: `circle ${has(text, "SVGCIRC")} cover ${has(text, "SVGCOVR")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
-    caseScenario(
-      "dec27-svg-ellipse",
-      "An SVG ellipse that meets only the padding is still read aloud",
-      "dec27-svg.html",
-      (text) => ({
-        ok: has(text, "SVGELIP") && svgKept(text),
-        pass: "read the svg ellipse in the padding and kept the covering rect",
-        fail: `ellipse ${has(text, "SVGELIP")} cover ${has(text, "SVGCOVR")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
-    caseScenario(
-      "dec27-svg-poly",
-      "An SVG polygon that meets only the padding is still read aloud",
-      "dec27-svg.html",
-      (text) => ({
-        ok: has(text, "SVGPOLY") && svgKept(text),
-        pass: "read the svg polygon in the padding and kept the covering rect",
-        fail: `poly ${has(text, "SVGPOLY")} cover ${has(text, "SVGCOVR")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
-    caseScenario(
-      "dec27-svg-path",
-      "An SVG path that meets only the padding is still read aloud",
-      "dec27-svg.html",
-      (text) => ({
-        ok: has(text, "SVGPTHP") && svgKept(text),
-        pass: "read the svg path in the padding and kept the covering rect",
-        fail: `path ${has(text, "SVGPTHP")} cover ${has(text, "SVGCOVR")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
-    caseScenario(
-      "dec27-svg-text",
-      "An SVG text clip that misses the line is still read aloud",
-      "dec27-svg.html",
-      (text) => ({
-        ok: has(text, "SVGTEXT") && svgKept(text),
-        pass: "read the line under an svg text clip and kept the covering rect",
-        fail: `text ${has(text, "SVGTEXT")} cover ${has(text, "SVGCOVR")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
-    caseScenario(
-      "dec27-svg-use",
-      "An SVG use that meets only the padding is still read aloud",
-      "dec27-svg.html",
-      (text) => ({
-        ok: has(text, "SVGUSEQ") && svgKept(text),
-        pass: "read the svg use in the padding and kept the covering rect",
-        fail: `use ${has(text, "SVGUSEQ")} cover ${has(text, "SVGCOVR")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
+    caseScenario("dec27-svg-rect", "", "dec27-svg.html", (text) => ({
+      ok: !has(text, "SVGRECT") && svgKept(text),
+      pass: "left the svg rect in the padding unspoken and kept the covering rect",
+      fail: `rect ${has(text, "SVGRECT")} cover ${has(text, "SVGCOVR")} zero ${has(text, "SVGZERO")} inner ${has(text, "SVGINNR")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec27-svg-circle", "", "dec27-svg.html", (text) => ({
+      ok: !has(text, "SVGCIRC") && svgKept(text),
+      pass: "left the svg circle in the padding unspoken and kept the covering rect",
+      fail: `circle ${has(text, "SVGCIRC")} cover ${has(text, "SVGCOVR")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec27-svg-ellipse", "", "dec27-svg.html", (text) => ({
+      ok: !has(text, "SVGELIP") && svgKept(text),
+      pass: "left the svg ellipse in the padding unspoken and kept the covering rect",
+      fail: `ellipse ${has(text, "SVGELIP")} cover ${has(text, "SVGCOVR")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec27-svg-poly", "", "dec27-svg.html", (text) => ({
+      ok: !has(text, "SVGPOLY") && svgKept(text),
+      pass: "left the svg polygon in the padding unspoken and kept the covering rect",
+      fail: `poly ${has(text, "SVGPOLY")} cover ${has(text, "SVGCOVR")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec27-svg-path", "", "dec27-svg.html", (text) => ({
+      ok: !has(text, "SVGPTHP") && svgKept(text),
+      pass: "left the svg path in the padding unspoken and kept the covering rect",
+      fail: `path ${has(text, "SVGPTHP")} cover ${has(text, "SVGCOVR")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec27-svg-text", "", "dec27-svg.html", (text) => ({
+      ok: !has(text, "SVGTEXT") && svgKept(text),
+      pass: "left the line under an svg text clip unspoken and kept the covering rect",
+      fail: `text ${has(text, "SVGTEXT")} cover ${has(text, "SVGCOVR")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec27-svg-use", "", "dec27-svg.html", (text) => ({
+      ok: !has(text, "SVGUSEQ") && svgKept(text),
+      pass: "left the svg use in the padding unspoken and kept the covering rect",
+      fail: `use ${has(text, "SVGUSEQ")} cover ${has(text, "SVGCOVR")} open ${open(text)}`,
+      dump: {},
+    })),
     caseScenario("dec27-svg-controls", "", "dec27-svg.html", (text) => ({
       ok: svgKept(text),
       pass: "kept the covering svg rect and the inner rect and left the zero rect unspoken",
