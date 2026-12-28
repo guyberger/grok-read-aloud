@@ -2403,7 +2403,9 @@
    * positive radius centered on the box still covers it. One parked off the
    * box, such as `circle(8px at -400px 10px)`, does not. One that sits in the
    * padding, such as `circle(12px at 12px 12px)` on a padded line, misses the
-   * glyphs the same way. A radius that was left off is `closest-side`: the
+   * glyphs the same way. The disk is what gets asked, so a circle whose
+   * square reaches the line and whose curve does not still paints nothing.
+   * A radius that was left off is `closest-side`: the
    * distance from the center to the nearest side, so `circle(at 12px 12px)`
    * on a padded line is that same padding dot and `circle(at 50% 50%)` still
    * covers the line. `farthest-side` is the far edge. A radius this cannot
@@ -2433,7 +2435,25 @@
     const cx = clipAnchor(atX, rect.width);
     const cy = clipAnchor(atY || "center", rect.height);
     if (cx === null || cy === null || rxPx === null || ryPx === null) return false;
-    return regionMissesGlyphs(cx - rxPx, cy - ryPx, cx + rxPx, cy + ryPx, rect);
+    return radialDiskMisses(cx, cy, rxPx, ryPx, rect);
+  }
+
+  /**
+   * Whether a circle or an ellipse misses the glyphs.
+   *
+   * The square around the disk is larger than the disk. A corner of that
+   * square can enter the line while every glyph stays outside the curve.
+   * The closest point of the glyph box decides: farther than the radius
+   * means the curve never arrives.
+   */
+  function radialDiskMisses(cx, cy, rx, ry, rect) {
+    const glyphs = glyphSpan(rect);
+    const box = glyphs
+      ? { x0: glyphs.left, y0: glyphs.top, x1: glyphs.right, y1: glyphs.bottom }
+      : { x0: 0, y0: 0, x1: rect.width, y1: rect.height };
+    const range = ellipseRange(cx, cy, rx, ry, box);
+    if (!range) return false;
+    return range.min > 1 + 0.5 / Math.max(rx, ry);
   }
 
   /**
@@ -2458,7 +2478,7 @@
     const rx = circle ? (far ? Math.max(hx, hy) : Math.min(hx, hy)) : hx;
     const ry = circle ? rx : hy;
     if (!(rx > 0) || !(ry > 0)) return true;
-    return regionMissesGlyphs(cx - rx, cy - ry, cx + rx, cy + ry, rect);
+    return radialDiskMisses(cx, cy, rx, ry, rect);
   }
 
   /**
@@ -2640,7 +2660,8 @@
     let maxX = x;
     let minY = y;
     let maxY = y;
-    // An arc is still decided by the bow's bounds. A cubic joins the outline.
+    // A nonzero arc is decided by the bow's bounds. An evenodd arc stays on
+    // the outline, so a shape traced twice can cancel.
     let curved = false;
     const rings = [];
     let ring = [[x, y]];
@@ -2822,15 +2843,19 @@
         break;
       }
       // A zero radius is the line between the endpoints. A real arc is the
-      // bow of the sweep that was asked for. The bow's bounds decide, the
-      // same way a path arc's extent does when the sweep cannot be a ring.
+      // bow of the sweep, and the bow joins the outline. Evenodd can then
+      // cancel a shape traced twice, and a single bow that covers the line
+      // stays.
       if (Math.abs(radius.n) > 1e-6 || Math.abs(radiusY.n) > 1e-6) {
-        curved = true;
-        ring = null;
         markArcExtent(x, y, radius.n, radiusY.n, phi, large, sweep, next.x, next.y, markBox);
         const piece = arcShoelace(x, y, radius.n, radiusY.n, phi, large, sweep, next.x, next.y);
         if (piece === null) lineTo(next.x, next.y);
-        else {
+        else if (rule === "evenodd") {
+          area += piece;
+          bendTo(arcSamples(x, y, radius.n, radiusY.n, phi, large, sweep, next.x, next.y));
+        } else {
+          curved = true;
+          ring = null;
           area += piece;
           x = next.x;
           y = next.y;
