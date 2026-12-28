@@ -2996,19 +2996,22 @@
   /**
    * Whether every shape under `node` misses `element`.
    *
-   * A group is empty when its children are. An empty `<clipPath>` is left
-   * alone: there is nothing to measure, and the clip is not a point.
+   * A `<g>` or an `<a>` paints nothing into a CSS clip. The engine does not
+   * draw those children, so the group misses even when a shape inside it
+   * would cover the line. An empty `<clipPath>` is left alone: there is
+   * nothing to measure, and the clip is not a point.
    */
   function svgClipEmpty(node, element) {
     const tag = (node.localName || "").toLowerCase();
-    if (tag === "clippath" || tag === "g" || tag === "a") {
+    if (tag === "g" || tag === "a") return true;
+    if (tag === "clippath") {
       const kids = [];
       for (const child of node.children) {
         const name = (child.localName || "").toLowerCase();
         if (name === "title" || name === "desc" || name === "metadata") continue;
         kids.push(child);
       }
-      if (!kids.length) return tag !== "clippath";
+      if (!kids.length) return false;
       for (const child of kids) {
         if (!svgClipEmpty(child, element)) return false;
       }
@@ -3084,16 +3087,18 @@
   }
 
   /**
-   * Transform list from `node` out to the clipPath, in user space.
+   * Transform list from `node` out through the clipPath, in user space.
    *
-   * Each matrix is the shape's own transform, not the transform to the
-   * screen. An empty list is the identity. Null means a transform this
+   * The clip paints the shape's own transform and then the transform on the
+   * `<clipPath>`. Each matrix is that local transform, not the transform to
+   * the screen. An empty list is the identity. Null means a transform this
    * cannot read, and the caller leaves the shape to the box test.
    */
   function svgUserMatrices(node) {
     const matrices = [];
     let current = node;
-    while (current && (current.localName || "").toLowerCase() !== "clippath") {
+    while (current) {
+      const tag = (current.localName || "").toLowerCase();
       const list = current.transform && current.transform.baseVal;
       if (list && list.numberOfItems > 0) {
         for (let i = 0; i < list.numberOfItems; i += 1) {
@@ -3107,6 +3112,7 @@
           matrices.push(matrix);
         }
       }
+      if (tag === "clippath") break;
       current = current.parentElement;
     }
     return matrices;

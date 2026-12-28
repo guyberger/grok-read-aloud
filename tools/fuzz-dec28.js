@@ -5,12 +5,12 @@
  * A clear gap between two opaque bands stays unspoken, and so does a disk
  * whose square meets the glyphs, a circle clip with that same square, a ring
  * judged by its outer radius, a conic wedge, an angled band, and an ellipse
- * that meet only the padding. A clipPath transform
- * is ignored, so a path moved onto the line is skipped and a path moved off
- * it is still spoken. A transformed group is trusted while the line is
- * blank. A background image that misses the glyphs is still spoken, on the
- * line and on a label. A closed disclosure and a closed popover stay
- * unspoken. A covering control beside each case still has to pass.
+ * that meet only the padding. A path moved onto the glyphs by a clipPath
+ * transform is spoken, and a path moved off the line is not. A path inside
+ * a group paints no clip, so the line stays unspoken. A background image
+ * that misses the glyphs is still spoken, on the line and on a label. A
+ * closed disclosure and a closed popover stay unspoken. A covering control
+ * beside each case still has to pass.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -300,9 +300,6 @@ export function dec28Scenarios(ctx) {
 
   const open = (text) => has(text, "PADOPEN");
 
-  const SHIFT_ON_BUG = "A path moved onto the line by a clipPath transform is left unspoken";
-  const SHIFT_OFF_BUG = "A path moved off the line by a clipPath transform is still read aloud";
-  const GROUP_BUG = "A path inside a transformed clip group is still read when the line is blank";
   const CHIP_BUG = "A background image clipped to the glyphs is still read when the image misses them";
   const CHIP_LABEL_BUG = "A generated label whose background image misses the glyphs is still read aloud";
 
@@ -385,21 +382,21 @@ export function dec28Scenarios(ctx) {
       fail: `keep ${has(text, "ELLKEEP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("dec28-shift-on", SHIFT_ON_BUG, "dec28-shift.html", (text) => ({
-      ok: !has(text, "SHFPTH") && has(text, "SHFCOVR") && !has(text, "SHFBARE") && open(text),
-      pass: "left the path that the clipPath transform moved onto the line unspoken",
+    caseScenario("dec28-shift-on", "", "dec28-shift.html", (text) => ({
+      ok: has(text, "SHFPTH") && has(text, "SHFCOVR") && !has(text, "SHFBARE") && open(text),
+      pass: "read the path the clipPath transform moved onto the line",
       fail: `onto ${has(text, "SHFPTH")} cover ${has(text, "SHFCOVR")} bare ${has(text, "SHFBARE")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("dec28-shift-off", SHIFT_OFF_BUG, "dec28-shift.html", (text) => ({
-      ok: has(text, "SHFOFF") && has(text, "SHFCOVR") && open(text),
-      pass: "read the path that the clipPath transform moved off the line",
+    caseScenario("dec28-shift-off", "", "dec28-shift.html", (text) => ({
+      ok: !has(text, "SHFOFF") && has(text, "SHFCOVR") && open(text),
+      pass: "left the path the clipPath transform moved off the line unspoken",
       fail: `away ${has(text, "SHFOFF")} cover ${has(text, "SHFCOVR")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("dec28-group", GROUP_BUG, "dec28-shift.html", (text) => ({
-      ok: has(text, "GRPKEEP") && !has(text, "SHFBARE") && has(text, "SHFCOVR") && open(text),
-      pass: "read the grouped path while the line stayed blank",
+    caseScenario("dec28-group", "", "dec28-shift.html", (text) => ({
+      ok: !has(text, "GRPKEEP") && !has(text, "SHFBARE") && has(text, "SHFCOVR") && open(text),
+      pass: "left the grouped path unspoken while the line stayed blank",
       fail: `group ${has(text, "GRPKEEP")} bare ${has(text, "SHFBARE")} cover ${has(text, "SHFCOVR")} open ${open(text)}`,
       dump: {},
     })),
