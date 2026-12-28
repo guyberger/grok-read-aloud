@@ -7707,21 +7707,21 @@ describe("clips and masks from the 20261228 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.equal(text.includes("ELLPADQ"), false, text.slice(0, 240));
   });
 
-  test(SHIFT_ON_BUG, { todo: true }, async () => {
+  test(SHIFT_ON_BUG, async () => {
     const html = `<article><style>${face} .onto { ${pad} clip-path: url(#onto); }</style>
       <svg width="0" height="0" style="position:absolute"><clipPath id="onto" transform="translate(60, 56)"><path d="M 0 0 H 200 V 28 H 0 Z"/></clipPath></svg>
       <p class="onto">SHFPTH a shifted path covers this line.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.match(text, /SHFPTH/);
   });
 
-  test(SHIFT_OFF_BUG, { todo: true }, async () => {
+  test(SHIFT_OFF_BUG, async () => {
     const html = `<article><style>${face} .away { width: 520px; clip-path: url(#away); }</style>
       <svg width="0" height="0" style="position:absolute"><clipPath id="away" transform="translate(0, -240)"><path d="M 0 0 H 640 V 160 H 0 Z"/></clipPath></svg>
       <p class="away">SHFOFF a shifted path misses this line.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("SHFOFF"), false, text.slice(0, 240));
   });
 
-  test(GROUP_BUG, { todo: true }, async () => {
+  test(GROUP_BUG, async () => {
     const html = `<article><style>${face} .group { ${pad} clip-path: url(#group); }</style>
       <svg width="0" height="0" style="position:absolute"><clipPath id="group"><g transform="translate(60, 56)"><path d="M 0 0 H 200 V 28 H 0 Z"/></g></clipPath></svg>
       <p class="group">GRPKEEP a grouped shift covers this line.</p><p>${SLOT_PAD}</p></article>`;
