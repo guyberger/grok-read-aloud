@@ -2,15 +2,15 @@
  * Adversarial scenarios for seed 20261228.
  * Product code is not involved: these only drive the packaged extension.
  *
- * A gradient that is opaque in two padding bands and clear over the glyphs
- * is still spoken. A radial disk is judged by its square, so a circle whose
- * square meets the glyphs and whose disk does not is still spoken, as a
- * mask and as a circle clip. A ring is judged by its outer radius. A conic,
- * an angled band, and an ellipse that meet only the padding are still
- * spoken. A transform on a clipPath is ignored, and a transformed group
- * inside a clip is trusted. A background image clipped to the glyphs is
- * unspoken when that image misses them. A closed disclosure and a closed
- * popover stay unspoken.
+ * A clear gap between two opaque bands is still spoken, and so is a disk
+ * whose square meets the glyphs, a circle clip with that same square, and
+ * a ring judged by its outer radius. A conic, an angled band, and an
+ * ellipse that meet only the padding are still spoken. A clipPath transform
+ * is ignored, so a path moved onto the line is skipped and a path moved off
+ * it is still spoken. A transformed group is trusted while the line is
+ * blank. A background image that misses the glyphs is still spoken, on the
+ * line and on a label. A closed disclosure and a closed popover stay
+ * unspoken. A covering control beside each case still has to pass.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
