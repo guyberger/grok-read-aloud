@@ -3,9 +3,9 @@
  * Product code is not involved: these only drive the packaged extension.
  *
  * A clear gap between two opaque bands stays unspoken, and so does a disk
- * whose square meets the glyphs, a ring judged by its outer radius, a conic
- * wedge, an angled band, and an ellipse that meet only the padding. A circle
- * clip with that same square is still spoken. A clipPath transform
+ * whose square meets the glyphs, a circle clip with that same square, a ring
+ * judged by its outer radius, a conic wedge, an angled band, and an ellipse
+ * that meet only the padding. A clipPath transform
  * is ignored, so a path moved onto the line is skipped and a path moved off
  * it is still spoken. A transformed group is trusted while the line is
  * blank. A background image that misses the glyphs is still spoken, on the
@@ -300,7 +300,6 @@ export function dec28Scenarios(ctx) {
 
   const open = (text) => has(text, "PADOPEN");
 
-  const CIRCLE_BUG = "A circle clip that misses the glyphs is still read aloud";
   const SHIFT_ON_BUG = "A path moved onto the line by a clipPath transform is left unspoken";
   const SHIFT_OFF_BUG = "A path moved off the line by a clipPath transform is still read aloud";
   const GROUP_BUG = "A path inside a transformed clip group is still read when the line is blank";
@@ -326,9 +325,9 @@ export function dec28Scenarios(ctx) {
       fail: `mask ${has(text, "SQRADQ")} keep ${has(text, "SQRKEP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("dec28-disk-clip", CIRCLE_BUG, "dec28-disk.html", (text) => ({
-      ok: has(text, "CLIP46Q") && has(text, "CLIPKEP") && open(text),
-      pass: "read the circle clip that misses the glyphs and kept the covering circle",
+    caseScenario("dec28-disk-clip", "", "dec28-disk.html", (text) => ({
+      ok: !has(text, "CLIP46Q") && has(text, "CLIPKEP") && open(text),
+      pass: "left the circle clip that misses the glyphs unspoken and kept the covering circle",
       fail: `clip ${has(text, "CLIP46Q")} keep ${has(text, "CLIPKEP")} open ${open(text)}`,
       dump: {},
     })),

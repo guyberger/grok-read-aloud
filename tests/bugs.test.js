@@ -7505,7 +7505,7 @@ describe("clips and masks from the 20261227 fuzz", { skip }, () => {
     }
   });
 
-  test(SHAPE_ARC_BUG, { todo: true }, async () => {
+  test(SHAPE_ARC_BUG, async () => {
     const html = `<article><style>${face}
       .bow { width: 440px; clip-path: shape(evenodd from 0px 8px, line to 420px 8px, arc to 420px 40px of 50px, line to 0px 40px, arc to 0px 8px of 50px, close, move to 0px 8px, line to 420px 8px, arc to 420px 40px of 50px, line to 0px 40px, arc to 0px 8px of 50px, close); }
     </style>
@@ -7677,7 +7677,7 @@ describe("clips and masks from the 20261228 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.equal(text.includes("SQRADQ"), false, text.slice(0, 240));
   });
 
-  test(CIRCLE_BUG, { todo: true }, async () => {
+  test(CIRCLE_BUG, async () => {
     const html = `<article><style>${face} .clip { ${pad} clip-path: circle(46px at 10px 10px); }</style>
       <p class="clip">CLIP46Q a circle clip misses this line.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("CLIP46Q"), false, text.slice(0, 240));

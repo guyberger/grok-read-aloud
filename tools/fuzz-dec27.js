@@ -313,17 +313,12 @@ export function dec27Scenarios(ctx) {
       fail: `cover ${has(text, "SVGCOVR")} zero ${has(text, "SVGZERO")} inner ${has(text, "SVGINNR")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario(
-      "dec27-shape-arc",
-      "An evenodd shape traced twice with an arc is still read aloud",
-      "dec27-arc.html",
-      (text) => ({
-        ok: has(text, "SHARCDB") && has(text, "SHARCCOV") && open(text),
-        pass: "read the doubled arc and kept the covering arc",
-        fail: `double ${has(text, "SHARCDB")} cover ${has(text, "SHARCCOV")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
+    caseScenario("dec27-shape-arc", "", "dec27-arc.html", (text) => ({
+      ok: !has(text, "SHARCDB") && has(text, "SHARCCOV") && open(text),
+      pass: "left the doubled arc unspoken and kept the covering arc",
+      fail: `double ${has(text, "SHARCDB")} cover ${has(text, "SHARCCOV")} open ${open(text)}`,
+      dump: {},
+    })),
     caseScenario("dec27-arc-controls", "", "dec27-arc.html", (text) => ({
       ok: has(text, "SHARCCOV") && open(text),
       pass: "kept the covering shape arc and the open line",
