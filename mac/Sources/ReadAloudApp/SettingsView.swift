@@ -202,6 +202,10 @@ private struct HotkeyCapture: NSViewRepresentable {
 enum SettingsWindow {
     private static var window: NSWindow?
 
+    static var isVisible: Bool {
+        window?.isVisible == true
+    }
+
     static func show(model: AppModel) {
         if window == nil {
             let host = NSHostingController(rootView: SettingsView().environmentObject(model))

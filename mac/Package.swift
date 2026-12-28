@@ -17,13 +17,24 @@ let package = Package(
                 .linkedFramework("JavaScriptCore"),
             ]
         ),
+        .target(
+            name: "ReadAloudAudioProbe",
+            publicHeadersPath: "include",
+            linkerSettings: [
+                .linkedFramework("AVFoundation"),
+            ]
+        ),
         .testTarget(
             name: "ReadAloudCoreTests",
             dependencies: ["ReadAloudCore"]
         ),
+        .testTarget(
+            name: "ReadAloudAppTests",
+            dependencies: ["ReadAloudApp", "ReadAloudAudioProbe"]
+        ),
         .executableTarget(
             name: "ReadAloudApp",
-            dependencies: ["ReadAloudCore"],
+            dependencies: ["ReadAloudCore", "ReadAloudAudioProbe"],
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("AVFoundation"),

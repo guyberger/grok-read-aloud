@@ -97,6 +97,9 @@ final class AppModel: ObservableObject {
         player.onEnded = { [weak self] in
             self?.chunkEnded()
         }
+        player.onFailure = { [weak self] error in
+            self?.reportPlaybackFailure(error)
+        }
         player.setRate(rate)
         let readPress: @Sendable () -> Void = {
             Task { @MainActor in
@@ -396,6 +399,37 @@ final class AppModel: ObservableObject {
         SettingsWindow.show(model: self)
     }
 
+    /// A relaunch of an app that is already running. The menu bar opens when
+    /// its status item can take a click. Otherwise the floating panel (when a
+    /// read is up) or settings is brought forward.
+    func handleReopen(hasVisibleWindows: Bool) {
+        let panelUp = miniPlayer.isOnScreen || panel.isVisible
+        var request = AppReopen.request(
+            hasVisibleWindows: hasVisibleWindows,
+            panelVisible: panelUp,
+            settingsVisible: SettingsWindow.isVisible,
+            menuBarReachable: MenuBarOpener.isReachable()
+        )
+        if request.activate {
+            NSApp.activate()
+        }
+        if request.openMenuBar {
+            if MenuBarOpener.open() {
+                return
+            }
+            request = AppReopen.afterMenuBarMiss()
+        }
+        if request.showPanel {
+            if panel.isVisible {
+                miniPlayer.setVisible(true, model: self)
+            }
+            miniPlayer.bringForward()
+        }
+        if request.showSettings {
+            openSettings()
+        }
+    }
+
     func requestAccessibility() {
         AccessibilityExtractor.promptForAccess()
         accessibilityTrusted = AccessibilityExtractor.isTrusted()
@@ -587,6 +621,25 @@ final class AppModel: ObservableObject {
             }
             SafeLog.error(queue.errorMessage, secrets: [secret])
         }
+    }
+
+    /// A rate change, a seek, or a device change failed after audio had
+    /// already started. `play` reports through `startAudio` instead.
+    private func reportPlaybackFailure(_ error: Error) {
+        let secret = credential() ?? ""
+        let effect = queue.fail(
+            index: queue.index,
+            requestSession: queue.session,
+            message: error.localizedDescription,
+            secrets: [secret]
+        )
+        player.stop()
+        loadedIndex = nil
+        publish()
+        if effect.accepted {
+            message = queue.errorMessage
+        }
+        SafeLog.error(queue.errorMessage, secrets: [secret])
     }
 
     private func fetch(_ indexes: [Int]) {

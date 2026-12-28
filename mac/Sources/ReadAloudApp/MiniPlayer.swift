@@ -58,9 +58,11 @@ struct MiniPlayerView: View {
         .onChange(of: showCard) { _, _ in reportHeight() }
     }
 
-    /// SwiftUI is already on the main actor here. A `Task` hop was late, and
-    /// `animator().setFrame` on this borderless panel never committed, so the
-    /// window stayed 44pt while the card changed.
+    /// The height is recorded here and applied on the next main-queue turn.
+    /// `setFrame` inside this preference pass calls `layoutSubtreeIfNeeded`
+    /// on the hosting view while AppKit is already laying it out. The panel
+    /// still moves by `setFrame` directly: `animator().setFrame` on this
+    /// borderless panel never committed, so the window stayed 44pt.
     private func reportHeight() {
         let extra = DockLayout.resolvedExtension(extensionHeight, expanded: showCard)
         let height = DockLayout.chrome(expanded: showCard, extensionHeight: extra).height
@@ -382,6 +384,17 @@ final class MiniPlayerController {
         ))
     }
 
+    var isOnScreen: Bool {
+        panel?.isVisible == true
+    }
+
+    /// Brings the floating panel forward. A relaunch has no window of its own.
+    func bringForward() {
+        guard let panel else { return }
+        panel.orderFrontRegardless()
+        NSApp.activate()
+    }
+
     func setVisible(_ visible: Bool, model: AppModel) {
         keys.isVisible = visible
         if !visible {
@@ -453,7 +466,8 @@ final class MiniPlayerController {
         return panel
     }
 
-    /// SwiftUI reports the height it laid out. Apply it on the main actor.
+    /// SwiftUI reports the height it laid out. The frame is applied on the
+    /// next main-queue turn, outside the layout pass that reported it.
     /// The live frame is what matters: `animator().setFrame` on a borderless
     /// non-key panel drops the change and the next call used to treat it as done.
     func noteContentHeight(_ height: CGFloat) {
@@ -461,10 +475,27 @@ final class MiniPlayerController {
             ? max(CGFloat(PanelMetrics.pillHeight), height)
             : CGFloat(PanelMetrics.pillHeight)
         contentHeight = next
+        guard panel?.isVisible == true else { return }
+        scheduleFrameUpdate()
+    }
+
+    private var frameUpdateScheduled = false
+
+    private func scheduleFrameUpdate() {
+        guard !frameUpdateScheduled else { return }
+        frameUpdateScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.frameUpdateScheduled = false
+            self.applyScheduledFrame()
+        }
+    }
+
+    private func applyScheduledFrame() {
         guard let panel, panel.isVisible else { return }
-        guard DockPin.needsFrameChange(frameHeight: Double(panel.frame.height), targetHeight: Double(next))
+        guard DockPin.needsFrameChange(frameHeight: Double(panel.frame.height), targetHeight: Double(contentHeight))
             || abs(panel.frame.width - CGFloat(PanelMetrics.width)) > 1 else { return }
-        let jump = abs(panel.frame.height - next) > 8
+        let jump = abs(panel.frame.height - contentHeight) > 8
         fit(panel, animated: positioned && jump)
     }
 
