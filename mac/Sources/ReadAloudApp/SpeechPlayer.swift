@@ -1,5 +1,8 @@
+import AppKit
 import AVFoundation
+import CoreAudio
 import Foundation
+import ReadAloudAudioProbe
 import ReadAloudCore
 
 /// Plays one chunk with the pitch held still.
@@ -7,12 +10,21 @@ import ReadAloudCore
 /// The mp3 is decoded to mono floats and time-stretched by the shared reading
 /// engine, then played at 1×. A playback rate, or a time-pitch unit, would
 /// move the voice. The listener's speed is only the stretch.
+///
+/// The player node is created detached. `lastRenderTime` raises an
+/// NSException until `connect` attaches it, and Swift cannot catch that, so
+/// the render clock is read only after the node is in the engine and the
+/// engine is running. A device change or a wake stops the engine and drops
+/// the graph; playback is rebuilt from the last fraction instead of touching
+/// a detached node.
 @MainActor
 final class SpeechPlayer {
     var onEnded: (@MainActor () -> Void)?
+    var onFailure: (@MainActor (Error) -> Void)?
 
     private let engine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
+    private let observers = AudioObserverBag()
     private var connectedFormat: AVAudioFormat?
     private var source: PCM?
     private var stretched: [Float]?
@@ -28,30 +40,61 @@ final class SpeechPlayer {
     /// A sample from that same quantum is the buffer from before the seek.
     private var renderBaselineHost: UInt64?
     private var playbackSampleRate = 0.0
+    /// The listener asked for sound. Pause and stop clear it. A device change
+    /// restarts only while this is set, so a paused read stays paused.
+    private var playingIntent = false
+    private var recovering = false
 
     private struct PCM {
         var samples: [Float]
         var sampleRate: Double
     }
 
+    init() {
+        let config = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.recoverFromOutputChange()
+            }
+        }
+        observers.add(NotificationCenter.default, config)
+        let wake = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.recoverFromWake()
+            }
+        }
+        observers.add(NSWorkspace.shared.notificationCenter, wake)
+    }
+
     func setRate(_ rate: Double) {
         let next = PlaybackQueue.clampRate(rate)
         let position = fraction
-        let playing = playerNode.isPlaying
+        let playing = nodeIsPlaying
         self.rate = next
         guard let source else { return }
-        guard let rendered = try? ReadingEngine.shared.stretch(
-            samples: source.samples,
-            rate: next,
-            sampleRate: source.sampleRate
-        ) else { return }
-        stretched = rendered
-        try? schedule(rendered, sampleRate: source.sampleRate, fromFraction: position, play: playing)
+        do {
+            let rendered = try ReadingEngine.shared.stretch(
+                samples: source.samples,
+                rate: next,
+                sampleRate: source.sampleRate
+            )
+            stretched = rendered
+            try schedule(rendered, sampleRate: source.sampleRate, fromFraction: position, play: playing)
+        } catch {
+            onFailure?(error)
+        }
     }
 
     /// The stretched buffer is in the player, so a scrub can land in it.
     var hasListeningAudio: Bool {
-        stretched != nil && spokenFrames > 0
+        stretched != nil && spokenFrames > 0 && nodeAttached
     }
 
     /// Listening length of the buffer now scheduled, after the lead-in and the stretch.
@@ -63,7 +106,12 @@ final class SpeechPlayer {
     /// Moves within the chunk already stretched at the current rate. Pitch does not change.
     func seek(to fraction: Double) {
         guard let source, let stretched else { return }
-        try? schedule(stretched, sampleRate: source.sampleRate, fromFraction: fraction, play: playerNode.isPlaying)
+        let playing = nodeIsPlaying
+        do {
+            try schedule(stretched, sampleRate: source.sampleRate, fromFraction: fraction, play: playing)
+        } catch {
+            onFailure?(error)
+        }
     }
 
     var fraction: Double {
@@ -73,7 +121,7 @@ final class SpeechPlayer {
             rendered: rendered,
             elapsed: Date().timeIntervalSince(fractionAnchorDate),
             duration: listeningDuration,
-            playing: playerNode.isPlaying
+            playing: nodeIsPlaying
         )
         if let rendered {
             let device = min(1, max(0, rendered))
@@ -85,20 +133,6 @@ final class SpeechPlayer {
         }
         lastFraction = value
         return value
-    }
-
-    /// Device playhead, or nil when the render clock has not moved since the last seek.
-    private func renderedFraction() -> Double? {
-        guard spokenFrames > 0,
-              let nodeTime = playerNode.lastRenderTime,
-              let playerTime = playerNode.playerTime(forNodeTime: nodeTime) else {
-            return nil
-        }
-        if let baseline = renderBaselineHost, nodeTime.hostTime == baseline {
-            return nil
-        }
-        let played = Double(originFrames) + Double(max(0, playerTime.sampleTime))
-        return min(1, played / Double(spokenFrames))
     }
 
     func play(data: Data, lead: Double, fromFraction: Double = 0) throws {
@@ -119,20 +153,33 @@ final class SpeechPlayer {
     func pause() {
         fractionAnchor = fraction
         fractionAnchorDate = Date()
+        playingIntent = false
+        guard nodeAttached else { return }
         playerNode.pause()
     }
 
     func resume() {
         fractionAnchorDate = Date()
-        if !engine.isRunning {
-            try? engine.start()
+        guard nodeAttached, let source, let stretched else { return }
+        playingIntent = true
+        if engine.isRunning, connectedFormat != nil {
+            playerNode.play()
+            return
         }
-        playerNode.play()
+        do {
+            try schedule(stretched, sampleRate: source.sampleRate, fromFraction: lastFraction, play: true)
+        } catch {
+            playingIntent = false
+            onFailure?(error)
+        }
     }
 
     func stop() {
         epoch += 1
-        playerNode.stop()
+        playingIntent = false
+        if nodeAttached {
+            playerNode.stop()
+        }
         source = nil
         stretched = nil
         synthesisLead = 0
@@ -144,6 +191,98 @@ final class SpeechPlayer {
         renderBaselineHost = nil
         playbackSampleRate = 0
         if engine.isRunning { engine.stop() }
+    }
+
+    /// The output device changed. The engine is already stopped and the old
+    /// connections are gone. Rebuild only when sound was requested.
+    func recoverFromOutputChange() {
+        recover(forceRewire: true)
+    }
+
+    /// Sleep can stop the engine without a configuration notice. A paused
+    /// read stays paused; a running one restarts when the engine is down.
+    func recoverFromWake() {
+        recover(forceRewire: false)
+    }
+
+    var isNodeAttached: Bool { nodeAttached }
+
+    var isPlayingAudio: Bool { nodeIsPlaying }
+
+    var isEngineRunning: Bool { engine.isRunning }
+
+    static func outputDeviceAvailable() -> Bool {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var device = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            0,
+            nil,
+            &size,
+            &device
+        )
+        return status == noErr && device != 0
+    }
+
+    /// Suffix `AVAudioFile` uses to pick a decoder. Speech is mp3; a test
+    /// fixture may be wav, caf, or aiff. The bytes win over the name.
+    static func containerExtension(for data: Data) -> String {
+        if data.count >= 12,
+           data.prefix(4) == Data("RIFF".utf8),
+           data.subdata(in: 8..<12) == Data("WAVE".utf8) {
+            return "wav"
+        }
+        if data.prefix(4) == Data("caff".utf8) { return "caf" }
+        if data.prefix(4) == Data("FORM".utf8) { return "aiff" }
+        return "mp3"
+    }
+
+    private var nodeAttached: Bool {
+        engine.attachedNodes.contains(playerNode)
+    }
+
+    private var nodeIsPlaying: Bool {
+        guard nodeAttached, engine.isRunning else { return false }
+        return playerNode.isPlaying
+    }
+
+    /// Device playhead, or nil when the node is detached, the engine is
+    /// stopped, or the render clock has not moved since the last seek.
+    private func renderedFraction() -> Double? {
+        guard spokenFrames > 0, nodeAttached, engine.isRunning else { return nil }
+        guard let nodeTime = RALastRenderTime(playerNode),
+              let playerTime = RAPlayerTimeForNodeTime(playerNode, nodeTime) else {
+            return nil
+        }
+        if let baseline = renderBaselineHost, nodeTime.hostTime == baseline {
+            return nil
+        }
+        let played = Double(originFrames) + Double(max(0, playerTime.sampleTime))
+        return min(1, played / Double(spokenFrames))
+    }
+
+    private func recover(forceRewire: Bool) {
+        guard !recovering else { return }
+        let shouldResume = playingIntent
+        let position = shouldResume ? fraction : lastFraction
+        let engineStopped = !engine.isRunning
+        guard forceRewire || engineStopped else { return }
+        connectedFormat = nil
+        guard shouldResume, let source, let rendered = stretched else { return }
+        recovering = true
+        defer { recovering = false }
+        do {
+            try schedule(rendered, sampleRate: source.sampleRate, fromFraction: position, play: true)
+        } catch {
+            playingIntent = false
+            onFailure?(error)
+        }
     }
 
     private func schedule(_ samples: [Float], sampleRate: Double, fromFraction: Double, play: Bool) throws {
@@ -171,64 +310,100 @@ final class SpeechPlayer {
             channel[index] = slice[index]
         }
 
+        // Bump before `stop`. Stopping the previous buffer runs its completion,
+        // and that completion must not see the epoch it was scheduled with.
         epoch += 1
         let token = epoch
-        playerNode.stop()
+        do {
+            try connect(format: format)
+        } catch {
+            playingIntent = false
+            throw error
+        }
+        if nodeAttached {
+            playerNode.stop()
+        }
+        guard nodeAttached else {
+            playingIntent = false
+            throw PlayerError.engine
+        }
+
+        let audible = Self.outputDeviceAvailable() && engineOutputConnected
+        if audible && !engine.isRunning {
+            engine.prepare()
+            do {
+                try engine.start()
+            } catch {
+                // The node is attached and the buffer can still be queued.
+                // Starting is what reaches the speakers.
+            }
+        }
+
         originFrames = Int64(skip)
         spokenFrames = Int64(spokenCount)
         playbackSampleRate = sampleRate
         lastFraction = clamped
         fractionAnchor = clamped
         fractionAnchorDate = Date()
-        renderBaselineHost = playerNode.lastRenderTime?.hostTime
-        try connect(format: format)
-        if !engine.isRunning {
-            engine.prepare()
-            try engine.start()
-        }
-        if !engine.isRunning {
-            throw PlayerError.engine
-        }
+        renderBaselineHost = engine.isRunning ? RALastRenderTime(playerNode)?.hostTime : nil
         playerNode.scheduleBuffer(buffer, at: nil, options: []) { [weak self] in
             Task { @MainActor in
                 guard let self, self.epoch == token else { return }
                 self.onEnded?()
             }
         }
-        if play {
+        if play && engine.isRunning {
             playerNode.play()
+            playingIntent = true
+            return
+        }
+        playingIntent = false
+        if play {
+            throw PlayerError.engine
         }
     }
 
+    private var engineOutputConnected: Bool {
+        !engine.outputConnectionPoints(for: engine.mainMixerNode, outputBus: 0).isEmpty
+    }
+
+    /// Attaches the player before any render-clock read. Returns after the
+    /// player is in the graph. The mixer is opened onto the output device
+    /// when one exists; a missing device leaves the player connected so a
+    /// buffer can still be scheduled.
     private func connect(format: AVAudioFormat) throws {
-        // A menu-bar app's mixer stays silent until the output device is open.
-        // Referencing the output node does that. Connecting it when nothing
-        // else has is what actually reaches the speakers.
-        let output = engine.outputNode
+        if !nodeAttached {
+            engine.attach(playerNode)
+        }
+        guard nodeAttached else { throw PlayerError.engine }
         engine.mainMixerNode.outputVolume = 1
         playerNode.volume = 1
-        if connectedFormat?.sampleRate == format.sampleRate && connectedFormat?.channelCount == format.channelCount {
-            if engine.outputConnectionPoints(for: engine.mainMixerNode, outputBus: 0).isEmpty {
+
+        let output = Self.outputDeviceAvailable() ? RAOutputNode(engine) : nil
+        let sameFormat = connectedFormat?.sampleRate == format.sampleRate
+            && connectedFormat?.channelCount == format.channelCount
+        let playerWired = !engine.outputConnectionPoints(for: playerNode, outputBus: 0).isEmpty
+        if sameFormat && playerWired {
+            if let output, engine.outputConnectionPoints(for: engine.mainMixerNode, outputBus: 0).isEmpty {
                 engine.connect(engine.mainMixerNode, to: output, format: nil)
             }
             return
         }
         if engine.isRunning { engine.stop() }
-        if connectedFormat == nil {
-            engine.attach(playerNode)
-        } else {
+        if playerWired {
             engine.disconnectNodeOutput(playerNode)
         }
         engine.connect(playerNode, to: engine.mainMixerNode, format: format)
-        if engine.outputConnectionPoints(for: engine.mainMixerNode, outputBus: 0).isEmpty {
+        if let output, engine.outputConnectionPoints(for: engine.mainMixerNode, outputBus: 0).isEmpty {
             engine.connect(engine.mainMixerNode, to: output, format: nil)
         }
         connectedFormat = format
     }
 
     private func decode(_ data: Data) throws -> PCM {
+        let ext = Self.containerExtension(for: data)
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("read-aloud-\(UUID().uuidString).mp3")
+            .appendingPathComponent("read-aloud-\(UUID().uuidString).\(ext)")
         try data.write(to: url, options: .atomic)
         defer { try? FileManager.default.removeItem(at: url) }
         let file = try AVAudioFile(forReading: url)
@@ -257,6 +432,29 @@ final class SpeechPlayer {
             }
         }
         return PCM(samples: mono, sampleRate: format.sampleRate)
+    }
+}
+
+/// Removes notification tokens when the player goes away. The bag is not on
+/// the main actor: `removeObserver` is safe from deinit.
+private final class AudioObserverBag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
+
+    func add(_ center: NotificationCenter, _ token: NSObjectProtocol) {
+        lock.lock()
+        tokens.append((center, token))
+        lock.unlock()
+    }
+
+    deinit {
+        lock.lock()
+        let held = tokens
+        tokens.removeAll()
+        lock.unlock()
+        for (center, token) in held {
+            center.removeObserver(token)
+        }
     }
 }
 

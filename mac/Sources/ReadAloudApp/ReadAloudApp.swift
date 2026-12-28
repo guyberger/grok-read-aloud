@@ -54,4 +54,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
+
+    /// A second launch while this accessory app is already running. AppKit
+    /// does not open a window for that event, so the menu bar, the floating
+    /// panel, or settings has to.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let model = AppModel.shared {
+            model.handleReopen(hasVisibleWindows: flag)
+        } else {
+            NSApp.activate()
+        }
+        return true
+    }
+}
+
+/// Opens the menu-bar popover when SwiftUI has installed its status item.
+enum MenuBarOpener {
+    static func isReachable() -> Bool {
+        button() != nil
+    }
+
+    @discardableResult
+    static func open() -> Bool {
+        guard let button = button() else { return false }
+        button.performClick(nil)
+        return true
+    }
+
+    private static func button() -> NSStatusBarButton? {
+        for window in NSApp.windows {
+            if let found = statusButton(in: window.contentView) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    private static func statusButton(in view: NSView?) -> NSStatusBarButton? {
+        guard let view else { return nil }
+        if let button = view as? NSStatusBarButton {
+            return button
+        }
+        for subview in view.subviews {
+            if let found = statusButton(in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
 }

@@ -46,6 +46,15 @@ cp "$BIN/ReadAloudApp" "$APP/Contents/MacOS/Read Aloud"
 cp "$ROOT/Support/Info.plist" "$APP/Contents/Info.plist"
 chmod +x "$APP/Contents/MacOS/Read Aloud"
 
+# The app reads this from Contents/Resources. Without it, a checkout path
+# compiled into the binary is the only copy, and an installed app has none.
+ENGINE="$ROOT/../src/engine/reading-engine.js"
+if [[ ! -f "$ENGINE" ]]; then
+  echo "Missing the reading engine at $ENGINE" >&2
+  exit 1
+fi
+cp "$ENGINE" "$APP/Contents/Resources/reading-engine.js"
+
 # SwiftPM records the Xcode toolchain as an rpath. Loading that copy of
 # libswift_Concurrency beside the OS one makes SwiftUI's MainActor.assumeIsolated
 # fault (SIGSEGV at 0x30) when a button click arrives from AppKit. Keep the

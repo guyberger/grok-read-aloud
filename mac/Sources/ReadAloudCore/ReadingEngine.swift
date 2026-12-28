@@ -34,6 +34,28 @@ public enum ReadingEngineError: Error {
     case unavailable
 }
 
+/// Where `reading-engine.js` is loaded from.
+///
+/// The installed app keeps the file in the bundle. A test or `swift run`
+/// from a checkout uses the source tree when that copy is missing or does
+/// not carry the engine marker.
+public enum EngineSource {
+    public static let marker = "__readAloudEngine"
+
+    public static func text(bundle: Bundle, fallback: URL) throws -> String {
+        if let url = bundle.url(forResource: "reading-engine", withExtension: "js"),
+           let script = try? String(contentsOf: url, encoding: .utf8),
+           script.contains(marker) {
+            return script
+        }
+        guard let script = try? String(contentsOf: fallback, encoding: .utf8),
+              script.contains(marker) else {
+            throw ReadingEngineError.unavailable
+        }
+        return script
+    }
+}
+
 /// The shared reading engine, evaluated in JavaScriptCore.
 ///
 /// This is the same `src/engine/reading-engine.js` the extension injects.
@@ -252,21 +274,13 @@ public final class ReadingEngine: @unchecked Sendable {
     /// The installed app carries the file in Resources. A test or a `swift run`
     /// from this checkout falls through to the source tree.
     private func sourceText() throws -> String {
-        if let url = Bundle.main.url(forResource: "reading-engine", withExtension: "js"),
-           let text = try? String(contentsOf: url, encoding: .utf8),
-           text.contains("__readAloudEngine") {
-            return text
-        }
-        let source = URL(fileURLWithPath: #filePath)
+        let fallback = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("src/engine/reading-engine.js")
-        guard let text = try? String(contentsOf: source, encoding: .utf8), text.contains("__readAloudEngine") else {
-            throw ReadingEngineError.unavailable
-        }
-        return text
+        return try EngineSource.text(bundle: Bundle.main, fallback: fallback)
     }
 
     private func int(_ value: Any?) -> Int {
