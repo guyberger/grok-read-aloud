@@ -40,13 +40,12 @@ const el = {
   grantAll: document.getElementById("grant-all"),
   revokeAll: document.getElementById("revoke-all"),
   allStatus: document.getElementById("all-status"),
-  saved: document.getElementById("saved"),
+  authSlot: document.getElementById("auth-slot"),
 };
 
 const ALL_URLS = { origins: ["<all_urls>"] };
 const API_ORIGIN = { origins: ["https://api.x.ai/*"] };
 
-let savedTimer = 0;
 let previewAudio = null;
 
 /** An upstream failure, with the key in the field removed if the body quoted it. */
@@ -61,17 +60,8 @@ function setStatus(node, text, tone) {
   else delete node.dataset.tone;
 }
 
-function flashSaved() {
-  el.saved.hidden = false;
-  clearTimeout(savedTimer);
-  savedTimer = setTimeout(() => {
-    el.saved.hidden = true;
-  }, 1400);
-}
-
 async function persist(patch) {
   await setSettings(patch);
-  flashSaved();
 }
 
 function fillVoices(voices, selected) {
@@ -150,6 +140,7 @@ function renderAuth({ status, flow, error }) {
   el.authPending.hidden = !waiting;
   el.authSignedIn.hidden = waiting || !signedIn;
   el.authSignedOut.hidden = waiting || signedIn;
+  if (el.authSlot) el.authSlot.dataset.state = waiting ? "waiting" : signedIn ? "signedIn" : "signedOut";
 
   if (waiting) {
     el.authCode.textContent = pendingFlow.userCode;
@@ -176,8 +167,7 @@ function renderAuth({ status, flow, error }) {
     );
     return;
   }
-  const minutes = Math.max(1, Math.round(status.expiresInSeconds / 60));
-  setStatus(el.authStatus, `Signed in with xAI — token good for another ${minutes} min, then refreshed.`, "ok");
+  setStatus(el.authStatus, "");
 }
 
 async function refreshAuth(extra = {}) {
@@ -222,7 +212,6 @@ el.signOut.addEventListener("click", async () => {
     await ext.runtime.sendMessage({ type: "xaiSignOut" });
     await refreshAuth();
     setStatus(el.authStatus, "Signed out of xAI.");
-    flashSaved();
   } finally {
     el.signOut.disabled = false;
   }
@@ -246,7 +235,6 @@ el.saveKey.addEventListener("click", async () => {
   const apiKey = el.apiKey.value.trim();
   await setSettings({ apiKey });
   setStatus(el.keyStatus, apiKey ? "Key saved." : "Key cleared.", apiKey ? "ok" : undefined);
-  flashSaved();
   if (apiKey) await refreshVoiceList({ announce: false });
 });
 
@@ -261,7 +249,6 @@ el.clearKey.addEventListener("click", async () => {
   await setSettings({ apiKey: "" });
   await ext.storage.local.remove("cachedVoices");
   setStatus(el.keyStatus, "Key removed from this browser.");
-  flashSaved();
 });
 
 el.voice.addEventListener("change", () => persist({ voiceId: el.voice.value }));
@@ -360,5 +347,4 @@ el.preview.addEventListener("click", async () => {
   await checkHostPermissions();
   const auth = await refreshAuth();
   if (settings.apiKey || auth?.status?.signedIn) await refreshVoiceList({ announce: false });
-  else setStatus(el.keyStatus, "Sign in with xAI above, or paste an API key here.");
 })();

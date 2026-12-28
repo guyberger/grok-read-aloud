@@ -22,20 +22,21 @@ struct SettingsView: View {
                     MacButton(title: "Test API key", enabled: !testingKey) {
                         model.testAPIKey(apiKey)
                     }
-                    if testingKey {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: 16, height: 16)
+                        .opacity(testingKey ? 1 : 0)
+                        .accessibilityHidden(!testingKey)
                 }
                 Text(keyStatus)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                if !apiKeyResult.isEmpty {
-                    Text(apiKeyResult)
-                        .font(.callout)
-                        .foregroundStyle(apiKeyFailed ? Color.red : Color.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(apiKeyResult.isEmpty ? " " : apiKeyResult)
+                    .font(.callout)
+                    .foregroundStyle(apiKeyFailed ? Color.red : Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
+                    .opacity(apiKeyResult.isEmpty ? 0 : 1)
+                    .accessibilityHidden(apiKeyResult.isEmpty)
                 Text("The key is stored in the Keychain. It is not shown again, and it never appears in an error.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -87,14 +88,14 @@ struct SettingsView: View {
                     title: "If Accessibility returns nothing, copy the selection",
                     isOn: Binding(get: { model.clipboardFallback }, set: { model.setClipboardFallback($0) })
                 )
-                Text("Off unless you turn it on. The clipboard is restored afterwards. Read Clipboard in the menu reads whatever is already copied.")
+                Text("The clipboard is restored afterwards. Read Clipboard reads what is already copied.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
             Section("Accessibility") {
                 Text(model.accessibilityTrusted ? "Accessibility access is on." : "Accessibility access is off.")
                     .foregroundStyle(.secondary)
-                MacButton(title: "Open Accessibility Settings") { model.requestAccessibility() }
+                NavigationRow(title: "Open Accessibility Settings") { model.requestAccessibility() }
                 Text("System Settings → Privacy & Security → Accessibility. Turn on Read Aloud, then try the shortcut again.")
                     .font(.callout)
                     .foregroundStyle(.secondary)

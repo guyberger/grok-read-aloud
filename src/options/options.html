@@ -10,20 +10,19 @@
     <main class="page">
       <header class="page__head">
         <h1>Read Aloud</h1>
-        <p class="subtitle">
-          Page narration powered by xAI Grok text-to-speech — your xAI sign-in, or your own API key.
-        </p>
       </header>
 
       <section class="card">
         <h2>Sign in with xAI</h2>
         <p class="help">
-          Sign in with your xAI account instead of pasting a key. Approval happens on
-          <a href="https://accounts.x.ai" target="_blank" rel="noreferrer noopener">accounts.x.ai</a> in a new tab; the
-          token lives only in this browser profile, is refreshed before it expires, and is sent only to
-          <code>api.x.ai</code>. xAI restricts OAuth access to some subscription tiers — if it turns this account
-          away, the API key below is used instead.
+          Approval opens on
+          <a href="https://accounts.x.ai" target="_blank" rel="noreferrer noopener">accounts.x.ai</a>. The token stays
+          in this browser profile, refreshes before it expires, and is sent only to <code>api.x.ai</code>. If this
+          account is turned away, the API key below is used.
         </p>
+
+        <div id="auth-slot" class="auth-slot" data-state="unknown">
+          <div class="skeleton skeleton--button" aria-hidden="true"></div>
 
         <div id="auth-signed-out" class="row row--actions" hidden>
           <button id="sign-in" class="btn btn--primary" type="button">Sign in with xAI</button>
@@ -47,16 +46,15 @@
         </div>
 
         <p id="auth-status" class="status" hidden></p>
+        </div>
       </section>
 
       <section class="card">
         <h2>xAI API key</h2>
         <p class="help">
           Create a key at
-          <a href="https://console.x.ai" target="_blank" rel="noreferrer noopener">console.x.ai</a>. It is stored
-          only in this browser profile's extension storage, is sent only to <code>api.x.ai</code>, and is never
-          written to logs. With a sign-in above, this is the fallback; on its own, it is the whole of how the
-          extension authenticates.
+          <a href="https://console.x.ai" target="_blank" rel="noreferrer noopener">console.x.ai</a>. It stays in this
+          browser profile, is sent only to <code>api.x.ai</code>, and is never written to logs.
         </p>
         <div class="row">
           <input
@@ -113,9 +111,8 @@
           </label>
         </div>
         <p class="help">
-          While a page is being read, clicking anywhere in it carries the read on from the start of the sentence you
-          clicked, and the cursor over the text says so. Links, buttons and form fields keep their own behaviour, and
-          so does selecting text.
+          Only while a page is playing or loading. Links, buttons, and fields keep their clicks, and dragging still
+          selects text.
         </p>
       </section>
 
@@ -128,10 +125,8 @@
           </label>
         </div>
         <p class="help">
-          Code written into a sentence — a setting name, a flag, a file path — is always read, because leaving
-          it out changes what the sentence says. Whole snippets are skipped by default: their punctuation and
-          indentation rarely make sense aloud, and they are billed by the character like everything else. Turn
-          this on to hear them too. Selecting a snippet and reading the selection always reads it.
+          Code inside a sentence is always read. A whole snippet is skipped, and it is billed by the character.
+          Reading a selection includes the snippet.
         </p>
       </section>
 
@@ -163,9 +158,7 @@
           <button id="grant-api" class="btn" type="button">Grant access to api.x.ai</button>
         </div>
         <p class="help">
-          By default the extension reads a page only after you open the popup, and it asks for access to that
-          one tab at that moment. Allow on all sites grants access to every site instead, which is a broader
-          permission.
+          By default, Read Aloud asks for the one tab when you open the popup. Allow on all sites grants every site.
         </p>
         <div class="row row--actions">
           <button id="grant-all" class="btn" type="button">Allow on all sites</button>
@@ -174,7 +167,6 @@
         </div>
       </section>
 
-      <p id="saved" class="saved" hidden>Saved</p>
     </main>
 
     <!-- The shared stretch, so the preview sounds the same as a read. -->

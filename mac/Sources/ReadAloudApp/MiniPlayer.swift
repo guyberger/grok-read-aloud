@@ -150,9 +150,9 @@ struct MiniPlayerView: View {
             }
             followBlock
             HStack {
-                Text(model.chunkLabel)
+                Text(partLabel)
                 Spacer()
-                Text(model.timeLeft)
+                Text(model.timeLeft.isEmpty ? " " : model.timeLeft)
             }
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.secondary)
@@ -174,14 +174,8 @@ struct MiniPlayerView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Speed")
-                        .font(.system(size: 13, weight: .semibold))
-                    Spacer()
-                    Text(RateLabel.text(model.rate))
-                        .font(.system(size: 15, weight: .bold))
-                        .monospacedDigit()
-                }
+                Text("Speed")
+                    .font(.system(size: 13, weight: .semibold))
                 HStack(spacing: 4) {
                     ForEach(PlaybackQueue.speedPresets, id: \.self) { preset in
                         SpeedChip(
@@ -293,23 +287,27 @@ struct MiniPlayerView: View {
         model.status == .loading ? "Stop" : playLabel
     }
 
+    /// The source, or a state the dock's play button does not already say.
+    /// Ready and Playing are the button. A space keeps the line's height.
     private var metaLine: String {
         if model.accessNotice { return "Needs Accessibility" }
         if model.panelNotice { return "Read Aloud" }
-        if !model.sourceApp.isEmpty { return model.sourceApp }
-        return statusLabel
-    }
-
-    private var statusLabel: String {
-        if model.accessNotice { return "Access" }
         if model.isFinished { return "Finished" }
+        if !model.sourceApp.isEmpty { return model.sourceApp }
         switch model.status {
-        case .idle: return "Ready"
         case .loading: return "Loading"
-        case .playing: return "Playing"
         case .paused: return "Paused"
         case .error: return "Error"
+        case .idle, .playing: return " "
         }
+    }
+
+    /// Keeps the part line's height when nothing is loaded, without the
+    /// placeholder sentence.
+    private var partLabel: String {
+        let label = model.chunkLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        if label.isEmpty || label == "No audio loaded" { return " " }
+        return label
     }
 }
 
