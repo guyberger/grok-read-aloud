@@ -7601,3 +7601,146 @@ describe("clips and masks from the 20261227 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.match(text, /OBBRECT/);
   });
 });
+
+describe("clips and masks from the 20261228 fuzz", { skip }, () => {
+  const face = "article, p, div, span { font: 20px/28px Georgia, serif; }";
+  const pad = "padding: 48px; width: 520px;";
+  const both = (image) =>
+    `mask-image:${image};-webkit-mask-image:${image};mask-size:100% 100%;-webkit-mask-size:100% 100%;mask-repeat:no-repeat;-webkit-mask-repeat:no-repeat;`;
+
+  async function twice(html) {
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    return results;
+  }
+
+  const GAP_BUG = "A linear gradient with a clear gap over the glyphs is still read aloud";
+  const DISK_BUG = "A radial mask disk that misses the glyphs is still read aloud";
+  const CIRCLE_BUG = "A circle clip that misses the glyphs is still read aloud";
+  const RING_BUG = "A radial ring that misses the glyphs is still read aloud";
+  const CONIC_BUG = "A conic gradient that meets only the padding is still read aloud";
+  const ANGLE_BUG = "An angled gradient that meets only the padding is still read aloud";
+  const ELLIPSE_BUG = "An ellipse gradient that meets only the padding is still read aloud";
+  const SHIFT_ON_BUG = "A path moved onto the line by a clipPath transform is left unspoken";
+  const SHIFT_OFF_BUG = "A path moved off the line by a clipPath transform is still read aloud";
+  const GROUP_BUG = "A path inside a transformed clip group is still read when the line is blank";
+  const CHIP_BUG = "A background image clipped to the glyphs is still read when the image misses them";
+  const CHIP_LABEL_BUG = "A generated label whose background image misses the glyphs is still read aloud";
+
+  test("covering masks and clips from the gap stay spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .keep { ${pad} ${both("linear-gradient(transparent 0 40px, #000 40px 100px, transparent 100px)")} }
+        .disk { ${pad} ${both("radial-gradient(circle at 50% 50%, #000 0 120px, transparent 120px)")} }
+        .circ { width: 520px; clip-path: circle(80px at 50% 50%); }
+        .ring { ${pad} ${both("radial-gradient(circle at 50% 50%, #000 0 70%, transparent 70%)")} }
+        .con { ${pad} ${both("conic-gradient(from 0deg at 50% 50%, #000 0deg, #000 360deg)")} }
+        .ang { ${pad} ${both("linear-gradient(45deg, #000, #000)")} }
+        .ell { ${pad} ${both("radial-gradient(ellipse at 50% 50%, #000 0 80%, transparent 80%)")} }
+        .hit { ${pad} color: transparent; -webkit-text-fill-color: transparent; background-color: transparent; background-image: linear-gradient(#141414, #141414); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; }
+        .bare { ${pad} clip-path: url(#bare); }
+        .cov { width: 520px; clip-path: url(#covr); }
+      </style>
+      <svg width="0" height="0" style="position:absolute">
+        <clipPath id="bare"><path d="M 0 0 H 30 V 16 H 0 Z"/></clipPath>
+        <clipPath id="covr"><path d="M 0 0 H 640 V 160 H 0 Z"/></clipPath>
+      </svg>
+      <p class="keep">GAPKEEP the ink covers this line.</p>
+      <p class="disk">SQRKEP the disk covers this line.</p>
+      <p class="circ">CLIPKEP a circle clip covers this line.</p>
+      <p class="ring">RINGKEP a disk covers this line.</p>
+      <p class="con">CONKEEP a conic covers this line.</p>
+      <p class="ang">ANGKEEP an angled band covers this line.</p>
+      <p class="ell">ELLKEEP an ellipse covers this line.</p>
+      <p class="hit">CHIPKEP an image covers these glyphs.</p>
+      <p>HOSTCHP stays beside the label. KEEPCHP stays too.</p>
+      <p class="bare">SHFBARE a padding path stays unspoken.</p>
+      <p class="cov">SHFCOVR a covering path stays.</p>
+      <p>PADOPEN the open line stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    for (const token of ["GAPKEEP", "SQRKEP", "CLIPKEP", "RINGKEP", "CONKEEP", "ANGKEEP", "ELLKEEP", "CHIPKEP", "HOSTCHP", "KEEPCHP", "SHFCOVR", "PADOPEN"]) {
+      assert.match(text, new RegExp(token));
+    }
+    assert.equal(text.includes("SHFBARE"), false, text.slice(0, 400));
+  });
+
+  test(GAP_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .gap { ${pad} ${both("linear-gradient(#000 0 32px, transparent 32px 100px, #000 100px)")} }</style>
+      <p class="gap">GAPLINQ a clear gap sits over this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("GAPLINQ"), false, text.slice(0, 240));
+  });
+
+  test(DISK_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .mask { ${pad} ${both("radial-gradient(circle at 10px 10px, #000 0 46px, transparent 46px)")} }</style>
+      <p class="mask">SQRADQ the disk misses this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SQRADQ"), false, text.slice(0, 240));
+  });
+
+  test(CIRCLE_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .clip { ${pad} clip-path: circle(46px at 10px 10px); }</style>
+      <p class="clip">CLIP46Q a circle clip misses this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("CLIP46Q"), false, text.slice(0, 240));
+  });
+
+  test(RING_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .ring { ${pad} ${both("radial-gradient(circle at 10px 10px, #000 0 12px, transparent 12px 60%, #000 60%)")} }</style>
+      <p class="ring">RINGPAD a ring misses this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("RINGPAD"), false, text.slice(0, 240));
+  });
+
+  test(CONIC_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .con { ${pad} ${both("conic-gradient(from 0deg at 16px 16px, #000 0deg 28deg, transparent 28deg)")} }</style>
+      <p class="con">CONPADQ a conic wedge sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("CONPADQ"), false, text.slice(0, 240));
+  });
+
+  test(ANGLE_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .ang { ${pad} ${both("linear-gradient(45deg, #000 0 22px, transparent 22px)")} }</style>
+      <p class="ang">ANGPADQ an angled band sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("ANGPADQ"), false, text.slice(0, 240));
+  });
+
+  test(ELLIPSE_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .ell { ${pad} ${both("radial-gradient(ellipse at 10px 10px, #000 0 14px, transparent 14px)")} }</style>
+      <p class="ell">ELLPADQ an ellipse sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("ELLPADQ"), false, text.slice(0, 240));
+  });
+
+  test(SHIFT_ON_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .onto { ${pad} clip-path: url(#onto); }</style>
+      <svg width="0" height="0" style="position:absolute"><clipPath id="onto" transform="translate(60, 56)"><path d="M 0 0 H 200 V 28 H 0 Z"/></clipPath></svg>
+      <p class="onto">SHFPTH a shifted path covers this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.match(text, /SHFPTH/);
+  });
+
+  test(SHIFT_OFF_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .away { width: 520px; clip-path: url(#away); }</style>
+      <svg width="0" height="0" style="position:absolute"><clipPath id="away" transform="translate(0, -240)"><path d="M 0 0 H 640 V 160 H 0 Z"/></clipPath></svg>
+      <p class="away">SHFOFF a shifted path misses this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("SHFOFF"), false, text.slice(0, 240));
+  });
+
+  test(GROUP_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face} .group { ${pad} clip-path: url(#group); }</style>
+      <svg width="0" height="0" style="position:absolute"><clipPath id="group"><g transform="translate(60, 56)"><path d="M 0 0 H 200 V 28 H 0 Z"/></g></clipPath></svg>
+      <p class="group">GRPKEEP a grouped shift covers this line.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("GRPKEEP"), false, text.slice(0, 240));
+  });
+
+  test(CHIP_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .miss { ${pad} color: transparent; -webkit-text-fill-color: transparent; background-color: transparent; background-image: linear-gradient(#141414, #141414); background-size: 20px 16px; background-position: 0 0; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; }
+    </style>
+      <p class="miss">CHIPPAD an image misses these glyphs.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("CHIPPAD"), false, text.slice(0, 240));
+  });
+
+  test(CHIP_LABEL_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .lab::before { content: " CHIPLAB"; color: transparent; -webkit-text-fill-color: transparent; background-image: linear-gradient(#141414, #141414); background-size: 4px 4px; background-position: 0 0; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; padding: 18px; }
+    </style>
+      <p>HOSTCHP <span class="lab"></span> KEEPCHP stays beside the label.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) assert.equal(text.includes("CHIPLAB"), false, text.slice(0, 240));
+  });
+});
