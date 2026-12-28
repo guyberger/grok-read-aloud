@@ -7665,13 +7665,13 @@ describe("clips and masks from the 20261228 fuzz", { skip }, () => {
     assert.equal(text.includes("SHFBARE"), false, text.slice(0, 400));
   });
 
-  test(GAP_BUG, { todo: true }, async () => {
+  test(GAP_BUG, async () => {
     const html = `<article><style>${face} .gap { ${pad} ${both("linear-gradient(#000 0 32px, transparent 32px 100px, #000 100px)")} }</style>
       <p class="gap">GAPLINQ a clear gap sits over this line.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("GAPLINQ"), false, text.slice(0, 240));
   });
 
-  test(DISK_BUG, { todo: true }, async () => {
+  test(DISK_BUG, async () => {
     const html = `<article><style>${face} .mask { ${pad} ${both("radial-gradient(circle at 10px 10px, #000 0 46px, transparent 46px)")} }</style>
       <p class="mask">SQRADQ the disk misses this line.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("SQRADQ"), false, text.slice(0, 240));
@@ -7683,25 +7683,25 @@ describe("clips and masks from the 20261228 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.equal(text.includes("CLIP46Q"), false, text.slice(0, 240));
   });
 
-  test(RING_BUG, { todo: true }, async () => {
+  test(RING_BUG, async () => {
     const html = `<article><style>${face} .ring { ${pad} ${both("radial-gradient(circle at 10px 10px, #000 0 12px, transparent 12px 60%, #000 60%)")} }</style>
       <p class="ring">RINGPAD a ring misses this line.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("RINGPAD"), false, text.slice(0, 240));
   });
 
-  test(CONIC_BUG, { todo: true }, async () => {
+  test(CONIC_BUG, async () => {
     const html = `<article><style>${face} .con { ${pad} ${both("conic-gradient(from 0deg at 16px 16px, #000 0deg 28deg, transparent 28deg)")} }</style>
       <p class="con">CONPADQ a conic wedge sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("CONPADQ"), false, text.slice(0, 240));
   });
 
-  test(ANGLE_BUG, { todo: true }, async () => {
+  test(ANGLE_BUG, async () => {
     const html = `<article><style>${face} .ang { ${pad} ${both("linear-gradient(45deg, #000 0 22px, transparent 22px)")} }</style>
       <p class="ang">ANGPADQ an angled band sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("ANGPADQ"), false, text.slice(0, 240));
   });
 
-  test(ELLIPSE_BUG, { todo: true }, async () => {
+  test(ELLIPSE_BUG, async () => {
     const html = `<article><style>${face} .ell { ${pad} ${both("radial-gradient(ellipse at 10px 10px, #000 0 14px, transparent 14px)")} }</style>
       <p class="ell">ELLPADQ an ellipse sits in the padding.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) assert.equal(text.includes("ELLPADQ"), false, text.slice(0, 240));

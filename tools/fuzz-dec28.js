@@ -2,10 +2,10 @@
  * Adversarial scenarios for seed 20261228.
  * Product code is not involved: these only drive the packaged extension.
  *
- * A clear gap between two opaque bands is still spoken, and so is a disk
- * whose square meets the glyphs, a circle clip with that same square, and
- * a ring judged by its outer radius. A conic, an angled band, and an
- * ellipse that meet only the padding are still spoken. A clipPath transform
+ * A clear gap between two opaque bands stays unspoken, and so does a disk
+ * whose square meets the glyphs, a ring judged by its outer radius, a conic
+ * wedge, an angled band, and an ellipse that meet only the padding. A circle
+ * clip with that same square is still spoken. A clipPath transform
  * is ignored, so a path moved onto the line is skipped and a path moved off
  * it is still spoken. A transformed group is trusted while the line is
  * blank. A background image that misses the glyphs is still spoken, on the
@@ -300,13 +300,7 @@ export function dec28Scenarios(ctx) {
 
   const open = (text) => has(text, "PADOPEN");
 
-  const GAP_BUG = "A linear gradient with a clear gap over the glyphs is still read aloud";
-  const DISK_BUG = "A radial mask disk that misses the glyphs is still read aloud";
   const CIRCLE_BUG = "A circle clip that misses the glyphs is still read aloud";
-  const RING_BUG = "A radial ring that misses the glyphs is still read aloud";
-  const CONIC_BUG = "A conic gradient that meets only the padding is still read aloud";
-  const ANGLE_BUG = "An angled gradient that meets only the padding is still read aloud";
-  const ELLIPSE_BUG = "An ellipse gradient that meets only the padding is still read aloud";
   const SHIFT_ON_BUG = "A path moved onto the line by a clipPath transform is left unspoken";
   const SHIFT_OFF_BUG = "A path moved off the line by a clipPath transform is still read aloud";
   const GROUP_BUG = "A path inside a transformed clip group is still read when the line is blank";
@@ -314,9 +308,9 @@ export function dec28Scenarios(ctx) {
   const CHIP_LABEL_BUG = "A generated label whose background image misses the glyphs is still read aloud";
 
   return [
-    caseScenario("dec28-gap", GAP_BUG, "dec28-gap.html", (text) => ({
-      ok: has(text, "GAPLINQ") && has(text, "GAPKEEP") && open(text),
-      pass: "read the gapped gradient and kept the covering band",
+    caseScenario("dec28-gap", "", "dec28-gap.html", (text) => ({
+      ok: !has(text, "GAPLINQ") && has(text, "GAPKEEP") && open(text),
+      pass: "left the gapped gradient unspoken and kept the covering band",
       fail: `gap ${has(text, "GAPLINQ")} keep ${has(text, "GAPKEEP")} open ${open(text)}`,
       dump: {},
     })),
@@ -326,9 +320,9 @@ export function dec28Scenarios(ctx) {
       fail: `keep ${has(text, "GAPKEEP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("dec28-disk-mask", DISK_BUG, "dec28-disk.html", (text) => ({
-      ok: has(text, "SQRADQ") && has(text, "SQRKEP") && open(text),
-      pass: "read the disk that misses the glyphs and kept the covering disk",
+    caseScenario("dec28-disk-mask", "", "dec28-disk.html", (text) => ({
+      ok: !has(text, "SQRADQ") && has(text, "SQRKEP") && open(text),
+      pass: "left the disk that misses the glyphs unspoken and kept the covering disk",
       fail: `mask ${has(text, "SQRADQ")} keep ${has(text, "SQRKEP")} open ${open(text)}`,
       dump: {},
     })),
@@ -344,9 +338,9 @@ export function dec28Scenarios(ctx) {
       fail: `mask ${has(text, "SQRKEP")} clip ${has(text, "CLIPKEP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("dec28-ring", RING_BUG, "dec28-ring.html", (text) => ({
-      ok: has(text, "RINGPAD") && has(text, "RINGKEP") && open(text),
-      pass: "read the ring that misses the glyphs and kept the covering disk",
+    caseScenario("dec28-ring", "", "dec28-ring.html", (text) => ({
+      ok: !has(text, "RINGPAD") && has(text, "RINGKEP") && open(text),
+      pass: "left the ring that misses the glyphs unspoken and kept the covering disk",
       fail: `ring ${has(text, "RINGPAD")} keep ${has(text, "RINGKEP")} open ${open(text)}`,
       dump: {},
     })),
@@ -356,9 +350,9 @@ export function dec28Scenarios(ctx) {
       fail: `keep ${has(text, "RINGKEP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("dec28-conic", CONIC_BUG, "dec28-conic.html", (text) => ({
-      ok: has(text, "CONPADQ") && has(text, "CONKEEP") && open(text),
-      pass: "read the conic wedge in the padding and kept the covering conic",
+    caseScenario("dec28-conic", "", "dec28-conic.html", (text) => ({
+      ok: !has(text, "CONPADQ") && has(text, "CONKEEP") && open(text),
+      pass: "left the conic wedge unspoken and kept the covering conic",
       fail: `con ${has(text, "CONPADQ")} keep ${has(text, "CONKEEP")} open ${open(text)}`,
       dump: {},
     })),
@@ -368,9 +362,9 @@ export function dec28Scenarios(ctx) {
       fail: `keep ${has(text, "CONKEEP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("dec28-angle", ANGLE_BUG, "dec28-angle.html", (text) => ({
-      ok: has(text, "ANGPADQ") && has(text, "ANGKEEP") && open(text),
-      pass: "read the angled band in the padding and kept the covering band",
+    caseScenario("dec28-angle", "", "dec28-angle.html", (text) => ({
+      ok: !has(text, "ANGPADQ") && has(text, "ANGKEEP") && open(text),
+      pass: "left the angled band unspoken and kept the covering band",
       fail: `ang ${has(text, "ANGPADQ")} keep ${has(text, "ANGKEEP")} open ${open(text)}`,
       dump: {},
     })),
@@ -380,9 +374,9 @@ export function dec28Scenarios(ctx) {
       fail: `keep ${has(text, "ANGKEEP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("dec28-ellipse", ELLIPSE_BUG, "dec28-ell.html", (text) => ({
-      ok: has(text, "ELLPADQ") && has(text, "ELLKEEP") && open(text),
-      pass: "read the ellipse in the padding and kept the covering ellipse",
+    caseScenario("dec28-ellipse", "", "dec28-ell.html", (text) => ({
+      ok: !has(text, "ELLPADQ") && has(text, "ELLKEEP") && open(text),
+      pass: "left the ellipse unspoken and kept the covering ellipse",
       fail: `ell ${has(text, "ELLPADQ")} keep ${has(text, "ELLKEEP")} open ${open(text)}`,
       dump: {},
     })),
