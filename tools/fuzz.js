@@ -54,6 +54,7 @@ import { dec24Pages, dec24Scenarios } from "./fuzz-dec24.js";
 import { dec25Pages, dec25Scenarios } from "./fuzz-dec25.js";
 import { dec26Pages, dec26Scenarios } from "./fuzz-dec26.js";
 import { dec27Pages, dec27Scenarios } from "./fuzz-dec27.js";
+import { dec28Pages, dec28Scenarios } from "./fuzz-dec28.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Map();
@@ -226,6 +227,7 @@ for (const [name, body] of dec24Pages) pages.set(name, body);
 for (const [name, body] of dec25Pages) pages.set(name, body);
 for (const [name, body] of dec26Pages) pages.set(name, body);
 for (const [name, body] of dec27Pages) pages.set(name, body);
+for (const [name, body] of dec28Pages) pages.set(name, body);
 
 function mockRequest(path, { method = "GET", body } = {}) {
   return new Promise((resolve_, reject) => {
@@ -1962,6 +1964,34 @@ async function main() {
       activate,
     }),
     ...dec27Scenarios({
+      SEED,
+      KEY,
+      applySettings,
+      navigate,
+      control,
+      probe,
+      until,
+      sleep,
+      setTiming,
+      setFault,
+      resetMock,
+      releaseHold,
+      requests,
+      save,
+      screenshot,
+      capture,
+      evaluate: (expression) => article.evaluate(expression, world),
+      article,
+      ui,
+      browser,
+      findTarget,
+      Session,
+      attachConsole,
+      extensionId: () => extensionId,
+      mulberry32,
+      activate,
+    }),
+    ...dec28Scenarios({
       SEED,
       KEY,
       applySettings,
