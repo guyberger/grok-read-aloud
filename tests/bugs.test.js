@@ -7728,7 +7728,7 @@ describe("clips and masks from the 20261228 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.equal(text.includes("GRPKEEP"), false, text.slice(0, 240));
   });
 
-  test(CHIP_BUG, { todo: true }, async () => {
+  test(CHIP_BUG, async () => {
     const html = `<article><style>${face}
       .miss { ${pad} color: transparent; -webkit-text-fill-color: transparent; background-color: transparent; background-image: linear-gradient(#141414, #141414); background-size: 20px 16px; background-position: 0 0; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; }
     </style>
@@ -7736,11 +7736,15 @@ describe("clips and masks from the 20261228 fuzz", { skip }, () => {
     for (const text of await twice(html)) assert.equal(text.includes("CHIPPAD"), false, text.slice(0, 240));
   });
 
-  test(CHIP_LABEL_BUG, { todo: true }, async () => {
+  test(CHIP_LABEL_BUG, async () => {
     const html = `<article><style>${face}
       .lab::before { content: " CHIPLAB"; color: transparent; -webkit-text-fill-color: transparent; background-image: linear-gradient(#141414, #141414); background-size: 4px 4px; background-position: 0 0; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; padding: 18px; }
     </style>
       <p>HOSTCHP <span class="lab"></span> KEEPCHP stays beside the label.</p><p>${SLOT_PAD}</p></article>`;
-    for (const text of await twice(html)) assert.equal(text.includes("CHIPLAB"), false, text.slice(0, 240));
+    for (const text of await twice(html)) {
+      assert.equal(text.includes("CHIPLAB"), false, text.slice(0, 240));
+      assert.match(text, /HOSTCHP/);
+      assert.match(text, /KEEPCHP/);
+    }
   });
 });
