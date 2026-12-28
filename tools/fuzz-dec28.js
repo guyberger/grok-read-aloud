@@ -8,7 +8,7 @@
  * that meet only the padding. A path moved onto the glyphs by a clipPath
  * transform is spoken, and a path moved off the line is not. A path inside
  * a group paints no clip, so the line stays unspoken. A background image
- * that misses the glyphs is still spoken, on the line and on a label. A
+ * that misses the glyphs stays unspoken, on the line and on a label. A
  * closed disclosure and a closed popover stay unspoken. A covering control
  * beside each case still has to pass.
  */
@@ -300,9 +300,6 @@ export function dec28Scenarios(ctx) {
 
   const open = (text) => has(text, "PADOPEN");
 
-  const CHIP_BUG = "A background image clipped to the glyphs is still read when the image misses them";
-  const CHIP_LABEL_BUG = "A generated label whose background image misses the glyphs is still read aloud";
-
   return [
     caseScenario("dec28-gap", "", "dec28-gap.html", (text) => ({
       ok: !has(text, "GAPLINQ") && has(text, "GAPKEEP") && open(text),
@@ -406,15 +403,15 @@ export function dec28Scenarios(ctx) {
       fail: `cover ${has(text, "SHFCOVR")} bare ${has(text, "SHFBARE")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("dec28-chip", CHIP_BUG, "dec28-chip.html", (text) => ({
-      ok: has(text, "CHIPPAD") && has(text, "CHIPKEP") && has(text, "HOSTCHP") && has(text, "KEEPCHP") && open(text),
-      pass: "read the image that misses the glyphs and kept the covering image",
+    caseScenario("dec28-chip", "", "dec28-chip.html", (text) => ({
+      ok: !has(text, "CHIPPAD") && has(text, "CHIPKEP") && has(text, "HOSTCHP") && has(text, "KEEPCHP") && open(text),
+      pass: "left the image that misses the glyphs unspoken and kept the covering image",
       fail: `miss ${has(text, "CHIPPAD")} hit ${has(text, "CHIPKEP")} host ${has(text, "HOSTCHP")} keep ${has(text, "KEEPCHP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("dec28-chip-label", CHIP_LABEL_BUG, "dec28-chip.html", (text) => ({
-      ok: has(text, "CHIPLAB") && has(text, "HOSTCHP") && has(text, "KEEPCHP") && has(text, "CHIPKEP") && open(text),
-      pass: "read the label whose image misses the glyphs and kept the host words",
+    caseScenario("dec28-chip-label", "", "dec28-chip.html", (text) => ({
+      ok: !has(text, "CHIPLAB") && has(text, "HOSTCHP") && has(text, "KEEPCHP") && has(text, "CHIPKEP") && open(text),
+      pass: "left the label whose image misses the glyphs unspoken and kept the host words",
       fail: `label ${has(text, "CHIPLAB")} host ${has(text, "HOSTCHP")} keep ${has(text, "KEEPCHP")} hit ${has(text, "CHIPKEP")} open ${open(text)}`,
       dump: {},
     })),

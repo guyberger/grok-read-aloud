@@ -4315,23 +4315,102 @@
   }
 
   /**
+   * The border box `style` paints into, with that style's own padding.
+   *
+   * The host's rectangle is the box. A generated label's padding lives on
+   * `style`, not on the host, and an empty host is that label. The content
+   * edge is where the glyphs are, so a tile in the padding can be told from
+   * one that meets them.
+   */
+  function stylePaintBox(style, element) {
+    const rect = element && typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : null;
+    if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+    const edge = (value) => cssPx(value) ?? 0;
+    const borderLeft = edge(style.borderLeftWidth);
+    const borderRight = edge(style.borderRightWidth);
+    const borderTop = edge(style.borderTopWidth);
+    const borderBottom = edge(style.borderBottomWidth);
+    return {
+      x: rect.x,
+      y: rect.y,
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      width: rect.width,
+      height: rect.height,
+      borderLeft,
+      borderRight,
+      borderTop,
+      borderBottom,
+      contentLeft: borderLeft + edge(style.paddingLeft),
+      contentRight: borderRight + edge(style.paddingRight),
+      contentTop: borderTop + edge(style.paddingTop),
+      contentBottom: borderBottom + edge(style.paddingBottom),
+    };
+  }
+
+  /**
+   * Whether every background image misses the glyphs.
+   *
+   * The tile is the image's size, position, repeat, and origin. A repeat
+   * that fills the origin covers that box. One copy in the padding misses
+   * the glyphs. Null when a layer cannot be placed, so the caller keeps
+   * the text.
+   */
+  function backgroundImageMisses(style, element) {
+    const images = splitCssList(style.backgroundImage);
+    if (!images.length || images.every((image) => !image || image === "none")) return null;
+    const count = images.length;
+    const sizes = repeatCssList(splitCssList(style.backgroundSize), count);
+    const repeats = repeatCssList(splitCssList(style.backgroundRepeat || "repeat"), count);
+    const positions = repeatCssList(splitCssList(style.backgroundPosition), count);
+    const origins = repeatCssList(splitCssList(style.backgroundOrigin || "padding-box"), count);
+    const box = stylePaintBox(style, element);
+    if (!box) return null;
+    const previous = paintBoxOverride;
+    paintBoxOverride = box;
+    try {
+      for (let i = 0; i < count; i += 1) {
+        if (!images[i] || images[i] === "none") continue;
+        const tile = maskTile(sizes[i], repeats[i], positions[i], element, origins[i] || "padding-box", "no-clip");
+        if (!tile) return null;
+        if (tile.kind === "full") return false;
+        if (tile.kind === "empty") continue;
+        if (!regionMissesGlyphs(tile.x, tile.y, tile.x + tile.w, tile.y + tile.h, box, box.width, box.height)) {
+          return false;
+        }
+      }
+      return true;
+    } finally {
+      paintBoxOverride = previous;
+    }
+  }
+
+  /**
    * Whether a background clipped to the glyphs leaves no ink.
    *
    * `background-clip: text` paints that background in the shape of the
-   * glyphs. A gradient is ink. A solid chip is the glyph color, so it is
-   * compared with the box behind the element and not with itself: the
-   * element's own chip is the paint, and a pseudo's chip is compared with
-   * the host. A chip that matches that ground is the same blank as white
-   * letters on a white page. A translucent chip is a blend, and the glyphs
-   * stay. Null when the background is not clipped to the glyphs, or it adds
-   * no color, so the caller still decides.
+   * glyphs. An image is ink only where its tile meets those glyphs. A tile
+   * that sits in the padding leaves the line blank, and an image this cannot
+   * place stays. A solid chip is the glyph color, so it is compared with the
+   * box behind the element and not with itself: the element's own chip is
+   * the paint, and a pseudo's chip is compared with the host. A chip that
+   * matches that ground is the same blank as white letters on a white page.
+   * A translucent chip is a blend, and the glyphs stay. Null when the
+   * background is not clipped to the glyphs, or it adds no color, so the
+   * caller still decides.
    */
   function clippedBackgroundBlanks(style, element) {
     const clip = String(style.webkitBackgroundClip || style.backgroundClip || "")
       .trim()
       .toLowerCase();
     if (clip !== "text") return null;
-    if (style.backgroundImage && style.backgroundImage !== "none") return false;
+    if (style.backgroundImage && style.backgroundImage !== "none") {
+      const misses = backgroundImageMisses(style, element);
+      if (misses === null) return false;
+      return misses;
+    }
     const chip = rgbParts(style.backgroundColor);
     if (!chip || chip.a <= 0.02) return null;
     if (chip.a < 0.92) return false;
