@@ -1074,8 +1074,11 @@
    * is only that window. The layer is placed on `mask-origin` and cut by
    * `mask-clip`, so a window on the content box can meet the glyphs while
    * the same window on the border box stays in the padding. A gradient that
-   * is opaque only along part of its line is that part: a band or a disk in
-   * the padding paints nothing, and one that still reaches the glyphs stays.
+   * is opaque only along part of its line is that part. The part is the ink
+   * itself, not the box around it: a gap between two bands, a disk whose
+   * square enters the line, a ring judged by its outer radius, a wedge, an
+   * angled band, and an ellipse all paint nothing when that ink misses the
+   * glyphs, and one that still reaches the glyphs stays.
    * An image mask is left alone. A mask does not inherit; a parent is asked
    * on the way up.
    */
@@ -1149,14 +1152,19 @@
     if (!tile || tile.kind === "empty") return tile;
     const imageBox = gradientImageBox(size, repeat, position, element, origin);
     if (!imageBox) return tile;
+    const box = paintRect(element);
+    const clipName = String(clip || "border-box").trim().toLowerCase();
+    const clipBox = !box || clipName === "no-clip" ? null : maskArea(box, clipName);
+    if (box && clipName !== "no-clip" && !clipBox) return tile;
+    // The rectangle around a gradient is larger than its ink. A gap, a disk,
+    // a ring, a wedge, an angled band, or an ellipse can meet the padding or
+    // the empty part of the box and still miss every glyph. A gradient this
+    // cannot place is left to the tile below.
+    if (box && gradientMissesGlyphs(image, imageBox, mode, element, clipBox)) return { kind: "empty" };
     const opaque = gradientOpaqueRect(image, imageBox, mode);
     if (!opaque) return tile;
     if (opaque.empty) return { kind: "empty" };
-    const box = paintRect(element);
     if (!box) return tile;
-    const clipName = String(clip || "border-box").trim().toLowerCase();
-    const clipBox = clipName === "no-clip" ? null : maskArea(box, clipName);
-    if (clipName !== "no-clip" && !clipBox) return tile;
     return maskClipTile({ kind: "rect", x: opaque.x, y: opaque.y, w: opaque.w, h: opaque.h }, clipBox, box);
   }
 
@@ -1322,10 +1330,14 @@
    */
   function gradientInkSpan(stops, span) {
     if (!(span > 0) || !stops || stops.length < 2) return null;
-    const resolved = stops.map((stop) => ({
-      ink: stop.ink,
-      at: stop.at ? (stop.at.unit === "%" ? (span * stop.at.n) / 100 : stop.at.n) : null,
-    }));
+    const resolved = [];
+    for (const stop of stops) {
+      if (stop.at && stop.at.unit !== "%" && stop.at.unit !== "px") return null;
+      resolved.push({
+        ink: stop.ink,
+        at: stop.at ? (stop.at.unit === "%" ? (span * stop.at.n) / 100 : stop.at.n) : null,
+      });
+    }
     if (resolved[0].at === null) resolved[0].at = 0;
     if (resolved[resolved.length - 1].at === null) resolved[resolved.length - 1].at = span;
     for (let i = 0; i < resolved.length; i += 1) {
@@ -1396,7 +1408,7 @@
   function readGradientLength(text, index) {
     let i = index;
     while (i < text.length && /\s/.test(text[i])) i += 1;
-    const match = /^([+-]?(?:\d+\.?\d*|\.\d+))(px|%)/i.exec(text.slice(i));
+    const match = /^([+-]?(?:\d+\.?\d*|\.\d+))(px|%|deg|turn|rad|grad)/i.exec(text.slice(i));
     if (!match) return null;
     const n = Number(match[1]);
     if (!Number.isFinite(n)) return null;
@@ -1417,6 +1429,496 @@
     }
     if (name.endsWith("px")) return cssPx(name);
     return null;
+  }
+
+  /**
+   * Whether the gradient's ink misses every glyph.
+   *
+   * The mask otherwise keeps a rectangle, and the rectangle around a disk,
+   * a ring, a wedge, or an angled band is bigger than the ink. False when
+   * the gradient cannot be placed: the caller keeps that rectangle.
+   */
+  function gradientMissesGlyphs(image, imageBox, mode, element, clipBox) {
+    const hits = gradientHitTest(image, imageBox, mode);
+    if (!hits) return false;
+    const glyphs = maskGlyphRects(element);
+    if (!glyphs.length) return false;
+    const imageRect = {
+      x0: imageBox.x,
+      y0: imageBox.y,
+      x1: imageBox.x + imageBox.w,
+      y1: imageBox.y + imageBox.h,
+    };
+    const limit = clipBox
+      ? { x0: clipBox.x, y0: clipBox.y, x1: clipBox.x + clipBox.w, y1: clipBox.y + clipBox.h }
+      : null;
+    let saw = false;
+    for (const glyph of glyphs) {
+      let rect = intersectAxis(glyph, imageRect);
+      if (limit) rect = rect && intersectAxis(rect, limit);
+      if (!rect) continue;
+      saw = true;
+      const local = {
+        x0: rect.x0 - imageBox.x,
+        y0: rect.y0 - imageBox.y,
+        x1: rect.x1 - imageBox.x,
+        y1: rect.y1 - imageBox.y,
+      };
+      if (hits(local)) return false;
+    }
+    return saw;
+  }
+
+  /** Glyph boxes in border-box pixels, or the content box when none can be measured. */
+  function maskGlyphRects(element) {
+    if (paintBoxOverride) {
+      const span = glyphSpan(paintBoxOverride);
+      if (!span) return [];
+      return [{ x0: span.left, y0: span.top, x1: span.right, y1: span.bottom }];
+    }
+    const box = paintRect(element);
+    if (!box) return [];
+    const out = [];
+    const doc = element.ownerDocument;
+    if (doc && typeof doc.createTreeWalker === "function" && typeof NodeFilter !== "undefined") {
+      const walker = doc.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node) {
+        for (const rect of textRects(node)) {
+          out.push({
+            x0: rect.left - box.left,
+            y0: rect.top - box.top,
+            x1: rect.right - box.left,
+            y1: rect.bottom - box.top,
+          });
+        }
+        node = walker.nextNode();
+      }
+    }
+    if (out.length) return out;
+    const span = glyphSpan(box);
+    if (!span) return [];
+    return [{ x0: span.left, y0: span.top, x1: span.right, y1: span.bottom }];
+  }
+
+  /** The overlap of two axis-aligned boxes, or null when they miss. */
+  function intersectAxis(a, b) {
+    const x0 = Math.max(a.x0, b.x0);
+    const y0 = Math.max(a.y0, b.y0);
+    const x1 = Math.min(a.x1, b.x1);
+    const y1 = Math.min(a.y1, b.y1);
+    if (x1 - x0 <= 0.5 || y1 - y0 <= 0.5) return null;
+    return { x0, y0, x1, y1 };
+  }
+
+  /**
+   * A test for one point-box against the gradient, or null when it cannot be read.
+   *
+   * Linear ink is the bands along the gradient line, including a gap between
+   * two of them. Radial ink is the rings of a circle or the similar ellipses
+   * of an ellipse, so a disk is not the square around it and a ring is not
+   * its outer radius. Conic ink is the wedges. The box is in image pixels.
+   */
+  function gradientHitTest(image, imageBox, mode) {
+    const text = String(image).trim();
+    const linear = /^linear-gradient\(\s*([\s\S]*)\)$/i.exec(text);
+    if (linear) return linearHitTest(linear[1], imageBox, mode);
+    const radial = /^radial-gradient\(\s*([\s\S]*)\)$/i.exec(text);
+    if (radial) return radialHitTest(radial[1], imageBox, mode);
+    const conic = /^conic-gradient\(\s*([\s\S]*)\)$/i.exec(text);
+    if (conic) return conicHitTest(conic[1], imageBox, mode);
+    return null;
+  }
+
+  /** Degrees for a CSS angle. 0 is up and the turn runs clockwise. */
+  function angleToDeg(n, unit) {
+    const name = String(unit || "").toLowerCase();
+    if (name === "deg") return n;
+    if (name === "turn") return n * 360;
+    if (name === "rad") return (n * 180) / Math.PI;
+    if (name === "grad") return n * 0.9;
+    return null;
+  }
+
+  /** Where one stop sits on `span`, or null when the unit does not belong there. */
+  function stopPosition(pos, span, kind) {
+    if (!pos) return null;
+    if (pos.unit === "%") return (span * pos.n) / 100;
+    if (kind === "angle") {
+      const deg = angleToDeg(pos.n, pos.unit);
+      return deg === null ? null : deg;
+    }
+    if (pos.unit === "px") return pos.n;
+    return null;
+  }
+
+  /**
+   * The opaque stretches of a gradient line.
+   *
+   * A missing position is the start, the end, or an even step. The first
+   * color runs back to the start and the last color runs on without end, so
+   * a hard stop to transparent ends the ink and a color that reaches the
+   * edge covers everything past it. A fade counts as ink. `empty` is a line
+   * with no painted stretch.
+   */
+  function gradientInkSpans(stops, span, kind) {
+    if (!(span > 0) || !stops || stops.length < 2) return null;
+    const resolved = [];
+    for (const stop of stops) {
+      if (!stop.at) {
+        resolved.push({ ink: stop.ink, at: null });
+        continue;
+      }
+      const at = stopPosition(stop.at, span, kind);
+      if (at === null) return null;
+      resolved.push({ ink: stop.ink, at });
+    }
+    if (resolved[0].at === null) resolved[0].at = 0;
+    if (resolved[resolved.length - 1].at === null) resolved[resolved.length - 1].at = span;
+    for (let i = 0; i < resolved.length; i += 1) {
+      if (resolved[i].at !== null) continue;
+      let next = i + 1;
+      while (next < resolved.length && resolved[next].at === null) next += 1;
+      if (next >= resolved.length || resolved[next].at === null || resolved[i - 1].at === null) return null;
+      const left = resolved[i - 1].at;
+      const right = resolved[next].at;
+      const steps = next - (i - 1);
+      for (let k = i; k < next; k += 1) resolved[k].at = left + ((right - left) * (k - (i - 1))) / steps;
+      i = next;
+    }
+    for (let i = 1; i < resolved.length; i += 1) {
+      if (resolved[i].at < resolved[i - 1].at) resolved[i].at = resolved[i - 1].at;
+    }
+    const spans = [];
+    const add = (from, to, ink) => {
+      if (!ink || to - from <= 0.5) return;
+      spans.push({ min: Math.max(0, from), max: to });
+    };
+    add(0, resolved[0].at, resolved[0].ink);
+    for (let i = 0; i < resolved.length - 1; i += 1) {
+      const from = resolved[i];
+      const to = resolved[i + 1];
+      if (to.at - from.at <= 0.5) continue;
+      add(from.at, to.at, from.ink || to.ink);
+    }
+    const last = resolved[resolved.length - 1];
+    add(last.at, Number.POSITIVE_INFINITY, last.ink);
+    if (!spans.length) return { empty: true, spans };
+    return { empty: false, spans };
+  }
+
+  /** Whether any opaque stretch meets the interval. */
+  function spansMeet(spans, min, max) {
+    for (const span of spans) {
+      if (span.max > min + 0.5 && span.min < max - 0.5) return true;
+    }
+    return false;
+  }
+
+  /** Bands of a linear gradient, or null when the direction cannot be read. */
+  function linearHitTest(body, box, mode) {
+    const text = body.trim();
+    let angle = 180;
+    let rest = text;
+    const to = /^to\s+(top|bottom|left|right)(?:\s+(top|bottom|left|right))?\s*,\s*/i.exec(text);
+    if (to) {
+      if (to[2]) return null;
+      const named = { top: 0, right: 90, bottom: 180, left: 270 };
+      angle = named[to[1].toLowerCase()];
+      rest = text.slice(to[0].length);
+    } else {
+      const ang = /^([+-]?[\d.]+)(deg|turn|rad|grad)\s*,\s*/i.exec(text);
+      if (ang) {
+        const deg = angleToDeg(Number(ang[1]), ang[2]);
+        if (deg === null) return null;
+        angle = deg;
+        rest = text.slice(ang[0].length);
+      }
+    }
+    const stops = gradientStops(rest, mode);
+    if (!stops) return null;
+    const rad = (angle * Math.PI) / 180;
+    const dx = Math.sin(rad);
+    const dy = -Math.cos(rad);
+    const length = Math.abs(dx) * box.w + Math.abs(dy) * box.h;
+    const ink = gradientInkSpans(stops, length, "length");
+    if (!ink) return null;
+    if (ink.empty) return () => false;
+    const offset = (x, y) => (x - box.w / 2) * dx + (y - box.h / 2) * dy + length / 2;
+    return (rect) => {
+      const corners = [
+        [rect.x0, rect.y0],
+        [rect.x1, rect.y0],
+        [rect.x0, rect.y1],
+        [rect.x1, rect.y1],
+      ];
+      let min = Infinity;
+      let max = -Infinity;
+      for (const [x, y] of corners) {
+        const at = offset(x, y);
+        if (at < min) min = at;
+        if (at > max) max = at;
+      }
+      return spansMeet(ink.spans, min, max);
+    };
+  }
+
+  /**
+   * Rings of a radial gradient, or null when the ending shape cannot be read.
+   *
+   * A circle's radius is the distance to the ending shape. An ellipse keeps
+   * the aspect of the matching side and, for a corner size, grows until it
+   * passes through that corner. Stops in pixels and percentages sit on the
+   * gradient line, which runs from the center toward the right. A length is
+   * that far along the line. A percentage is that fraction of the line.
+   */
+  function radialHitTest(body, box, mode) {
+    const header = parseRadialHeader(body);
+    if (!header) return null;
+    const cx = gradientLengthPx(header.cx, box.w);
+    const cy = gradientLengthPx(header.cy, box.h);
+    if (cx === null || cy === null) return null;
+    const radii = radialRadii(header.shape, header.size, cx, cy, box.w, box.h);
+    if (!radii) return null;
+    const stops = gradientStops(header.rest, mode);
+    if (!stops) return null;
+    const ink = gradientInkSpans(stops, radii.rx, "length");
+    if (!ink) return null;
+    if (ink.empty) return () => false;
+    return (rect) => {
+      const range = ellipseRange(cx, cy, radii.rx, radii.ry, rect);
+      if (!range) return true;
+      return spansMeet(ink.spans, range.min * radii.rx, range.max * radii.rx);
+    };
+  }
+
+  /** Wedges of a conic gradient, or null when the center cannot be read. */
+  function conicHitTest(body, box, mode) {
+    const header = parseConicHeader(body);
+    if (!header) return null;
+    const cx = gradientLengthPx(header.cx, box.w);
+    const cy = gradientLengthPx(header.cy, box.h);
+    if (cx === null || cy === null) return null;
+    const stops = gradientStops(header.rest, mode);
+    if (!stops) return null;
+    const ink = gradientInkSpans(stops, 360, "angle");
+    if (!ink) return null;
+    if (ink.empty) return () => false;
+    const spans = ink.spans.map((span) => ({ min: span.min + header.from, max: span.max + header.from }));
+    return (rect) => {
+      const covered = rectAngleSpan(cx, cy, rect);
+      if (!covered) return true;
+      return angleSpansMeet(spans, covered.start, covered.len);
+    };
+  }
+
+  /** The shape, the size keyword, and the center in front of the color stops. */
+  function parseRadialHeader(body) {
+    const text = body.trim();
+    let i = 0;
+    const skip = () => {
+      while (i < text.length && /\s/.test(text[i])) i += 1;
+    };
+    const word = () => /^[a-z-]+/i.exec(text.slice(i))?.[0] ?? "";
+    skip();
+    let shape = "ellipse";
+    let size = "farthest-corner";
+    const first = word();
+    if (first === "circle" || first === "ellipse") {
+      shape = first;
+      i += first.length;
+      skip();
+    }
+    const second = word();
+    if (/^(?:closest|farthest)-(?:side|corner)$/i.test(second)) {
+      size = second.toLowerCase();
+      i += second.length;
+      skip();
+    }
+    let cx = "center";
+    let cy = "center";
+    if (/^at(?:\s|,)/i.test(text.slice(i))) {
+      i += 2;
+      skip();
+      const px = /^([^,\s]+)/.exec(text.slice(i));
+      if (!px) return null;
+      i += px[1].length;
+      skip();
+      const py = /^([^,\s]+)/.exec(text.slice(i));
+      if (!py) return null;
+      i += py[1].length;
+      cx = px[1];
+      cy = py[1];
+      skip();
+    }
+    if (text[i] === ",") i += 1;
+    else if (i < text.length && !/^[#a-z]/i.test(text[i])) return null;
+    return { shape, size, cx, cy, rest: text.slice(i) };
+  }
+
+  /** `from` and `at` in front of a conic gradient's stops. */
+  function parseConicHeader(body) {
+    const text = body.trim();
+    let i = 0;
+    const skip = () => {
+      while (i < text.length && /\s/.test(text[i])) i += 1;
+    };
+    skip();
+    let from = 0;
+    const start = /^from\s+([+-]?[\d.]+)(deg|turn|rad|grad)/i.exec(text.slice(i));
+    if (start) {
+      const deg = angleToDeg(Number(start[1]), start[2]);
+      if (deg === null) return null;
+      from = deg;
+      i += start[0].length;
+      skip();
+    } else if (/^from\b/i.test(text.slice(i))) return null;
+    let cx = "center";
+    let cy = "center";
+    if (/^at(?:\s|,)/i.test(text.slice(i))) {
+      i += 2;
+      skip();
+      const px = /^([^,\s]+)/.exec(text.slice(i));
+      if (!px) return null;
+      i += px[1].length;
+      skip();
+      const py = /^([^,\s]+)/.exec(text.slice(i));
+      if (!py) return null;
+      i += py[1].length;
+      cx = px[1];
+      cy = py[1];
+      skip();
+    }
+    if (text[i] === ",") i += 1;
+    return { from, cx, cy, rest: text.slice(i) };
+  }
+
+  /** Ending radii of a circle or an ellipse. Null when a radius collapses. */
+  function radialRadii(shape, size, cx, cy, w, h) {
+    const left = cx;
+    const right = w - cx;
+    const top = cy;
+    const bottom = h - cy;
+    if (shape === "circle") {
+      let radius = 0;
+      if (size === "closest-side") radius = Math.min(left, right, top, bottom);
+      else if (size === "farthest-side") radius = Math.max(left, right, top, bottom);
+      else {
+        const corners = [Math.hypot(left, top), Math.hypot(right, top), Math.hypot(left, bottom), Math.hypot(right, bottom)];
+        radius = size === "closest-corner" ? Math.min(...corners) : Math.max(...corners);
+      }
+      return radius > 0.5 ? { rx: radius, ry: radius } : null;
+    }
+    const near = size === "closest-side" || size === "closest-corner";
+    const sideRx = near ? Math.min(left, right) : Math.max(left, right);
+    const sideRy = near ? Math.min(top, bottom) : Math.max(top, bottom);
+    if (!(sideRx > 0.5) || !(sideRy > 0.5)) return null;
+    if (size === "closest-side" || size === "farthest-side") return { rx: sideRx, ry: sideRy };
+    const corners = [
+      [left, top],
+      [right, top],
+      [left, bottom],
+      [right, bottom],
+    ];
+    let best = corners[0];
+    let bestD = near ? Infinity : -Infinity;
+    for (const corner of corners) {
+      const dist = Math.hypot(corner[0], corner[1]);
+      if (near ? dist < bestD : dist > bestD) {
+        bestD = dist;
+        best = corner;
+      }
+    }
+    const rx = Math.hypot(best[0], best[1] * (sideRx / sideRy));
+    const ry = (rx * sideRy) / sideRx;
+    return rx > 0.5 && ry > 0.5 ? { rx, ry } : null;
+  }
+
+  /**
+   * The smallest and largest similar-ellipse scale of a box.
+   *
+   * 0 is the center and 1 is the ending shape. The center inside the box is
+   * scale 0. The far corner is the far scale.
+   */
+  function ellipseRange(cx, cy, rx, ry, rect) {
+    if (!(rx > 0) || !(ry > 0)) return null;
+    const nx0 = (rect.x0 - cx) / rx;
+    const nx1 = (rect.x1 - cx) / rx;
+    const ny0 = (rect.y0 - cy) / ry;
+    const ny1 = (rect.y1 - cy) / ry;
+    const left = Math.min(nx0, nx1);
+    const right = Math.max(nx0, nx1);
+    const top = Math.min(ny0, ny1);
+    const bottom = Math.max(ny0, ny1);
+    const dx = left > 0 ? left : right < 0 ? -right : 0;
+    const dy = top > 0 ? top : bottom < 0 ? -bottom : 0;
+    const min = Math.hypot(dx, dy);
+    const max = Math.max(Math.hypot(left, top), Math.hypot(right, top), Math.hypot(left, bottom), Math.hypot(right, bottom));
+    return { min, max };
+  }
+
+  /** CSS angle of a vector. 0 is up and positive is clockwise. */
+  function cssAngle(dx, dy) {
+    let deg = (Math.atan2(dx, -dy) * 180) / Math.PI;
+    if (deg < 0) deg += 360;
+    return deg;
+  }
+
+  /**
+   * The angles a box covers around a center, or null when it cannot be read.
+   *
+   * A center inside the box covers the whole turn. A center outside covers
+   * the arc between the corners, which is everything except the widest gap.
+   */
+  function rectAngleSpan(cx, cy, rect) {
+    if (cx >= rect.x0 - 0.5 && cx <= rect.x1 + 0.5 && cy >= rect.y0 - 0.5 && cy <= rect.y1 + 0.5) {
+      return { start: 0, len: 360 };
+    }
+    const angles = [
+      cssAngle(rect.x0 - cx, rect.y0 - cy),
+      cssAngle(rect.x1 - cx, rect.y0 - cy),
+      cssAngle(rect.x0 - cx, rect.y1 - cy),
+      cssAngle(rect.x1 - cx, rect.y1 - cy),
+    ].sort((a, b) => a - b);
+    let maxGap = angles[0] + 360 - angles[angles.length - 1];
+    let gapAt = angles[angles.length - 1];
+    for (let i = 0; i < angles.length - 1; i += 1) {
+      const gap = angles[i + 1] - angles[i];
+      if (gap > maxGap) {
+        maxGap = gap;
+        gapAt = angles[i];
+      }
+    }
+    return { start: (gapAt + maxGap) % 360, len: 360 - maxGap };
+  }
+
+  /** Whether a wedge meets the arc that starts at `start` and runs `len` degrees. */
+  function angleSpansMeet(spans, start, len) {
+    if (len >= 359.5) return spans.some((span) => span.max - span.min > 0.5);
+    const pieces = [];
+    for (const span of spans) {
+      if (span.max - span.min >= 359.5) return true;
+      let from = span.min;
+      let to = span.max;
+      from = ((from % 360) + 360) % 360;
+      to = ((to % 360) + 360) % 360;
+      if (Math.abs(span.max - span.min) > 0.5 && to <= from) {
+        pieces.push([from, 360], [0, to]);
+      } else {
+        pieces.push([from, to]);
+      }
+    }
+    const arcs = [
+      [start, start + len],
+      [start + 360, start + len + 360],
+    ];
+    for (const [a0, a1] of pieces) {
+      for (const [b0, b1] of arcs) {
+        if (a1 > b0 + 0.5 && a0 < b1 - 0.5) return true;
+        if (a1 + 360 > b0 + 0.5 && a0 + 360 < b1 - 0.5) return true;
+      }
+    }
+    return false;
   }
 
   /**
