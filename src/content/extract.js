@@ -4380,10 +4380,13 @@
    * A child that sets its own color or size still draws, which is why this
    * is asked of the element that owns the text node and not of every
    * ancestor. A shadow, a stroke, or a background clipped to the glyphs is
-   * ink even when the fill is transparent. The background may be a gradient
-   * or a solid chip, and the chip is the glyph color. So is text on a photo
-   * or a gradient. Text whose paint is the same color as a solid background
-   * behind it is not: white letters on a white page are not on the page.
+   * ink even when the fill is transparent, and only when that shadow or
+   * stroke actually paints. A transparent stroke and a shadow the same
+   * color as the ground are the same blank as the fill. The background may
+   * be a gradient or a solid chip, and the chip is the glyph color. So is
+   * text on a photo or a gradient. Text whose paint is the same color as a
+   * solid background behind it is not: white letters on a white page are
+   * not on the page.
    */
   /**
    * Channels of a computed color, in sRGB, or null when it is not one.
@@ -4654,6 +4657,99 @@
   }
 
   /**
+   * Whether `color` would show against the ground under `style`.
+   *
+   * A transparent color paints nothing. A color this cannot read stays, and
+   * so does one drawn over a gradient or a translucent chip. A solid chip
+   * is compared with that chip. Anything else uses the ground behind the
+   * element, the same check a fill color already takes. A background clipped
+   * to the glyphs is the paint, not that ground, so the comparison starts
+   * at the parent.
+   */
+  function paintHasInk(color, style, element) {
+    const alpha = colorAlpha(color);
+    if (alpha === null) return true;
+    if (alpha <= 0) return false;
+    const clip = String(style.webkitBackgroundClip || style.backgroundClip || "")
+      .trim()
+      .toLowerCase();
+    const clipped = clip === "text";
+    if (!clipped) {
+      if (style.backgroundImage && style.backgroundImage !== "none") return true;
+      const own = rgbParts(style.backgroundColor);
+      if (own && own.a >= 0.92) {
+        const fg = rgbParts(color);
+        if (!fg || fg.a <= 0) return false;
+        return contrastRatio(compositeOver(fg, own), own) >= 1.15;
+      }
+      if (own && own.a > 0.02) return true;
+    }
+    const ground = clipped ? flatParent(element) : element;
+    if (!isElementNode(ground)) return true;
+    return !paintMatchesGround(ground, color);
+  }
+
+  /** The color of one shadow layer, or null when it cannot be read. */
+  function shadowLayerColor(layer) {
+    const text = String(layer || "").trim();
+    if (!text || text === "none") return null;
+    const fn = /(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|color)\(/i.exec(text);
+    if (fn) {
+      let depth = 0;
+      for (let i = fn.index; i < text.length; i += 1) {
+        if (text[i] === "(") depth += 1;
+        else if (text[i] === ")") {
+          depth -= 1;
+          if (depth === 0) return text.slice(fn.index, i + 1);
+        }
+      }
+      return null;
+    }
+    const hex = /#[0-9a-f]{3,8}\b/i.exec(text);
+    if (hex) return hex[0];
+    const words = text
+      .replace(/[+-]?(?:\d+\.?\d*|\.\d+)(?:px|em|rem|%)/gi, " ")
+      .trim()
+      .split(/\s+/)
+      .filter((token) => /^[a-z]+$/i.test(token));
+    return words[0] || null;
+  }
+
+  /**
+   * Whether a text-shadow paints ink.
+   *
+   * A shadow whose color is transparent, or the same color as the ground,
+   * draws nothing. One layer with ink is enough. A shadow this cannot read
+   * stays.
+   */
+  function shadowHasInk(style, element) {
+    const shadow = style.textShadow;
+    if (!shadow || shadow === "none") return false;
+    const layers = splitCssList(shadow);
+    if (!layers.length) return true;
+    for (const layer of layers) {
+      const color = shadowLayerColor(layer);
+      if (!color) return true;
+      if (paintHasInk(color, style, element)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether a stroke paints ink.
+   *
+   * Width alone is not ink. A transparent stroke, or one that matches the
+   * ground, draws nothing. A color this cannot read stays.
+   */
+  function strokeHasInk(style, element) {
+    const width = Number.parseFloat(style.webkitTextStrokeWidth || "0");
+    if (!(width > 0)) return false;
+    const color = style.webkitTextStrokeColor;
+    if (!color) return true;
+    return paintHasInk(color, style, element);
+  }
+
+  /**
    * Whether `style` draws no glyphs. `element` is the box behind them when
    * `style` itself has no opaque ground: the element for its own text, and
    * the host for a `::before` or `::after`.
@@ -4662,7 +4758,9 @@
    * with its own chip is compared with that chip, not with the page, so a
    * white badge on a dark label stays. A gradient or a photo is not a color
    * this can match, and the glyphs stay. A background clipped to the glyphs
-   * is the paint, not that ground.
+   * is the paint, not that ground. A stroke and a shadow use that same
+   * ground: a transparent color paints nothing, and a color that matches
+   * the ground is the same blank as the fill.
    */
   function stylePaintsNothing(style, element) {
     const size = cssPx(style.fontSize);
@@ -4673,10 +4771,11 @@
       .trim()
       .toLowerCase();
     const gradientText = clip === "text" && style.backgroundImage && style.backgroundImage !== "none";
-    const shadow = Boolean(style.textShadow && style.textShadow !== "none");
-    const stroke = Number.parseFloat(style.webkitTextStrokeWidth || "0") > 0;
+    const shadow = shadowHasInk(style, element);
+    const stroke = strokeHasInk(style, element);
     // A transparent fill is blank unless the page drew the glyphs another
-    // way: a background clipped to them, a shadow, or a stroke.
+    // way: a background clipped to them, a shadow that contrasts, or a
+    // stroke that contrasts.
     if ((colorAlpha(paint) ?? 1) <= 0) {
       if (shadow || stroke) return false;
       const clipped = clippedBackgroundBlanks(style, element);
