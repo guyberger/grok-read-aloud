@@ -4560,8 +4560,10 @@
    *
    * The tile is the image's size, position, repeat, and origin. A repeat
    * that fills the origin covers that box. One copy in the padding misses
-   * the glyphs. Null when a layer cannot be placed, so the caller keeps
-   * the text.
+   * the glyphs. A gradient is not that tile: the stops are the ink, so a
+   * gap or a disk that misses the glyphs leaves the line blank even when
+   * the image covers the box. Null when a layer cannot be placed, so the
+   * caller keeps the text.
    */
   function backgroundImageMisses(style, element) {
     const images = splitCssList(style.backgroundImage);
@@ -4578,10 +4580,12 @@
     try {
       for (let i = 0; i < count; i += 1) {
         if (!images[i] || images[i] === "none") continue;
-        const tile = maskTile(sizes[i], repeats[i], positions[i], element, origins[i] || "padding-box", "no-clip");
+        const origin = origins[i] || "padding-box";
+        const tile = maskTile(sizes[i], repeats[i], positions[i], element, origin, "no-clip");
         if (!tile) return null;
-        if (tile.kind === "full") return false;
         if (tile.kind === "empty") continue;
+        if (gradientImageMissesGlyphs(images[i], sizes[i], repeats[i], positions[i], element, origin)) continue;
+        if (tile.kind === "full") return false;
         if (!regionMissesGlyphs(tile.x, tile.y, tile.x + tile.w, tile.y + tile.h, box, box.width, box.height)) {
           return false;
         }
@@ -4593,13 +4597,29 @@
   }
 
   /**
+   * Whether a gradient image's ink misses the glyphs.
+   *
+   * The geometry is the one a mask already uses: the stops, the size, and
+   * the position. A gap between two bands and a disk in the padding paint
+   * nothing on the glyphs. False when the image is not a gradient, or the
+   * ink cannot be placed, so the tile decides.
+   */
+  function gradientImageMissesGlyphs(image, size, repeat, position, element, origin) {
+    if (!gradientFunction(image)) return false;
+    const imageBox = gradientImageBox(size, repeat, position, element, origin);
+    if (!imageBox) return false;
+    return gradientMissesGlyphs(image, imageBox, "", element, null);
+  }
+
+  /**
    * Whether a background clipped to the glyphs leaves no ink.
    *
    * `background-clip: text` paints that background in the shape of the
-   * glyphs. An image is ink only where its tile meets those glyphs. A tile
-   * that sits in the padding leaves the line blank, and an image this cannot
-   * place stays. A solid chip is the glyph color, so it is compared with the
-   * box behind the element and not with itself: the element's own chip is
+   * glyphs. An image is ink only where it meets those glyphs. A tile that
+   * sits in the padding leaves the line blank, and so does a gradient whose
+   * opaque stops miss them. An image this cannot place stays. A solid chip
+   * is the glyph color, so it is compared with the box behind the element
+   * and not with itself: the element's own chip is
    * the paint, and a pseudo's chip is compared with the host. A chip that
    * matches that ground is the same blank as white letters on a white page.
    * A translucent chip is a blend, and the glyphs stay. Null when the
