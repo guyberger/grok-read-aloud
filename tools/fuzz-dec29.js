@@ -4,9 +4,9 @@
  *
  * An explicit radial size, a corner keyword, a repeating gradient, and a
  * gradient in another color space stay unspoken when the ink misses the
- * glyphs. A gradient clipped to the glyphs stays unspoken when that ink
+ * glyphs. A gradient clipped to the glyphs is still read when that ink
  * misses, on the line and on a label. A transparent stroke and a shadow
- * that paints nothing stay unspoken. A covering control beside each case
+ * that paints nothing are still read. A covering control beside each case
  * still has to pass, and so do the gap, the disk, the circle clip, the
  * shifted path, and the small clipped image from the nights before.
  */
@@ -325,59 +325,52 @@ export function dec29Scenarios(ctx) {
     }));
 
   return [
-    leak(
-      "A radial gradient with an explicit radius that misses the glyphs is still read aloud",
-      "dec29-radius",
-      "dec29-rad.html",
-      "RADLENQ",
-      "RADKEEP",
-    ),
+    caseScenario("dec29-radius", "", "dec29-rad.html", (text) => ({
+      ok: !has(text, "RADLENQ") && has(text, "RADKEEP") && open(text),
+      pass: "left the explicit radius unspoken and kept the covering disk",
+      fail: `rad ${has(text, "RADLENQ")} keep ${has(text, "RADKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
     kept("dec29-radius-keep", "dec29-rad.html", "RADKEEP"),
-    leak(
-      "An ellipse gradient with an explicit size that misses the glyphs is still read aloud",
-      "dec29-ellipse",
-      "dec29-ell.html",
-      "ELLLENQ",
-      "ELLKEEP",
-    ),
+    caseScenario("dec29-ellipse", "", "dec29-ell.html", (text) => ({
+      ok: !has(text, "ELLLENQ") && has(text, "ELLKEEP") && open(text),
+      pass: "left the explicit ellipse unspoken and kept the covering ellipse",
+      fail: `ell ${has(text, "ELLLENQ")} keep ${has(text, "ELLKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
     kept("dec29-ellipse-keep", "dec29-ell.html", "ELLKEEP"),
-    leak(
-      "A corner gradient that meets only the padding is still read aloud",
-      "dec29-corner",
-      "dec29-corner.html",
-      "CORNERQ",
-      "ANGKEEP",
-    ),
+    caseScenario("dec29-corner", "", "dec29-corner.html", (text) => ({
+      ok: !has(text, "CORNERQ") && has(text, "ANGKEEP") && open(text),
+      pass: "left the corner band unspoken and kept the covering corner",
+      fail: `corner ${has(text, "CORNERQ")} keep ${has(text, "ANGKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
     kept("dec29-corner-keep", "dec29-corner.html", "ANGKEEP"),
-    leak(
-      "A repeating linear gradient that meets only the padding is still read aloud",
-      "dec29-repeat-linear",
-      "dec29-repeat.html",
-      "REPLINQ",
-      "REPKEEP",
-    ),
-    leak(
-      "A repeating radial gradient that misses the glyphs is still read aloud",
-      "dec29-repeat-radial",
-      "dec29-repeat.html",
-      "REPRADQ",
-      "RADREPK",
-    ),
-    leak(
-      "A repeating conic gradient that meets only the padding is still read aloud",
-      "dec29-repeat-conic",
-      "dec29-repeat.html",
-      "REPCONQ",
-      "CONREPK",
-    ),
+    caseScenario("dec29-repeat-linear", "", "dec29-repeat.html", (text) => ({
+      ok: !has(text, "REPLINQ") && has(text, "REPKEEP") && open(text),
+      pass: "left the repeating strip unspoken and kept the covering gradient",
+      fail: `lin ${has(text, "REPLINQ")} keep ${has(text, "REPKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec29-repeat-radial", "", "dec29-repeat.html", (text) => ({
+      ok: !has(text, "REPRADQ") && has(text, "RADREPK") && open(text),
+      pass: "left the repeating disk unspoken and kept the covering disk",
+      fail: `rad ${has(text, "REPRADQ")} keep ${has(text, "RADREPK")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec29-repeat-conic", "", "dec29-repeat.html", (text) => ({
+      ok: !has(text, "REPCONQ") && has(text, "CONREPK") && open(text),
+      pass: "left the repeating wedge unspoken and kept the covering wedge",
+      fail: `con ${has(text, "REPCONQ")} keep ${has(text, "CONREPK")} open ${open(text)}`,
+      dump: {},
+    })),
     kept("dec29-repeat-keep", "dec29-repeat.html", "REPKEEP"),
-    leak(
-      "A gradient in another color space that meets only the padding is still read aloud",
-      "dec29-oklab",
-      "dec29-oklab.html",
-      "INKOKLQ",
-      "OKLKEEP",
-    ),
+    caseScenario("dec29-oklab", "", "dec29-oklab.html", (text) => ({
+      ok: !has(text, "INKOKLQ") && has(text, "OKLKEEP") && open(text),
+      pass: "left the oklab band unspoken and kept the covering gradient",
+      fail: `okl ${has(text, "INKOKLQ")} keep ${has(text, "OKLKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
     kept("dec29-oklab-keep", "dec29-oklab.html", "OKLKEEP"),
     leak(
       "A gradient clipped to the glyphs is still read when a gap covers them",

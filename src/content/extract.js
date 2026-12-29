@@ -1078,7 +1078,11 @@
    * itself, not the box around it: a gap between two bands, a disk whose
    * square enters the line, a ring judged by its outer radius, a wedge, an
    * angled band, and an ellipse all paint nothing when that ink misses the
-   * glyphs, and one that still reaches the glyphs stays.
+   * glyphs, and one that still reaches the glyphs stays. An explicit radius,
+   * a corner keyword, a repeating gradient, and a color space are that same
+   * ink: the radius is the circle or the ellipse, the corner is the angle of
+   * the box, the repeat is the stops tiled by the distance from the first to
+   * the last, and the color space does not move the stops.
    * An image mask is left alone. A mask does not inherit; a parent is asked
    * on the way up.
    */
@@ -1211,43 +1215,159 @@
   }
 
   /**
+   * One gradient function, or null when the image is not a gradient.
+   *
+   * `repeating-` tiles the stops. The color stops themselves are the same
+   * function either way. A prefixed name is already resolved in the computed
+   * value, so only the standard name is read.
+   */
+  function gradientFunction(image) {
+    const match = /^(repeating-)?(linear|radial|conic)-gradient\(\s*([\s\S]*)\)$/i.exec(String(image).trim());
+    if (!match) return null;
+    return { repeating: Boolean(match[1]), kind: match[2].toLowerCase(), body: match[3] };
+  }
+
+  /**
+   * Where an `in <color-space>` clause ends, or null when `index` is not one.
+   *
+   * The clause may name a hue method (`longer hue` and the rest). It changes
+   * how colors blend and nothing about where the ink sits, so the geometry
+   * below reads the stops as if it were not there. A color such as `indigo`
+   * is not this clause: `in` has to be its own word.
+   */
+  function interpolationEnd(text, index) {
+    const match = /^in\s+[a-z][\w-]*(?:\s+(?:shorter|longer|increasing|decreasing)\s+hue)?/i.exec(text.slice(index));
+    if (!match) return null;
+    return index + match[0].length;
+  }
+
+  /** The text after a leading color-space clause, or the text unchanged. */
+  function stripInterpolation(text) {
+    const end = interpolationEnd(text, 0);
+    if (end === null) return text;
+    return text.slice(end).trim();
+  }
+
+  /**
+   * Direction and stops of a linear gradient.
+   *
+   * The default direction is `to bottom`, and a computed value omits it, so
+   * a color space may be the whole header. A corner is two sides. The angle
+   * of a corner depends on the box, so the caller resolves it. Null when the
+   * header is not a direction this can read.
+   */
+  function parseLinearHeader(body) {
+    let rest = stripInterpolation(String(body || "").trim());
+    let angle = 180;
+    let side = "bottom";
+    let corner = null;
+    let directed = false;
+    const to = /^to\s+(top|bottom|left|right)(?:\s+(top|bottom|left|right))?/i.exec(rest);
+    if (to) {
+      directed = true;
+      const first = to[1].toLowerCase();
+      const second = to[2] ? to[2].toLowerCase() : "";
+      if (second) {
+        corner = [first, second];
+        side = null;
+        angle = null;
+      } else {
+        side = first;
+        angle = { top: 0, right: 90, bottom: 180, left: 270 }[first];
+      }
+      rest = rest.slice(to[0].length).trim();
+    } else {
+      const ang = /^([+-]?[\d.]+)(deg|turn|rad|grad)/i.exec(rest);
+      if (ang) {
+        directed = true;
+        const deg = angleToDeg(Number(ang[1]), ang[2]);
+        if (deg === null) return null;
+        angle = ((deg % 360) + 360) % 360;
+        const named = { 0: "top", 90: "right", 180: "bottom", 270: "left" };
+        side = named[angle] || null;
+        rest = rest.slice(ang[0].length).trim();
+      }
+    }
+    rest = stripInterpolation(rest);
+    if (rest.startsWith(",")) rest = rest.slice(1).trim();
+    else if (directed) return null;
+    return { angle, side, corner, rest };
+  }
+
+  /**
+   * CSS angle of a corner keyword, or null when the two sides are not a corner.
+   *
+   * The line points into that quadrant and sits perpendicular to the line
+   * through the two neighboring corners, which is what puts the 50% color
+   * across those corners. `to bottom right` and `to right bottom` are the
+   * same corner. 0 degrees is up and positive is clockwise.
+   */
+  function cornerAngle(first, second, width, height) {
+    const horizontal = { left: -1, right: 1 };
+    const vertical = { top: -1, bottom: 1 };
+    if ((horizontal[first] && horizontal[second]) || (vertical[first] && vertical[second])) return null;
+    const sx = horizontal[first] ?? horizontal[second];
+    const sy = vertical[first] ?? vertical[second];
+    if (sx === undefined || sy === undefined) return null;
+    if (!(width > 0) || !(height > 0)) return null;
+    let deg = (Math.atan2(sx * height, -(sy * width)) * 180) / Math.PI;
+    if (deg < 0) deg += 360;
+    return deg;
+  }
+
+  /**
+   * `at <x> <y>` starting at `index`.
+   *
+   * A computed position is two tokens. One token sets the other axis to the
+   * center. `in` is a color space, not a position. Null when there is no
+   * `at`. `error` when the position cannot be read.
+   */
+  function readAtPosition(text, index) {
+    let i = index;
+    while (i < text.length && /\s/.test(text[i])) i += 1;
+    if (!/^at(?:\s|,|$)/i.test(text.slice(i))) return null;
+    i += 2;
+    while (i < text.length && /\s/.test(text[i])) i += 1;
+    const first = /^([^,\s]+)/.exec(text.slice(i));
+    if (!first || /^in$/i.test(first[1])) return { error: true };
+    i += first[1].length;
+    let cx = first[1];
+    let cy = "center";
+    while (i < text.length && /\s/.test(text[i])) i += 1;
+    if (i < text.length && text[i] !== "," && !/^in(?:\s|$)/i.test(text.slice(i))) {
+      const second = /^([^,\s]+)/.exec(text.slice(i));
+      if (!second || /^in$/i.test(second[1])) return { error: true };
+      i += second[1].length;
+      cy = second[1];
+    }
+    return { cx, cy, end: i };
+  }
+
+  /**
    * The rectangle of a gradient that still has ink, in border-box pixels.
    *
    * A linear gradient on a side of the box is a band. A circle is a disk.
    * The color before the first stop and after the last one is that stop, so
    * a hard stop to transparent ends the ink and a color that runs to the
-   * edge covers the image. Null when the ink is the whole image, or when
-   * the gradient is not one this can place: the caller keeps the tile.
+   * edge covers the image. A corner, an ellipse, and a repeating gradient
+   * are not one rectangle; the hit test places those. Null when the ink is
+   * the whole image, or when the gradient is not one this can place: the
+   * caller keeps the tile.
    */
   function gradientOpaqueRect(image, box, mode) {
-    const linear = /^linear-gradient\(\s*([\s\S]*)\)$/i.exec(String(image).trim());
-    if (linear) return linearOpaqueRect(linear[1], box, mode);
-    const radial = /^radial-gradient\(\s*([\s\S]*)\)$/i.exec(String(image).trim());
-    if (radial) return radialOpaqueRect(radial[1], box, mode);
+    const parsed = gradientFunction(image);
+    if (!parsed || parsed.repeating) return null;
+    if (parsed.kind === "linear") return linearOpaqueRect(parsed.body, box, mode);
+    if (parsed.kind === "radial") return radialOpaqueRect(parsed.body, box, mode);
     return null;
   }
 
   /** A cardinal linear gradient's ink, or null when it is the whole image. */
   function linearOpaqueRect(body, box, mode) {
-    const text = body.trim();
-    let dir = "bottom";
-    let rest = text;
-    const to = /^to\s+(top|bottom|left|right)(?:\s+(top|bottom|left|right))?\s*,\s*/i.exec(text);
-    if (to) {
-      if (to[2]) return null;
-      dir = to[1].toLowerCase();
-      rest = text.slice(to[0].length);
-    } else {
-      const angle = /^([+-]?[\d.]+)deg\s*,\s*/i.exec(text);
-      if (angle) {
-        const deg = ((Number(angle[1]) % 360) + 360) % 360;
-        const named = { 0: "top", 90: "right", 180: "bottom", 270: "left" };
-        if (!(deg in named)) return null;
-        dir = named[deg];
-        rest = text.slice(angle[0].length);
-      }
-    }
-    const stops = gradientStops(rest, mode);
+    const header = parseLinearHeader(body);
+    if (!header || header.corner || !header.side) return null;
+    const dir = header.side;
+    const stops = gradientStops(header.rest, mode);
     if (!stops) return null;
     const vertical = dir === "top" || dir === "bottom";
     const span = vertical ? box.h : box.w;
@@ -1264,19 +1384,21 @@
   /**
    * A circle's ink, or null when the disk covers the image.
    *
-   * The center and the stops are in the gradient box. A length is a radius.
-   * A percentage is that fraction of the distance to the farthest corner,
-   * which is the circle the gradient fills. An ellipse is left unread.
+   * The center and the stops are in the gradient box. An explicit length is
+   * that radius. A keyword size is the circle the gradient fills. An ellipse
+   * is left to the hit test, because the square around it is not the ink.
    */
   function radialOpaqueRect(body, box, mode) {
-    const head = /^circle\s+at\s+(\S+)\s+(\S+)\s*,\s*/i.exec(body.trim());
-    if (!head) return null;
-    const cx = gradientLengthPx(head[1], box.w);
-    const cy = gradientLengthPx(head[2], box.h);
+    const header = parseRadialHeader(body);
+    if (!header || header.shape !== "circle") return null;
+    const cx = gradientLengthPx(header.cx, box.w);
+    const cy = gradientLengthPx(header.cy, box.h);
     if (cx === null || cy === null) return null;
-    const stops = gradientStops(body.trim().slice(head[0].length), mode);
+    const radii = radialRadii(header.shape, header.size, cx, cy, box.w, box.h);
+    if (!radii) return null;
+    const stops = gradientStops(header.rest, mode);
     if (!stops) return null;
-    const ending = Math.hypot(Math.max(cx, box.w - cx), Math.max(cy, box.h - cy));
+    const ending = radii.rx;
     const ink = gradientInkSpan(stops, ending);
     if (!ink) return null;
     if (ink.empty) return ink;
@@ -1520,13 +1642,11 @@
    * its outer radius. Conic ink is the wedges. The box is in image pixels.
    */
   function gradientHitTest(image, imageBox, mode) {
-    const text = String(image).trim();
-    const linear = /^linear-gradient\(\s*([\s\S]*)\)$/i.exec(text);
-    if (linear) return linearHitTest(linear[1], imageBox, mode);
-    const radial = /^radial-gradient\(\s*([\s\S]*)\)$/i.exec(text);
-    if (radial) return radialHitTest(radial[1], imageBox, mode);
-    const conic = /^conic-gradient\(\s*([\s\S]*)\)$/i.exec(text);
-    if (conic) return conicHitTest(conic[1], imageBox, mode);
+    const parsed = gradientFunction(image);
+    if (!parsed) return null;
+    if (parsed.kind === "linear") return linearHitTest(parsed.body, imageBox, mode, parsed.repeating);
+    if (parsed.kind === "radial") return radialHitTest(parsed.body, imageBox, mode, parsed.repeating);
+    if (parsed.kind === "conic") return conicHitTest(parsed.body, imageBox, mode, parsed.repeating);
     return null;
   }
 
@@ -1561,7 +1681,7 @@
    * edge covers everything past it. A fade counts as ink. `empty` is a line
    * with no painted stretch.
    */
-  function gradientInkSpans(stops, span, kind) {
+  function gradientInkSpans(stops, span, kind, repeating = false) {
     if (!(span > 0) || !stops || stops.length < 2) return null;
     const resolved = [];
     for (const stop of stops) {
@@ -1594,7 +1714,7 @@
       if (!ink || to - from <= 0.5) return;
       spans.push({ min: Math.max(0, from), max: to });
     };
-    add(0, resolved[0].at, resolved[0].ink);
+    if (!repeating) add(0, resolved[0].at, resolved[0].ink);
     for (let i = 0; i < resolved.length - 1; i += 1) {
       const from = resolved[i];
       const to = resolved[i + 1];
@@ -1602,6 +1722,18 @@
       add(from.at, to.at, from.ink || to.ink);
     }
     const last = resolved[resolved.length - 1];
+    if (repeating) {
+      // The pattern is the stretch from the first stop to the last. A zero
+      // distance is a solid of their average, which still has ink when any
+      // stop does. The caller tiles a positive distance in both directions.
+      const period = last.at - resolved[0].at;
+      if (!(period > 0.5)) {
+        if (resolved.some((stop) => stop.ink)) return { empty: false, spans: [{ min: 0, max: Number.POSITIVE_INFINITY }] };
+        return { empty: true, spans: [] };
+      }
+      if (!spans.length) return { empty: true, spans, period };
+      return { empty: false, spans, period };
+    }
     add(last.at, Number.POSITIVE_INFINITY, last.ink);
     if (!spans.length) return { empty: true, spans };
     return { empty: false, spans };
@@ -1615,33 +1747,42 @@
     return false;
   }
 
-  /** Bands of a linear gradient, or null when the direction cannot be read. */
-  function linearHitTest(body, box, mode) {
-    const text = body.trim();
-    let angle = 180;
-    let rest = text;
-    const to = /^to\s+(top|bottom|left|right)(?:\s+(top|bottom|left|right))?\s*,\s*/i.exec(text);
-    if (to) {
-      if (to[2]) return null;
-      const named = { top: 0, right: 90, bottom: 180, left: 270 };
-      angle = named[to[1].toLowerCase()];
-      rest = text.slice(to[0].length);
-    } else {
-      const ang = /^([+-]?[\d.]+)(deg|turn|rad|grad)\s*,\s*/i.exec(text);
-      if (ang) {
-        const deg = angleToDeg(Number(ang[1]), ang[2]);
-        if (deg === null) return null;
-        angle = deg;
-        rest = text.slice(ang[0].length);
+  /**
+   * Whether the ink meets `[min, max]`.
+   *
+   * A repeating pattern is the stops from the first to the last, shifted by
+   * multiples of that distance. A pattern with no period is already the
+   * whole line, including a last color that runs on without end.
+   */
+  function spansMeetInterval(ink, min, max) {
+    if (!ink || ink.empty) return false;
+    if (!(ink.period > 0.5)) return spansMeet(ink.spans, min, max);
+    const period = ink.period;
+    for (const span of ink.spans) {
+      const k0 = Math.floor((min - span.max) / period) - 1;
+      const k1 = Math.ceil((max - span.min) / period) + 1;
+      for (let k = k0; k <= k1; k += 1) {
+        const from = span.min + k * period;
+        const to = span.max + k * period;
+        if (to > min + 0.5 && from < max - 0.5) return true;
       }
     }
-    const stops = gradientStops(rest, mode);
+    return false;
+  }
+
+  /** Bands of a linear gradient, or null when the direction cannot be read. */
+  function linearHitTest(body, box, mode, repeating = false) {
+    const header = parseLinearHeader(body);
+    if (!header) return null;
+    const angle = header.corner ? cornerAngle(header.corner[0], header.corner[1], box.w, box.h) : header.angle;
+    if (angle === null) return null;
+    const stops = gradientStops(header.rest, mode);
     if (!stops) return null;
     const rad = (angle * Math.PI) / 180;
     const dx = Math.sin(rad);
     const dy = -Math.cos(rad);
     const length = Math.abs(dx) * box.w + Math.abs(dy) * box.h;
-    const ink = gradientInkSpans(stops, length, "length");
+    const ink = gradientInkSpans(stops, length, "length", repeating);
     if (!ink) return null;
     if (ink.empty) return () => false;
     const offset = (x, y) => (x - box.w / 2) * dx + (y - box.h / 2) * dy + length / 2;
@@ -1659,7 +1800,7 @@
         if (at < min) min = at;
         if (at > max) max = at;
       }
-      return spansMeet(ink.spans, min, max);
+      return spansMeetInterval(ink, min, max);
     };
   }
 
@@ -1672,7 +1813,7 @@
    * gradient line, which runs from the center toward the right. A length is
    * that far along the line. A percentage is that fraction of the line.
    */
-  function radialHitTest(body, box, mode) {
+  function radialHitTest(body, box, mode, repeating = false) {
     const header = parseRadialHeader(body);
     if (!header) return null;
     const cx = gradientLengthPx(header.cx, box.w);
@@ -1682,18 +1823,18 @@
     if (!radii) return null;
     const stops = gradientStops(header.rest, mode);
     if (!stops) return null;
-    const ink = gradientInkSpans(stops, radii.rx, "length");
+    const ink = gradientInkSpans(stops, radii.rx, "length", repeating);
     if (!ink) return null;
     if (ink.empty) return () => false;
     return (rect) => {
       const range = ellipseRange(cx, cy, radii.rx, radii.ry, rect);
       if (!range) return true;
-      return spansMeet(ink.spans, range.min * radii.rx, range.max * radii.rx);
+      return spansMeetInterval(ink, range.min * radii.rx, range.max * radii.rx);
     };
   }
 
   /** Wedges of a conic gradient, or null when the center cannot be read. */
-  function conicHitTest(body, box, mode) {
+  function conicHitTest(body, box, mode, repeating = false) {
     const header = parseConicHeader(body);
     if (!header) return null;
     const cx = gradientLengthPx(header.cx, box.w);
@@ -1701,10 +1842,23 @@
     if (cx === null || cy === null) return null;
     const stops = gradientStops(header.rest, mode);
     if (!stops) return null;
-    const ink = gradientInkSpans(stops, 360, "angle");
+    const ink = gradientInkSpans(stops, 360, "angle", repeating);
     if (!ink) return null;
     if (ink.empty) return () => false;
-    const spans = ink.spans.map((span) => ({ min: span.min + header.from, max: span.max + header.from }));
+    const spans = [];
+    if (ink.period > 0.5) {
+      const copies = Math.ceil(360 / ink.period) + 2;
+      for (let k = -1; k <= copies; k += 1) {
+        for (const span of ink.spans) {
+          spans.push({
+            min: span.min + header.from + k * ink.period,
+            max: span.max + header.from + k * ink.period,
+          });
+        }
+      }
+    } else {
+      for (const span of ink.spans) spans.push({ min: span.min + header.from, max: span.max + header.from });
+    }
     return (rect) => {
       const covered = rectAngleSpan(cx, cy, rect);
       if (!covered) return true;
@@ -1712,43 +1866,86 @@
     };
   }
 
-  /** The shape, the size keyword, and the center in front of the color stops. */
+  /**
+   * The shape, the size, and the center in front of the color stops.
+   *
+   * A single length is a circle of that radius, and two lengths are an
+   * ellipse. `circle 18px` computes to the same `18px` form. The center is
+   * omitted when it is the center of the box. A color space sits before the
+   * stops and does not change the shape.
+   */
   function parseRadialHeader(body) {
-    const text = body.trim();
+    const text = stripInterpolation(String(body || "").trim());
     let i = 0;
     const skip = () => {
       while (i < text.length && /\s/.test(text[i])) i += 1;
     };
-    const word = () => /^[a-z-]+/i.exec(text.slice(i))?.[0] ?? "";
     skip();
     let shape = "ellipse";
+    let shapeSet = false;
     let size = "farthest-corner";
-    const first = word();
-    if (first === "circle" || first === "ellipse") {
-      shape = first;
-      i += first.length;
+    let sized = false;
+    const radii = [];
+    while (i < text.length) {
       skip();
+      if (i >= text.length || text[i] === ",") break;
+      if (/^in(?:\s|$)/i.test(text.slice(i))) {
+        const end = interpolationEnd(text, i);
+        if (end === null) return null;
+        i = end;
+        continue;
+      }
+      if (/^at(?:\s|,|$)/i.test(text.slice(i))) break;
+      const word = /^[a-z-]+/i.exec(text.slice(i));
+      if (word) {
+        const name = word[0].toLowerCase();
+        if (name === "circle" || name === "ellipse") {
+          shape = name;
+          shapeSet = true;
+          i += word[0].length;
+          continue;
+        }
+        if (/^(?:closest|farthest)-(?:side|corner)$/.test(name)) {
+          size = name;
+          sized = true;
+          i += word[0].length;
+          continue;
+        }
+        break;
+      }
+      const len = /^([+-]?(?:\d+\.?\d*|\.\d+))(px|%)/i.exec(text.slice(i));
+      if (!len) return null;
+      const n = Number(len[1]);
+      if (!Number.isFinite(n)) return null;
+      radii.push({ n, unit: len[2].toLowerCase() });
+      if (radii.length > 2) return null;
+      i += len[0].length;
     }
-    const second = word();
-    if (/^(?:closest|farthest)-(?:side|corner)$/i.test(second)) {
-      size = second.toLowerCase();
-      i += second.length;
-      skip();
+    if (radii.length && sized) return null;
+    if (radii.length === 1) {
+      if (shapeSet && shape !== "circle") return null;
+      shape = "circle";
+      size = { explicit: radii };
+    } else if (radii.length === 2) {
+      if (shapeSet && shape !== "ellipse") return null;
+      shape = "ellipse";
+      size = { explicit: radii };
     }
+    skip();
     let cx = "center";
     let cy = "center";
-    if (/^at(?:\s|,)/i.test(text.slice(i))) {
-      i += 2;
-      skip();
-      const px = /^([^,\s]+)/.exec(text.slice(i));
-      if (!px) return null;
-      i += px[1].length;
-      skip();
-      const py = /^([^,\s]+)/.exec(text.slice(i));
-      if (!py) return null;
-      i += py[1].length;
-      cx = px[1];
-      cy = py[1];
+    const at = readAtPosition(text, i);
+    if (at?.error) return null;
+    if (at) {
+      cx = at.cx;
+      cy = at.cy;
+      i = at.end;
+    }
+    skip();
+    if (/^in(?:\s|$)/i.test(text.slice(i))) {
+      const end = interpolationEnd(text, i);
+      if (end === null) return null;
+      i = end;
       skip();
     }
     if (text[i] === ",") i += 1;
@@ -1758,7 +1955,7 @@
 
   /** `from` and `at` in front of a conic gradient's stops. */
   function parseConicHeader(body) {
-    const text = body.trim();
+    const text = stripInterpolation(String(body || "").trim());
     let i = 0;
     const skip = () => {
       while (i < text.length && /\s/.test(text[i])) i += 1;
@@ -1775,18 +1972,18 @@
     } else if (/^from\b/i.test(text.slice(i))) return null;
     let cx = "center";
     let cy = "center";
-    if (/^at(?:\s|,)/i.test(text.slice(i))) {
-      i += 2;
-      skip();
-      const px = /^([^,\s]+)/.exec(text.slice(i));
-      if (!px) return null;
-      i += px[1].length;
-      skip();
-      const py = /^([^,\s]+)/.exec(text.slice(i));
-      if (!py) return null;
-      i += py[1].length;
-      cx = px[1];
-      cy = py[1];
+    const at = readAtPosition(text, i);
+    if (at?.error) return null;
+    if (at) {
+      cx = at.cx;
+      cy = at.cy;
+      i = at.end;
+    }
+    skip();
+    if (/^in(?:\s|$)/i.test(text.slice(i))) {
+      const end = interpolationEnd(text, i);
+      if (end === null) return null;
+      i = end;
       skip();
     }
     if (text[i] === ",") i += 1;
@@ -1795,6 +1992,14 @@
 
   /** Ending radii of a circle or an ellipse. Null when a radius collapses. */
   function radialRadii(shape, size, cx, cy, w, h) {
+    if (size && typeof size === "object" && size.explicit) {
+      const horizontal = size.explicit[0];
+      const vertical = size.explicit[1] || horizontal;
+      const rx = horizontal.unit === "%" ? (w * horizontal.n) / 100 : horizontal.n;
+      const ry = size.explicit[1] ? (vertical.unit === "%" ? (h * vertical.n) / 100 : vertical.n) : rx;
+      if (!(rx > 0.5) || !(ry > 0.5)) return null;
+      return { rx, ry };
+    }
     const left = cx;
     const right = w - cx;
     const top = cy;

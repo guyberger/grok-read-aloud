@@ -7812,8 +7812,8 @@ describe("ink the 20261229 fuzz still reads", { skip }, () => {
     assert.equal(text.includes("GAPOLDQ"), false, text.slice(0, 400));
   });
 
-  function absent(title, html, token) {
-    test(title, { todo: true }, async () => {
+  function absent(title, html, token, open = true) {
+    test(title, open ? { todo: true } : {}, async () => {
       for (const text of await twice(html)) assert.equal(text.includes(token), false, text.slice(0, 240));
     });
   }
@@ -7823,43 +7823,71 @@ describe("ink the 20261229 fuzz still reads", { skip }, () => {
     `<article><style>${face} .miss { ${pad} ${both("radial-gradient(18px at 8px 8px, #000, transparent)")} }</style>
       <p class="miss">RADLENQ an explicit radius sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
     "RADLENQ",
+    false,
   );
   absent(
     ELLIPSE_BUG,
     `<article><style>${face} .miss { ${pad} ${both("radial-gradient(16px 12px at 8px 8px, #000, transparent)")} }</style>
       <p class="miss">ELLLENQ an ellipse size sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
     "ELLLENQ",
+    false,
   );
   absent(
     CORNER_BUG,
     `<article><style>${face} .miss { ${pad} ${both("linear-gradient(to bottom right, #000 0 14px, transparent 14px)")} }</style>
       <p class="miss">CORNERQ a corner gradient sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
     "CORNERQ",
+    false,
   );
   absent(
     REPEAT_LINEAR_BUG,
     `<article><style>${face} .miss { ${pad} ${both("repeating-linear-gradient(to right, #000 0 8px, transparent 8px 2400px)")} }</style>
       <p class="miss">REPLINQ a repeating strip sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
     "REPLINQ",
+    false,
   );
   absent(
     REPEAT_RADIAL_BUG,
     `<article><style>${face} .miss { ${pad} ${both("repeating-radial-gradient(circle at 8px 8px, #000 0 12px, transparent 12px 4000px)")} }</style>
       <p class="miss">REPRADQ a repeating disk sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
     "REPRADQ",
+    false,
   );
   absent(
     REPEAT_CONIC_BUG,
     `<article><style>${face} .miss { ${pad} ${both("repeating-conic-gradient(from 0deg at 8px 8px, #000 0deg 4deg, transparent 4deg 360deg)")} }</style>
       <p class="miss">REPCONQ a repeating wedge sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
     "REPCONQ",
+    false,
   );
   absent(
     OKLAB_BUG,
     `<article><style>${face} .miss { ${pad} ${both("linear-gradient(in oklab, #000 0 12px, transparent 12px)")} }</style>
       <p class="miss">INKOKLQ an oklab band sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
     "INKOKLQ",
+    false,
   );
+
+  test("a color space on a radial, conic, or repeating gradient is the same ink", async () => {
+    const html = `<article><style>${face}
+      .rad { ${pad} ${both("radial-gradient(18px at 8px 8px in oklab, #000, transparent)")} }
+      .con { ${pad} ${both("conic-gradient(from 0deg at 8px 8px in lab, #000 0deg 4deg, transparent 4deg)")} }
+      .rep { ${pad} ${both("repeating-linear-gradient(to right in oklch, #000 0 8px, transparent 8px 2400px)")} }
+      .keep { ${pad} ${both("radial-gradient(160px at 50% 50% in oklab, #000, #000)")} }
+    </style>
+      <p class="rad">RADSPCQ a radial color space sits in the padding.</p>
+      <p class="con">CONSPCQ a conic color space sits in the padding.</p>
+      <p class="rep">REPSPCQ a repeating color space sits in the padding.</p>
+      <p class="keep">SPCKEEP a radial color space covers this line.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) {
+      for (const token of ["RADSPCQ", "CONSPCQ", "REPSPCQ"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 280));
+      }
+      assert.match(text, /SPCKEEP/);
+    }
+  });
+
   absent(
     CLIP_GAP_BUG,
     `<article><style>${face} .miss { ${pad} ${ink} background-image: linear-gradient(#141414 0 28px, transparent 28px 120px, #141414 120px); }</style>
