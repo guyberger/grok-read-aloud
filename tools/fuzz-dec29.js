@@ -6,7 +6,7 @@
  * gradient in another color space stay unspoken when the ink misses the
  * glyphs. A gradient clipped to the glyphs stays unspoken when that ink
  * misses, on the line and on a label. A transparent stroke and a shadow
- * that paints nothing are still read. A covering control beside each case
+ * that paints nothing stay unspoken. A covering control beside each case
  * still has to pass, and so do the gap, the disk, the circle clip, the
  * shifted path, and the small clipped image from the nights before.
  */
@@ -308,14 +308,6 @@ export function dec29Scenarios(ctx) {
 
   const open = (text) => has(text, "PADOPEN");
 
-  const leak = (title, name, page, token, cover) =>
-    caseScenario(name, title, page, (text) => ({
-      ok: has(text, token) && has(text, cover) && open(text),
-      pass: `read ${token} while ${cover} stayed`,
-      fail: `bug ${has(text, token)} cover ${has(text, cover)} open ${open(text)}`,
-      dump: {},
-    }));
-
   const kept = (name, page, cover) =>
     caseScenario(name, "", page, (text) => ({
       ok: has(text, cover) && open(text),
@@ -392,28 +384,25 @@ export function dec29Scenarios(ctx) {
       dump: {},
     })),
     kept("dec29-label-keep", "dec29-label.html", "HOSTGAP"),
-    leak(
-      "A transparent stroke on a transparent fill is still read aloud",
-      "dec29-stroke",
-      "dec29-stroke.html",
-      "STKCLRQ",
-      "STRKEEP",
-    ),
+    caseScenario("dec29-stroke", "", "dec29-stroke.html", (text) => ({
+      ok: !has(text, "STKCLRQ") && has(text, "STRKEEP") && open(text),
+      pass: "left the transparent stroke unspoken and kept the dark stroke",
+      fail: `stroke ${has(text, "STKCLRQ")} keep ${has(text, "STRKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
     kept("dec29-stroke-keep", "dec29-stroke.html", "STRKEEP"),
-    leak(
-      "A transparent shadow on a transparent fill is still read aloud",
-      "dec29-shadow",
-      "dec29-shadow.html",
-      "SHDCLRQ",
-      "SHDKEEP",
-    ),
-    leak(
-      "A white shadow on a white ground is still read aloud",
-      "dec29-shadow-white",
-      "dec29-shadow.html",
-      "SHDWHTQ",
-      "SHDKEEP",
-    ),
+    caseScenario("dec29-shadow", "", "dec29-shadow.html", (text) => ({
+      ok: !has(text, "SHDCLRQ") && has(text, "SHDKEEP") && open(text),
+      pass: "left the transparent shadow unspoken and kept the dark shadow",
+      fail: `shadow ${has(text, "SHDCLRQ")} keep ${has(text, "SHDKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec29-shadow-white", "", "dec29-shadow.html", (text) => ({
+      ok: !has(text, "SHDWHTQ") && has(text, "SHDKEEP") && open(text),
+      pass: "left the white shadow unspoken and kept the dark shadow",
+      fail: `white ${has(text, "SHDWHTQ")} keep ${has(text, "SHDKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
     kept("dec29-shadow-keep", "dec29-shadow.html", "SHDKEEP"),
     caseScenario("dec29-hold", "", "dec29-hold.html", (text) => {
       const quiet = ["GAPOLDQ", "DSKOLDQ", "CLIPOLD", "TURNGRQ", "CLOSIDQ", "CHIPOLD", "PTHOFFQ"];

@@ -7920,17 +7920,20 @@ describe("ink the 20261229 fuzz still reads", { skip }, () => {
     `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke-width: 2px; -webkit-text-stroke-color: transparent; }</style>
       <p class="miss">STKCLRQ a transparent stroke draws nothing.</p><p>${SLOT_PAD}</p></article>`,
     "STKCLRQ",
+    false,
   );
   absent(
     SHADOW_BUG,
     `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; text-shadow: 0 0 0 transparent; }</style>
       <p class="miss">SHDCLRQ a transparent shadow draws nothing.</p><p>${SLOT_PAD}</p></article>`,
     "SHDCLRQ",
+    false,
   );
   absent(
     WHITE_SHADOW_BUG,
     `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; text-shadow: 0 0 0 #fff; background: #fff; }</style>
       <p class="miss">SHDWHTQ a white shadow on white draws nothing.</p><p>${SLOT_PAD}</p></article>`,
     "SHDWHTQ",
+    false,
   );
 });
