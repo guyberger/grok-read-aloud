@@ -7748,3 +7748,159 @@ describe("clips and masks from the 20261228 fuzz", { skip }, () => {
     }
   });
 });
+
+describe("ink the 20261229 fuzz still reads", { skip }, () => {
+  const face = "article, p, div, span { font: 20px/28px Georgia, serif; }";
+  const pad = "padding: 48px; width: 520px;";
+  const both = (image) =>
+    `mask-image:${image};-webkit-mask-image:${image};mask-size:100% 100%;-webkit-mask-size:100% 100%;mask-repeat:no-repeat;-webkit-mask-repeat:no-repeat;`;
+  const ink =
+    "color:transparent;-webkit-text-fill-color:transparent;background-color:transparent;background-repeat:no-repeat;background-size:100% 100%;-webkit-background-clip:text;background-clip:text;";
+
+  async function twice(html) {
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    return results;
+  }
+
+  const RADIUS_BUG = "A radial gradient with an explicit radius that misses the glyphs is still read aloud";
+  const ELLIPSE_BUG = "An ellipse gradient with an explicit size that misses the glyphs is still read aloud";
+  const CORNER_BUG = "A corner gradient that meets only the padding is still read aloud";
+  const REPEAT_LINEAR_BUG = "A repeating linear gradient that meets only the padding is still read aloud";
+  const REPEAT_RADIAL_BUG = "A repeating radial gradient that misses the glyphs is still read aloud";
+  const REPEAT_CONIC_BUG = "A repeating conic gradient that meets only the padding is still read aloud";
+  const OKLAB_BUG = "A gradient in another color space that meets only the padding is still read aloud";
+  const CLIP_GAP_BUG = "A gradient clipped to the glyphs is still read when a gap covers them";
+  const CLIP_DISK_BUG = "A radial gradient clipped to the glyphs is still read when the disk misses them";
+  const LABEL_BUG = "A generated label whose clipped gradient misses the glyphs is still read aloud";
+  const STROKE_BUG = "A transparent stroke on a transparent fill is still read aloud";
+  const SHADOW_BUG = "A transparent shadow on a transparent fill is still read aloud";
+  const WHITE_SHADOW_BUG = "A white shadow on a white ground is still read aloud";
+
+  test("covering gradients, a clipped fill, a stroke, and a shadow stay spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .rad { ${pad} ${both("radial-gradient(160px at 50% 50%, #000, #000)")} }
+        .ell { ${pad} ${both("radial-gradient(220px 90px at 50% 50%, #000, #000)")} }
+        .ang { ${pad} ${both("linear-gradient(to bottom right, #000, #000)")} }
+        .rep { ${pad} ${both("repeating-linear-gradient(#000, #000)")} }
+        .disk { ${pad} ${both("repeating-radial-gradient(circle at 50% 50%, #000, #000)")} }
+        .con { ${pad} ${both("repeating-conic-gradient(from 0deg at 50% 50%, #000 0deg, #000 360deg)")} }
+        .okl { ${pad} ${both("linear-gradient(in oklab, #000, #000)")} }
+        .gap { ${pad} ${both("linear-gradient(#000 0 32px, transparent 32px 100px, #000 100px)")} }
+        .clip { ${pad} ${ink} background-image: linear-gradient(#141414, #141414); }
+        .stroke { color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1px #141414; }
+        .shadow { color: transparent; -webkit-text-fill-color: transparent; text-shadow: 0 0 0 #141414; }
+      </style>
+      <p class="rad">RADKEEP an explicit radius covers this line.</p>
+      <p class="ell">ELLKEEP an ellipse size covers this line.</p>
+      <p class="ang">ANGKEEP a corner gradient covers this line.</p>
+      <p class="rep">REPKEEP a repeating gradient covers this line.</p>
+      <p class="disk">RADREPK a repeating disk covers this line.</p>
+      <p class="con">CONREPK a repeating wedge covers this line.</p>
+      <p class="okl">OKLKEEP an oklab gradient covers this line.</p>
+      <p class="gap">GAPOLDQ a gap over the glyphs.</p>
+      <p class="clip">CLIPKEP a clipped fill covers these glyphs.</p>
+      <p class="stroke">STRKEEP a dark stroke keeps this line.</p>
+      <p class="shadow">SHDKEEP a dark shadow keeps this line.</p>
+      <p>PADOPEN the open line stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    );
+    for (const token of ["RADKEEP", "ELLKEEP", "ANGKEEP", "REPKEEP", "RADREPK", "CONREPK", "OKLKEEP", "CLIPKEP", "STRKEEP", "SHDKEEP", "PADOPEN"]) {
+      assert.match(text, new RegExp(token));
+    }
+    assert.equal(text.includes("GAPOLDQ"), false, text.slice(0, 400));
+  });
+
+  function absent(title, html, token) {
+    test(title, { todo: true }, async () => {
+      for (const text of await twice(html)) assert.equal(text.includes(token), false, text.slice(0, 240));
+    });
+  }
+
+  absent(
+    RADIUS_BUG,
+    `<article><style>${face} .miss { ${pad} ${both("radial-gradient(18px at 8px 8px, #000, transparent)")} }</style>
+      <p class="miss">RADLENQ an explicit radius sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
+    "RADLENQ",
+  );
+  absent(
+    ELLIPSE_BUG,
+    `<article><style>${face} .miss { ${pad} ${both("radial-gradient(16px 12px at 8px 8px, #000, transparent)")} }</style>
+      <p class="miss">ELLLENQ an ellipse size sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
+    "ELLLENQ",
+  );
+  absent(
+    CORNER_BUG,
+    `<article><style>${face} .miss { ${pad} ${both("linear-gradient(to bottom right, #000 0 14px, transparent 14px)")} }</style>
+      <p class="miss">CORNERQ a corner gradient sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
+    "CORNERQ",
+  );
+  absent(
+    REPEAT_LINEAR_BUG,
+    `<article><style>${face} .miss { ${pad} ${both("repeating-linear-gradient(to right, #000 0 8px, transparent 8px 2400px)")} }</style>
+      <p class="miss">REPLINQ a repeating strip sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
+    "REPLINQ",
+  );
+  absent(
+    REPEAT_RADIAL_BUG,
+    `<article><style>${face} .miss { ${pad} ${both("repeating-radial-gradient(circle at 8px 8px, #000 0 12px, transparent 12px 4000px)")} }</style>
+      <p class="miss">REPRADQ a repeating disk sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
+    "REPRADQ",
+  );
+  absent(
+    REPEAT_CONIC_BUG,
+    `<article><style>${face} .miss { ${pad} ${both("repeating-conic-gradient(from 0deg at 8px 8px, #000 0deg 4deg, transparent 4deg 360deg)")} }</style>
+      <p class="miss">REPCONQ a repeating wedge sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
+    "REPCONQ",
+  );
+  absent(
+    OKLAB_BUG,
+    `<article><style>${face} .miss { ${pad} ${both("linear-gradient(in oklab, #000 0 12px, transparent 12px)")} }</style>
+      <p class="miss">INKOKLQ an oklab band sits in the padding.</p><p>${SLOT_PAD}</p></article>`,
+    "INKOKLQ",
+  );
+  absent(
+    CLIP_GAP_BUG,
+    `<article><style>${face} .miss { ${pad} ${ink} background-image: linear-gradient(#141414 0 28px, transparent 28px 120px, #141414 120px); }</style>
+      <p class="miss">CLIPGAP a clipped gap sits over these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    "CLIPGAP",
+  );
+  absent(
+    CLIP_DISK_BUG,
+    `<article><style>${face} .miss { ${pad} ${ink} background-image: radial-gradient(circle at 8px 8px, #141414 0 16px, transparent 16px); }</style>
+      <p class="miss">CLIPDSK a clipped disk misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    "CLIPDSK",
+  );
+
+  test(LABEL_BUG, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .lab::before { content: " LABGAPQ"; color: transparent; -webkit-text-fill-color: transparent; background-color: transparent; background-image: linear-gradient(#141414 0 4px, transparent 4px); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; padding: 14px; }
+    </style>
+      <p>HOSTGAP <span class="lab"></span> KEEPGAP stays beside the label.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) {
+      assert.equal(text.includes("LABGAPQ"), false, text.slice(0, 240));
+      assert.match(text, /HOSTGAP/);
+      assert.match(text, /KEEPGAP/);
+    }
+  });
+
+  absent(
+    STROKE_BUG,
+    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke-width: 2px; -webkit-text-stroke-color: transparent; }</style>
+      <p class="miss">STKCLRQ a transparent stroke draws nothing.</p><p>${SLOT_PAD}</p></article>`,
+    "STKCLRQ",
+  );
+  absent(
+    SHADOW_BUG,
+    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; text-shadow: 0 0 0 transparent; }</style>
+      <p class="miss">SHDCLRQ a transparent shadow draws nothing.</p><p>${SLOT_PAD}</p></article>`,
+    "SHDCLRQ",
+  );
+  absent(
+    WHITE_SHADOW_BUG,
+    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; text-shadow: 0 0 0 #fff; background: #fff; }</style>
+      <p class="miss">SHDWHTQ a white shadow on white draws nothing.</p><p>${SLOT_PAD}</p></article>`,
+    "SHDWHTQ",
+  );
+});
