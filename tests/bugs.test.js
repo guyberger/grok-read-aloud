@@ -7893,15 +7893,17 @@ describe("ink the 20261229 fuzz still reads", { skip }, () => {
     `<article><style>${face} .miss { ${pad} ${ink} background-image: linear-gradient(#141414 0 28px, transparent 28px 120px, #141414 120px); }</style>
       <p class="miss">CLIPGAP a clipped gap sits over these glyphs.</p><p>${SLOT_PAD}</p></article>`,
     "CLIPGAP",
+    false,
   );
   absent(
     CLIP_DISK_BUG,
     `<article><style>${face} .miss { ${pad} ${ink} background-image: radial-gradient(circle at 8px 8px, #141414 0 16px, transparent 16px); }</style>
       <p class="miss">CLIPDSK a clipped disk misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
     "CLIPDSK",
+    false,
   );
 
-  test(LABEL_BUG, { todo: true }, async () => {
+  test(LABEL_BUG, async () => {
     const html = `<article><style>${face}
       .lab::before { content: " LABGAPQ"; color: transparent; -webkit-text-fill-color: transparent; background-color: transparent; background-image: linear-gradient(#141414 0 4px, transparent 4px); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; padding: 14px; }
     </style>

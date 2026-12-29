@@ -4,7 +4,7 @@
  *
  * An explicit radial size, a corner keyword, a repeating gradient, and a
  * gradient in another color space stay unspoken when the ink misses the
- * glyphs. A gradient clipped to the glyphs is still read when that ink
+ * glyphs. A gradient clipped to the glyphs stays unspoken when that ink
  * misses, on the line and on a label. A transparent stroke and a shadow
  * that paints nothing are still read. A covering control beside each case
  * still has to pass, and so do the gap, the disk, the circle clip, the
@@ -372,32 +372,25 @@ export function dec29Scenarios(ctx) {
       dump: {},
     })),
     kept("dec29-oklab-keep", "dec29-oklab.html", "OKLKEEP"),
-    leak(
-      "A gradient clipped to the glyphs is still read when a gap covers them",
-      "dec29-clip-gap",
-      "dec29-clip.html",
-      "CLIPGAP",
-      "CLIPKEP",
-    ),
-    leak(
-      "A radial gradient clipped to the glyphs is still read when the disk misses them",
-      "dec29-clip-disk",
-      "dec29-clip.html",
-      "CLIPDSK",
-      "CLIPKEP",
-    ),
+    caseScenario("dec29-clip-gap", "", "dec29-clip.html", (text) => ({
+      ok: !has(text, "CLIPGAP") && has(text, "CLIPKEP") && open(text),
+      pass: "left the clipped gap unspoken and kept the covering fill",
+      fail: `gap ${has(text, "CLIPGAP")} keep ${has(text, "CLIPKEP")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec29-clip-disk", "", "dec29-clip.html", (text) => ({
+      ok: !has(text, "CLIPDSK") && has(text, "CLIPKEP") && open(text),
+      pass: "left the clipped disk unspoken and kept the covering fill",
+      fail: `disk ${has(text, "CLIPDSK")} keep ${has(text, "CLIPKEP")} open ${open(text)}`,
+      dump: {},
+    })),
     kept("dec29-clip-keep", "dec29-clip.html", "CLIPKEP"),
-    caseScenario(
-      "dec29-label",
-      "A generated label whose clipped gradient misses the glyphs is still read aloud",
-      "dec29-label.html",
-      (text) => ({
-        ok: has(text, "LABGAPQ") && has(text, "HOSTGAP") && has(text, "KEEPGAP") && open(text),
-        pass: "read the label whose gradient misses the glyphs and kept the host words",
-        fail: `label ${has(text, "LABGAPQ")} host ${has(text, "HOSTGAP")} keep ${has(text, "KEEPGAP")} open ${open(text)}`,
-        dump: {},
-      }),
-    ),
+    caseScenario("dec29-label", "", "dec29-label.html", (text) => ({
+      ok: !has(text, "LABGAPQ") && has(text, "HOSTGAP") && has(text, "KEEPGAP") && open(text),
+      pass: "left the label unspoken and kept the host words",
+      fail: `label ${has(text, "LABGAPQ")} host ${has(text, "HOSTGAP")} keep ${has(text, "KEEPGAP")} open ${open(text)}`,
+      dump: {},
+    })),
     kept("dec29-label-keep", "dec29-label.html", "HOSTGAP"),
     leak(
       "A transparent stroke on a transparent fill is still read aloud",
