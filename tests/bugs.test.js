@@ -8049,53 +8049,76 @@ describe("ink the 20261230 fuzz still reads", { skip }, () => {
       <p class="gone">SVGFILT an SVG filter clears this line.</p><p>${SLOT_PAD}</p></article>`,
     "SVGFILT",
   );
+  const maskKeep =
+    `.keep { ${pad} ${both("linear-gradient(#000,#000)")} mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; }`;
+  const clipKeep =
+    `.keep { ${pad} ${ink} background-image: linear-gradient(#141414, #141414); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; }`;
+  const kept = (token, line) =>
+    `<p class="miss">${token} ${line}</p><p class="keep">${token.startsWith("MSK") ? "MSKKEEP" : "CLPKEEP"} a covering line stays.</p><p>PADOPEN the open line stays.</p><p>${SLOT_PAD}</p>`;
+
   absent(
     MASK_SPACE,
-    `<article><style>${face} .miss { ${pad} ${both(band)} mask-repeat: space; -webkit-mask-repeat: space; }</style>
-      <p class="miss">MSKSPAC a space repeat misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face} .miss { ${pad} ${both(band)} mask-repeat: space; -webkit-mask-repeat: space; } ${maskKeep}</style>
+      ${kept("MSKSPAC", "a space repeat misses these glyphs.")}</article>`,
     "MSKSPAC",
+    false,
+    ["MSKKEEP", "PADOPEN"],
   );
   absent(
     MASK_ROUND,
-    `<article><style>${face} .miss { ${pad} ${both(band)} mask-repeat: round; -webkit-mask-repeat: round; }</style>
-      <p class="miss">MSKROND a round repeat misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face} .miss { ${pad} ${both(band)} mask-repeat: round; -webkit-mask-repeat: round; } ${maskKeep}</style>
+      ${kept("MSKROND", "a round repeat misses these glyphs.")}</article>`,
     "MSKROND",
+    false,
+    ["MSKKEEP", "PADOPEN"],
   );
   absent(
     MASK_X,
-    `<article><style>${face} .miss { ${pad} ${both(band)} mask-repeat: repeat-x; -webkit-mask-repeat: repeat-x; }</style>
-      <p class="miss">MSKRPXQ a repeat-x misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face} .miss { ${pad} ${both(band)} mask-repeat: repeat-x; -webkit-mask-repeat: repeat-x; } ${maskKeep}</style>
+      ${kept("MSKRPXQ", "a repeat-x misses these glyphs.")}</article>`,
     "MSKRPXQ",
+    false,
+    ["MSKKEEP", "PADOPEN"],
   );
   absent(
     MASK_Y,
-    `<article><style>${face} .miss { ${pad} ${both(band)} mask-repeat: repeat-y; -webkit-mask-repeat: repeat-y; }</style>
-      <p class="miss">MSKRPYQ a repeat-y misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face} .miss { ${pad} ${both(band)} mask-repeat: repeat-y; -webkit-mask-repeat: repeat-y; } ${maskKeep}</style>
+      ${kept("MSKRPYQ", "a repeat-y misses these glyphs.")}</article>`,
     "MSKRPYQ",
+    false,
+    ["MSKKEEP", "PADOPEN"],
   );
   absent(
     CLIP_SPACE,
-    `<article><style>${face} .miss { ${pad} ${ink} background-image: ${clipBand}; background-size: 100% 100%; background-repeat: space; -webkit-background-clip: text; background-clip: text; }</style>
-      <p class="miss">CLPSPAC a space repeat misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face} .miss { ${pad} ${ink} background-image: ${clipBand}; background-size: 100% 100%; background-repeat: space; -webkit-background-clip: text; background-clip: text; } ${clipKeep}</style>
+      ${kept("CLPSPAC", "a space repeat misses these glyphs.")}</article>`,
     "CLPSPAC",
+    false,
+    ["CLPKEEP", "PADOPEN"],
   );
   absent(
     CLIP_ROUND,
-    `<article><style>${face} .miss { ${pad} ${ink} background-image: ${clipBand}; background-size: 100% 100%; background-repeat: round; -webkit-background-clip: text; background-clip: text; }</style>
-      <p class="miss">CLPROND a round repeat misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face} .miss { ${pad} ${ink} background-image: ${clipBand}; background-size: 100% 100%; background-repeat: round; -webkit-background-clip: text; background-clip: text; } ${clipKeep}</style>
+      ${kept("CLPROND", "a round repeat misses these glyphs.")}</article>`,
     "CLPROND",
+    false,
+    ["CLPKEEP", "PADOPEN"],
   );
   absent(
     CLIP_X,
-    `<article><style>${face} .miss { ${pad} ${ink} background-image: ${clipBand}; background-size: 100% 100%; background-repeat: repeat-x; -webkit-background-clip: text; background-clip: text; }</style>
-      <p class="miss">CLPRPXQ a repeat-x misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face} .miss { ${pad} ${ink} background-image: ${clipBand}; background-size: 100% 100%; background-repeat: repeat-x; -webkit-background-clip: text; background-clip: text; } ${clipKeep}</style>
+      ${kept("CLPRPXQ", "a repeat-x misses these glyphs.")}</article>`,
     "CLPRPXQ",
+    false,
+    ["CLPKEEP", "PADOPEN"],
   );
   absent(
     CLIP_Y,
-    `<article><style>${face} .miss { ${pad} ${ink} background-image: ${clipBand}; background-size: 100% 100%; background-repeat: repeat-y; -webkit-background-clip: text; background-clip: text; }</style>
-      <p class="miss">CLPRPYQ a repeat-y misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face} .miss { ${pad} ${ink} background-image: ${clipBand}; background-size: 100% 100%; background-repeat: repeat-y; -webkit-background-clip: text; background-clip: text; } ${clipKeep}</style>
+      ${kept("CLPRPYQ", "a repeat-y misses these glyphs.")}</article>`,
     "CLPRPYQ",
+    false,
+    ["CLPKEEP", "PADOPEN"],
   );
   absent(
     MASK_CALC,
