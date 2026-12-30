@@ -7937,3 +7937,221 @@ describe("ink the 20261229 fuzz still reads", { skip }, () => {
     false,
   );
 });
+
+describe("ink the 20261230 fuzz still reads", { skip }, () => {
+  const face = "article, p, div, span { font: 20px/28px Georgia, serif; }";
+  const pad = "padding: 48px; width: 520px; box-sizing: border-box;";
+  const both = (image) =>
+    `mask-image:${image};-webkit-mask-image:${image};mask-size:100% 100%;-webkit-mask-size:100% 100%;`;
+  const band = "linear-gradient(#000 0 10px, transparent 10px)";
+  const clipBand = "linear-gradient(#141414 0 10px, transparent 10px)";
+  const ink =
+    "color:transparent;-webkit-text-fill-color:transparent;background-color:transparent;";
+
+  async function twice(html) {
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    return results;
+  }
+
+  const BLEND = "A blend mode that erases the glyphs is still read aloud";
+  const ANCESTOR = "A blend mode on an ancestor erases the line and it is still read aloud";
+  const INVERT = "An invert filter that turns the glyphs white is still read aloud";
+  const FILTER = "An SVG filter that clears the glyphs is still read aloud";
+  const MASK_SPACE = "A mask with repeat space that misses the glyphs is still read aloud";
+  const MASK_ROUND = "A mask with repeat round that misses the glyphs is still read aloud";
+  const MASK_X = "A mask with repeat-x that misses the glyphs is still read aloud";
+  const MASK_Y = "A mask with repeat-y that misses the glyphs is still read aloud";
+  const CLIP_SPACE = "A clipped gradient with repeat space that misses the glyphs is still read aloud";
+  const CLIP_ROUND = "A clipped gradient with repeat round that misses the glyphs is still read aloud";
+  const CLIP_X = "A clipped gradient with repeat-x that misses the glyphs is still read aloud";
+  const CLIP_Y = "A clipped gradient with repeat-y that misses the glyphs is still read aloud";
+  const MASK_CALC = "A mask tile positioned with calc misses the glyphs and is still read aloud";
+  const CLIP_CALC = "A clipped image positioned with calc misses the glyphs and is still read aloud";
+  const STROKE_GRAD = "A white stroke on a white gradient is still read aloud";
+  const SHADOW_GRAD = "A white shadow on a white gradient is still read aloud";
+  const STROKE_CLEAR = "A white stroke on a transparent gradient is still read aloud";
+  const SHADOW_CLEAR = "A white shadow on a transparent gradient is still read aloud";
+  const CLIP_COLOR = "A background color clipped to the glyphs is left unread when the gradient misses them";
+  const LABEL_BLEND = "A generated label erased by a blend mode is still read aloud";
+  const LABEL_COLOR = "A generated label whose clipped color shows through a gap is left unread";
+
+  test("covering blends, masks, strokes, and a clipped fill stay spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .mul { mix-blend-mode: multiply; }
+        .dark { mix-blend-mode: darken; }
+        .card { filter: invert(1); background: #fff; color: #141414; }
+        .mask { ${pad} ${both("linear-gradient(#000,#000)")} mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; background: #fff; }
+        .clip { ${pad} ${ink} background-image: linear-gradient(#141414, #141414); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; }
+        .stroke { color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 2px #141414; }
+        .shadow { color: transparent; -webkit-text-fill-color: transparent; text-shadow: 0 0 0 #141414; }
+      </style>
+        <p class="mul">BLNMULQ a multiply blend keeps this line.</p>
+        <p class="dark">BLNDARK a darken blend keeps this line.</p>
+        <p class="card">INVBOXQ an inverted card keeps this line.</p>
+        <p class="mask">MSKKEEP a full mask keeps this line.</p>
+        <p class="clip">CLPKEEP a clipped fill keeps this line.</p>
+        <p class="stroke">STKKEEP a dark stroke keeps this line.</p>
+        <p class="shadow">SHDKEEP a dark shadow keeps this line.</p>
+        <p>PADOPEN the open line stays.</p>
+        <p>${SLOT_PAD}</p></article>`,
+    );
+    for (const token of ["BLNMULQ", "BLNDARK", "INVBOXQ", "MSKKEEP", "CLPKEEP", "STKKEEP", "SHDKEEP", "PADOPEN"]) {
+      assert.match(text, new RegExp(token));
+    }
+  });
+
+  function absent(title, html, token) {
+    test(title, { todo: true }, async () => {
+      for (const text of await twice(html)) assert.equal(text.includes(token), false, text.slice(0, 240));
+    });
+  }
+
+  function present(title, html, token) {
+    test(title, { todo: true }, async () => {
+      for (const text of await twice(html)) assert.match(text, new RegExp(token));
+    });
+  }
+
+  test(BLEND, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .screen { mix-blend-mode: screen; } .light { mix-blend-mode: lighten; } .diff { mix-blend-mode: difference; }
+      .excl { mix-blend-mode: exclusion; } .dodge { mix-blend-mode: color-dodge; } .plus { mix-blend-mode: plus-lighter; }
+    </style>
+      <p class="screen">BLNSCRN a screen blend erases this line.</p>
+      <p class="light">BLNLITE a lighten blend erases this line.</p>
+      <p class="diff">BLNDIFF a difference blend erases this line.</p>
+      <p class="excl">BLNEXCL an exclusion blend erases this line.</p>
+      <p class="dodge">BLNDODG a color dodge blend erases this line.</p>
+      <p class="plus">BLNPLUS a plus lighter blend erases this line.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) {
+      for (const token of ["BLNSCRN", "BLNLITE", "BLNDIFF", "BLNEXCL", "BLNDODG", "BLNPLUS"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 240));
+      }
+    }
+  });
+  absent(
+    ANCESTOR,
+    `<article><style>${face} .blend { mix-blend-mode: screen; } .card { color: #141414; background: #fff; }</style>
+      <div class="blend"><p class="card">ANCBLND a blend on the parent erases this line.</p></div>
+      <p>${SLOT_PAD}</p></article>`,
+    "ANCBLND",
+  );
+  absent(
+    INVERT,
+    `<article><style>${face} .bare { filter: invert(1); }</style>
+      <p class="bare">INVRTXT an invert turns this line white.</p><p>${SLOT_PAD}</p></article>`,
+    "INVRTXT",
+  );
+  absent(
+    FILTER,
+    `<article><style>${face} .gone { filter: url(#gone); }</style>
+      <svg width="0" height="0"><filter id="gone"><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 0"/></filter></svg>
+      <p class="gone">SVGFILT an SVG filter clears this line.</p><p>${SLOT_PAD}</p></article>`,
+    "SVGFILT",
+  );
+  absent(
+    MASK_SPACE,
+    `<article><style>${face} .miss { ${pad} ${both(band)} mask-repeat: space; -webkit-mask-repeat: space; }</style>
+      <p class="miss">MSKSPAC a space repeat misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    "MSKSPAC",
+  );
+  absent(
+    MASK_ROUND,
+    `<article><style>${face} .miss { ${pad} ${both(band)} mask-repeat: round; -webkit-mask-repeat: round; }</style>
+      <p class="miss">MSKROND a round repeat misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    "MSKROND",
+  );
+  absent(
+    MASK_X,
+    `<article><style>${face} .miss { ${pad} ${both(band)} mask-repeat: repeat-x; -webkit-mask-repeat: repeat-x; }</style>
+      <p class="miss">MSKRPXQ a repeat-x misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    "MSKRPXQ",
+  );
+  absent(
+    MASK_Y,
+    `<article><style>${face} .miss { ${pad} ${both(band)} mask-repeat: repeat-y; -webkit-mask-repeat: repeat-y; }</style>
+      <p class="miss">MSKRPYQ a repeat-y misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    "MSKRPYQ",
+  );
+  absent(
+    CLIP_SPACE,
+    `<article><style>${face} .miss { ${pad} ${ink} background-image: ${clipBand}; background-size: 100% 100%; background-repeat: space; -webkit-background-clip: text; background-clip: text; }</style>
+      <p class="miss">CLPSPAC a space repeat misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    "CLPSPAC",
+  );
+  absent(
+    CLIP_ROUND,
+    `<article><style>${face} .miss { ${pad} ${ink} background-image: ${clipBand}; background-size: 100% 100%; background-repeat: round; -webkit-background-clip: text; background-clip: text; }</style>
+      <p class="miss">CLPROND a round repeat misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    "CLPROND",
+  );
+  absent(
+    CLIP_X,
+    `<article><style>${face} .miss { ${pad} ${ink} background-image: ${clipBand}; background-size: 100% 100%; background-repeat: repeat-x; -webkit-background-clip: text; background-clip: text; }</style>
+      <p class="miss">CLPRPXQ a repeat-x misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    "CLPRPXQ",
+  );
+  absent(
+    CLIP_Y,
+    `<article><style>${face} .miss { ${pad} ${ink} background-image: ${clipBand}; background-size: 100% 100%; background-repeat: repeat-y; -webkit-background-clip: text; background-clip: text; }</style>
+      <p class="miss">CLPRPYQ a repeat-y misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    "CLPRPYQ",
+  );
+  absent(
+    MASK_CALC,
+    `<article><style>${face} .miss { ${pad} background: #fff; ${both("linear-gradient(#000,#000)")} mask-size: 16px 16px; -webkit-mask-size: 16px 16px; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; mask-position: right 8px bottom 8px; -webkit-mask-position: right 8px bottom 8px; }</style>
+      <p class="miss">MSKCALC a calc position misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    "MSKCALC",
+  );
+  absent(
+    CLIP_CALC,
+    `<article><style>${face} .miss { ${pad} ${ink} background-image: linear-gradient(#141414, #141414); background-size: 18px 14px; background-repeat: no-repeat; background-position: right 6px bottom 6px; -webkit-background-clip: text; background-clip: text; }</style>
+      <p class="miss">CLPCALC a calc position misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    "CLPCALC",
+  );
+  absent(
+    STROKE_GRAD,
+    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; background-color: #fff; background-image: linear-gradient(#fff, #fff); -webkit-text-stroke: 2px #fff; }</style>
+      <p class="miss">STKGRAD a white stroke on a white gradient.</p><p>${SLOT_PAD}</p></article>`,
+    "STKGRAD",
+  );
+  absent(
+    SHADOW_GRAD,
+    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; background-color: #fff; background-image: linear-gradient(#fff, #fff); text-shadow: 0 0 0 #fff; }</style>
+      <p class="miss">SHDGRAD a white shadow on a white gradient.</p><p>${SLOT_PAD}</p></article>`,
+    "SHDGRAD",
+  );
+  absent(
+    STROKE_CLEAR,
+    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; background-image: linear-gradient(transparent, transparent); -webkit-text-stroke: 2px #fff; }</style>
+      <p class="miss">STKVOID a white stroke on a clear gradient.</p><p>${SLOT_PAD}</p></article>`,
+    "STKVOID",
+  );
+  absent(
+    SHADOW_CLEAR,
+    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; background-image: linear-gradient(transparent, transparent); text-shadow: 0 0 0 #fff; }</style>
+      <p class="miss">SHDVOID a white shadow on a clear gradient.</p><p>${SLOT_PAD}</p></article>`,
+    "SHDVOID",
+  );
+  present(
+    CLIP_COLOR,
+    `<article><style>${face} .miss { ${pad} ${ink} background-color: #141414; background-image: linear-gradient(#e74c3c 0 10px, transparent 10px); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; }</style>
+      <p class="miss">CLPCOLR a clipped color keeps these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    "CLPCOLR",
+  );
+  absent(
+    LABEL_BLEND,
+    `<article><style>${face} .lab::before { content: " LABLEND"; color: #141414; mix-blend-mode: screen; }</style>
+      <p>HOSTBLN <span class="lab"></span> KEEPBLN stays beside the label.</p><p>${SLOT_PAD}</p></article>`,
+    "LABLEND",
+  );
+  present(
+    LABEL_COLOR,
+    `<article><style>${face} .lab::before { content: " LABCOLR"; color: transparent; -webkit-text-fill-color: transparent; background-color: #141414; background-image: linear-gradient(#e74c3c 0 4px, transparent 4px); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; padding: 14px; }</style>
+      <p>HOSTCOL <span class="lab"></span> KEEPCOL stays beside the label.</p><p>${SLOT_PAD}</p></article>`,
+    "LABCOLR",
+  );
+});
