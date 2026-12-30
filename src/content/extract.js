@@ -4619,13 +4619,15 @@
    *
    * `background-clip: text` paints that background in the shape of the
    * glyphs. An image is ink only where it meets those glyphs. A tile that
-   * sits in the padding leaves the line blank, and so does a gradient whose
-   * opaque stops miss them. An image this cannot place stays. A solid chip
-   * is the glyph color, so it is compared with the box behind the element
-   * and not with itself: the element's own chip is
-   * the paint, and a pseudo's chip is compared with the host. A chip that
-   * matches that ground is the same blank as white letters on a white page.
-   * A translucent chip is a blend, and the glyphs stay. Null when the
+   * sits in the padding leaves the image blank, and so does a gradient whose
+   * opaque stops miss them. The color is painted behind every part the image
+   * leaves clear, so a gap or a missed tile still shows `background-color`.
+   * That color is the glyph color when it is visible against the box behind
+   * the element. An image this cannot place stays. A solid chip is compared
+   * with the box behind the element and not with itself: the element's own
+   * chip is the paint, and a pseudo's chip is compared with the host. A chip
+   * that matches that ground is the same blank as white letters on a white
+   * page. A translucent chip is a blend, and the glyphs stay. Null when the
    * background is not clipped to the glyphs, or it adds no color, so the
    * caller still decides.
    */
@@ -4634,13 +4636,15 @@
       .trim()
       .toLowerCase();
     if (clip !== "text") return null;
+    let imageMisses = false;
     if (style.backgroundImage && style.backgroundImage !== "none") {
       const misses = backgroundImageMisses(style, element);
       if (misses === null) return false;
-      return misses;
+      if (!misses) return false;
+      imageMisses = true;
     }
     const chip = rgbParts(style.backgroundColor);
-    if (!chip || chip.a <= 0.02) return null;
+    if (!chip || chip.a <= 0.02) return imageMisses ? true : null;
     if (chip.a < 0.92) return false;
     const live = element && typeof getComputedStyle === "function" ? getComputedStyle(element) : null;
     const liveClip = live

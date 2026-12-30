@@ -7,8 +7,9 @@
  * glyphs. A gradient clipped to the glyphs stays unspoken when that ink
  * misses, on the line and on a label. A transparent stroke and a shadow
  * that paints nothing stay unspoken. A covering control beside each case
- * still has to pass, and so do the gap, the disk, the circle clip, the
- * shifted path, and the small clipped image from the nights before.
+ * still has to pass, and so do the gap, the disk, the circle clip, and the
+ * shifted path. The small clipped image stays spoken: the card paints white
+ * behind the missed tile, and that white is the glyph color on the red card.
  */
 const shell = (title, body, extra = "", paint = "mask") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -405,9 +406,9 @@ export function dec29Scenarios(ctx) {
     })),
     kept("dec29-shadow-keep", "dec29-shadow.html", "SHDKEEP"),
     caseScenario("dec29-hold", "", "dec29-hold.html", (text) => {
-      const quiet = ["GAPOLDQ", "DSKOLDQ", "CLIPOLD", "TURNGRQ", "CLOSIDQ", "CHIPOLD", "PTHOFFQ"];
+      const quiet = ["GAPOLDQ", "DSKOLDQ", "CLIPOLD", "TURNGRQ", "CLOSIDQ", "PTHOFFQ"];
       const leaked = quiet.filter((token) => has(text, token));
-      const covers = ["PTHONTQ", "PTHKEEP", "PADOPEN"];
+      const covers = ["CHIPOLD", "PTHONTQ", "PTHKEEP", "PADOPEN"];
       const missing = covers.filter((token) => !has(text, token));
       return {
         ok: leaked.length === 0 && missing.length === 0,
