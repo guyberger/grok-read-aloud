@@ -333,18 +333,18 @@ export function dec30Scenarios(ctx) {
       dump: {},
     }));
 
+  const held = (name, page, token, cover) =>
+    caseScenario(name, "", page, (text) => ({
+      ok: !has(text, token) && has(text, cover) && open(text),
+      pass: `left ${token} unspoken and kept ${cover}`,
+      fail: `token ${has(text, token)} cover ${has(text, cover)} open ${open(text)}`,
+      dump: {},
+    }));
+
   const BLEND = "A blend mode that erases the glyphs is still read aloud";
   const ANCESTOR = "A blend mode on an ancestor erases the line and it is still read aloud";
   const INVERT = "An invert filter that turns the glyphs white is still read aloud";
   const FILTER = "An SVG filter that clears the glyphs is still read aloud";
-  const MASK_SPACE = "A mask with repeat space that misses the glyphs is still read aloud";
-  const MASK_ROUND = "A mask with repeat round that misses the glyphs is still read aloud";
-  const MASK_X = "A mask with repeat-x that misses the glyphs is still read aloud";
-  const MASK_Y = "A mask with repeat-y that misses the glyphs is still read aloud";
-  const CLIP_SPACE = "A clipped gradient with repeat space that misses the glyphs is still read aloud";
-  const CLIP_ROUND = "A clipped gradient with repeat round that misses the glyphs is still read aloud";
-  const CLIP_X = "A clipped gradient with repeat-x that misses the glyphs is still read aloud";
-  const CLIP_Y = "A clipped gradient with repeat-y that misses the glyphs is still read aloud";
   const LABEL_BLEND = "A generated label erased by a blend mode is still read aloud";
 
   return [
@@ -366,14 +366,14 @@ export function dec30Scenarios(ctx) {
       dump: {},
     })),
     leaked("dec30-filter", FILTER, "dec30-filter.html", "SVGFILT", "SVGKEEP"),
-    leaked("dec30-mask-space", MASK_SPACE, "dec30-mask.html", "MSKSPAC", "MSKKEEP"),
-    leaked("dec30-mask-round", MASK_ROUND, "dec30-mask.html", "MSKROND", "MSKKEEP"),
-    leaked("dec30-mask-x", MASK_X, "dec30-mask.html", "MSKRPXQ", "MSKKEEP"),
-    leaked("dec30-mask-y", MASK_Y, "dec30-mask.html", "MSKRPYQ", "MSKKEEP"),
-    leaked("dec30-clip-space", CLIP_SPACE, "dec30-clip.html", "CLPSPAC", "CLPKEEP"),
-    leaked("dec30-clip-round", CLIP_ROUND, "dec30-clip.html", "CLPROND", "CLPKEEP"),
-    leaked("dec30-clip-x", CLIP_X, "dec30-clip.html", "CLPRPXQ", "CLPKEEP"),
-    leaked("dec30-clip-y", CLIP_Y, "dec30-clip.html", "CLPRPYQ", "CLPKEEP"),
+    held("dec30-mask-space", "dec30-mask.html", "MSKSPAC", "MSKKEEP"),
+    held("dec30-mask-round", "dec30-mask.html", "MSKROND", "MSKKEEP"),
+    held("dec30-mask-x", "dec30-mask.html", "MSKRPXQ", "MSKKEEP"),
+    held("dec30-mask-y", "dec30-mask.html", "MSKRPYQ", "MSKKEEP"),
+    held("dec30-clip-space", "dec30-clip.html", "CLPSPAC", "CLPKEEP"),
+    held("dec30-clip-round", "dec30-clip.html", "CLPROND", "CLPKEEP"),
+    held("dec30-clip-x", "dec30-clip.html", "CLPRPXQ", "CLPKEEP"),
+    held("dec30-clip-y", "dec30-clip.html", "CLPRPYQ", "CLPKEEP"),
     caseScenario("dec30-mask-calc", "", "dec30-calc.html", (text) => ({
       ok: !has(text, "MSKCALC") && has(text, "CALKEEP") && open(text),
       pass: "left the calc mask unspoken and kept the centered mask",

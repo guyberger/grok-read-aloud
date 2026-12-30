@@ -1173,13 +1173,120 @@
   }
 
   /**
-   * The one gradient image, when it is not tiled across the origin box.
+   * The two repeat modes, one per axis.
    *
-   * `auto` and a size that fills the origin are that box. `no-repeat` is the
-   * one copy at `mask-position`. A smaller image that repeats is many copies,
-   * and this leaves that to the tile: the stops are not one rectangle.
+   * `repeat-x` repeats across and does not repeat down. `repeat-y` is the
+   * other pair. One other keyword applies to both axes. Null when a keyword
+   * is not `repeat`, `no-repeat`, `space`, or `round`.
    */
-  function gradientImageBox(size, repeat, position, element, origin) {
+  function repeatAxes(repeat) {
+    const text = String(repeat || "repeat").trim().toLowerCase();
+    if (text === "repeat-x") return ["repeat", "no-repeat"];
+    if (text === "repeat-y") return ["no-repeat", "repeat"];
+    const parts = text.split(/\s+/).filter(Boolean);
+    const axis = (token) =>
+      token === "repeat" || token === "no-repeat" || token === "space" || token === "round" ? token : null;
+    const x = axis(parts[0] || "repeat");
+    const y = axis(parts[1] || parts[0] || "repeat");
+    if (!x || !y) return null;
+    return [x, y];
+  }
+
+  /**
+   * Whether this axis places its one copy with the position.
+   *
+   * `repeat` and `round` start at the edge of the positioning area. `space`
+   * does too once two copies fit. One `space` copy, and `no-repeat`, sit
+   * where the position says.
+   */
+  function axisUsesPosition(mode, area, size) {
+    if (mode === "no-repeat") return true;
+    if (mode !== "space") return false;
+    return Math.floor(area / size + 1e-6) < 2;
+  }
+
+  /**
+   * The copies of one image along one axis of the positioning area.
+   *
+   * `repeat` covers that axis. A copy that already fills it is the only
+   * copy, so a gradient's stops still sit in one box. `no-repeat` is the
+   * copy at `offset`. `space` fits as many copies as will not be clipped,
+   * then spreads them until the first and last touch the edges; one copy
+   * uses `offset`. `round` scales the copies so a whole number of them fill
+   * the axis, and that number is at least one.
+   */
+  function axisCopies(mode, area, size, offset) {
+    if (!(area > 0) || !(size > 0)) return null;
+    if (mode === "repeat") {
+      const fills = size >= area - 0.5;
+      return { size, offset: 0, single: fills, covers: true, gap: false };
+    }
+    if (mode === "no-repeat") return { size, offset, single: true, covers: false, gap: false };
+    if (mode === "space") {
+      const count = Math.floor(area / size + 1e-6);
+      if (count >= 2) {
+        const gap = (area - count * size) / (count - 1);
+        const gapped = gap > 0.5;
+        return { size, offset: 0, single: false, covers: !gapped, gap: gapped, count, step: size + gap };
+      }
+      return { size, offset, single: true, covers: false, gap: false };
+    }
+    if (mode === "round") {
+      let count = Math.floor(area / size + 0.5);
+      if (count < 1) count = 1;
+      const scaled = area / count;
+      return { size: scaled, offset: 0, single: count === 1, covers: true, gap: false, count, step: scaled };
+    }
+    return null;
+  }
+
+  /** Offsets of the copies along one axis, in positioning-area pixels. */
+  function axisOffsets(axis) {
+    if (!(axis.count > 1) || !(axis.step > 0)) return [axis.offset];
+    const offsets = [];
+    for (let i = 0; i < axis.count; i += 1) offsets.push(i * axis.step);
+    return offsets;
+  }
+
+  /**
+   * Where one image's copies sit in the positioning area.
+   *
+   * `image` is that one rectangle when both axes have a single copy, so the
+   * stops can be read there. `span` is the rectangle the copies cover when
+   * they leave no gap. A `space` run with a gap is not one rectangle, and
+   * `tiles` lists those copies. Null when an axis cannot be read.
+   */
+  function tileLayout(repX, repY, areaW, areaH, width, height, offsetX, offsetY) {
+    const x = axisCopies(repX, areaW, width, offsetX);
+    const y = axisCopies(repY, areaH, height, offsetY);
+    if (!x || !y) return null;
+    const image = x.single && y.single ? { x: x.offset, y: y.offset, w: x.size, h: y.size } : null;
+    let span = null;
+    if (!x.gap && !y.gap) {
+      if (x.covers && y.covers) span = { x: 0, y: 0, w: areaW, h: areaH };
+      else if (x.covers && y.single) span = { x: 0, y: y.offset, w: areaW, h: y.size };
+      else if (y.covers && x.single) span = { x: x.offset, y: 0, w: x.size, h: areaH };
+      else if (x.single && y.single) span = { x: x.offset, y: y.offset, w: x.size, h: y.size };
+    }
+    let tiles = null;
+    if (!span && (x.count || 1) * (y.count || 1) <= 64) {
+      tiles = [];
+      for (const left of axisOffsets(x)) {
+        for (const top of axisOffsets(y)) tiles.push({ x: left, y: top, w: x.size, h: y.size });
+      }
+    }
+    return { image, span, tiles };
+  }
+
+  /**
+   * The sized image placed in `origin`, or null when it cannot be placed.
+   *
+   * A size of zero is empty. `auto`, `cover`, and `contain` are the origin
+   * box, which is the size a gradient has when none was given. Each axis is
+   * `repeat`, `no-repeat`, `space`, or `round`, and `repeat-x` and
+   * `repeat-y` are the pairs of those.
+   */
+  function placedImage(size, repeat, position, element, origin) {
     const box = paintRect(element);
     if (!box) return null;
     const area = maskArea(box, origin || "border-box");
@@ -1189,29 +1296,44 @@
     const width = !parts.length || fills(parts[0]) ? area.w : maskExtent(parts[0], area.w);
     const heightToken = parts[1] || parts[0];
     const height = !parts.length || fills(heightToken) ? area.h : maskExtent(heightToken, area.h);
-    if (width === null || height === null || width <= 0.5 || height <= 0.5) return null;
-    const rep = String(repeat || "repeat").trim().split(/\s+/).filter(Boolean);
-    const repX = (rep[0] || "repeat").toLowerCase();
-    const repY = (rep[1] || rep[0] || "repeat").toLowerCase();
-    if ((repX !== "repeat" && repX !== "no-repeat") || (repY !== "repeat" && repY !== "no-repeat")) return null;
-    if ((repX === "repeat" && width < area.w - 0.5) || (repY === "repeat" && height < area.h - 0.5)) return null;
-    let x = area.x;
-    let y = area.y;
-    if (repX === "no-repeat" || repY === "no-repeat") {
+    if (width === null || height === null) return null;
+    if (width <= 0.5 || height <= 0.5) return { box, area, empty: true };
+    const axes = repeatAxes(repeat || "repeat");
+    if (!axes) return null;
+    let offsetX = 0;
+    let offsetY = 0;
+    if (axisUsesPosition(axes[0], area.w, width) || axisUsesPosition(axes[1], area.h, height)) {
       const pair = maskPositionPair(position || "0% 0%");
       if (!pair) return null;
-      if (repX === "no-repeat") {
-        const local = maskOffset(pair[0], area.w, width);
-        if (local === null) return null;
-        x += local;
+      if (axisUsesPosition(axes[0], area.w, width)) {
+        offsetX = maskOffset(pair[0], area.w, width);
+        if (offsetX === null) return null;
       }
-      if (repY === "no-repeat") {
-        const local = maskOffset(pair[1], area.h, height);
-        if (local === null) return null;
-        y += local;
+      if (axisUsesPosition(axes[1], area.h, height)) {
+        offsetY = maskOffset(pair[1], area.h, height);
+        if (offsetY === null) return null;
       }
     }
-    return { x, y, w: width, h: height };
+    const layout = tileLayout(axes[0], axes[1], area.w, area.h, width, height, offsetX, offsetY);
+    if (!layout) return null;
+    return { box, area, empty: false, layout };
+  }
+
+  /**
+   * The one gradient image, when the stops are not tiled into many copies.
+   *
+   * `auto` and a size that fills the origin are that box. `no-repeat` is the
+   * one copy at the position. `space` is that same copy when only one fits,
+   * and `round` is the copy scaled to the origin when one of them fills it.
+   * `repeat-x` and `repeat-y` are one repeat axis and one single copy. A
+   * smaller image that repeats is many copies, and this leaves that to the
+   * tile: the stops are not one rectangle.
+   */
+  function gradientImageBox(size, repeat, position, element, origin) {
+    const placed = placedImage(size, repeat, position, element, origin);
+    if (!placed || placed.empty || !placed.layout.image) return null;
+    const image = placed.layout.image;
+    return { x: placed.area.x + image.x, y: placed.area.y + image.y, w: image.w, h: image.h };
   }
 
   /**
@@ -2179,9 +2301,12 @@
    * A gradient with `auto` has no intrinsic size, so the tile is the origin
    * box: the border box, or the content box when `mask-origin` says so.
    * `repeat` tiles that box. `no-repeat` is one copy, and a copy that misses
-   * the glyphs paints nothing. `mask-clip` cuts the copy to its box. `space`
-   * and `round` can leave a gap, so they stay unread. A percentage needs the
-   * origin box; without one the layer stays unread too.
+   * the glyphs paints nothing. `space` is that one copy when a second will
+   * not fit, and several copies spread out with a gap between them. `round`
+   * scales the copies so they fill the box. `repeat-x` and `repeat-y` are
+   * one repeating axis and one single copy. `mask-clip` cuts the result to
+   * its box. A gap that is not one rectangle stays unread when a copy still
+   * meets the glyphs, and paints nothing when none of them do.
    */
   function maskTile(size, repeat, position, element, origin, clip) {
     const box = paintRect(element);
@@ -2196,33 +2321,39 @@
     if (!parts.length || parts.every(fills)) {
       return maskClipTile({ kind: "rect", x: area.x, y: area.y, w: area.w, h: area.h }, clipBox, box);
     }
-    const width = fills(parts[0]) ? area.w : maskExtent(parts[0], area.w);
-    const heightToken = parts[1] || parts[0];
-    const height = fills(heightToken) ? area.h : maskExtent(heightToken, area.h);
-    if (width === null || height === null) return null;
-    if (width <= 0.5 || height <= 0.5) return { kind: "empty" };
-    const rep = String(repeat || "repeat").trim().split(/\s+/).filter(Boolean);
-    const repX = (rep[0] || "repeat").toLowerCase();
-    const repY = (rep[1] || rep[0] || "repeat").toLowerCase();
-    if ((repX !== "repeat" && repX !== "no-repeat") || (repY !== "repeat" && repY !== "no-repeat")) return null;
-    if (repX === "repeat" && repY === "repeat") {
-      return maskClipTile({ kind: "rect", x: area.x, y: area.y, w: area.w, h: area.h }, clipBox, box);
+    const placed = placedImage(size, repeat, position, element, origin);
+    if (!placed) return null;
+    if (placed.empty) return { kind: "empty" };
+    const span = placed.layout.span;
+    if (!span) {
+      if (!placed.layout.tiles) return null;
+      if (copiesMissGlyphs(placed.layout.tiles, placed.area, box)) return { kind: "empty" };
+      return null;
     }
-    const pair = maskPositionPair(position || "0% 0%");
-    if (!pair) return null;
-    const tileW = repX === "no-repeat" ? width : area.w;
-    const tileH = repY === "no-repeat" ? height : area.h;
-    const localX = repX === "no-repeat" ? maskOffset(pair[0], area.w, width) : 0;
-    const localY = repY === "no-repeat" ? maskOffset(pair[1], area.h, height) : 0;
-    if (localX === null || localY === null) return null;
-    const x = localX + area.x;
-    const y = localY + area.y;
+    const x = span.x + placed.area.x;
+    const y = span.y + placed.area.y;
     const x0 = Math.max(0, x);
     const y0 = Math.max(0, y);
-    const x1 = Math.min(box.width, x + tileW);
-    const y1 = Math.min(box.height, y + tileH);
+    const x1 = Math.min(box.width, x + span.w);
+    const y1 = Math.min(box.height, y + span.h);
     if (x1 - x0 <= 0.5 || y1 - y0 <= 0.5) return { kind: "empty" };
     return maskClipTile({ kind: "rect", x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, clipBox, box);
+  }
+
+  /** Whether every spaced copy misses the glyphs. */
+  function copiesMissGlyphs(tiles, area, box) {
+    const glyphs = glyphSpan(box);
+    const target = glyphs
+      ? { x0: glyphs.left, y0: glyphs.top, x1: glyphs.right, y1: glyphs.bottom }
+      : { x0: 0, y0: 0, x1: box.width, y1: box.height };
+    for (const tile of tiles) {
+      const x0 = tile.x + area.x;
+      const y0 = tile.y + area.y;
+      const x1 = x0 + tile.w;
+      const y1 = y0 + tile.h;
+      if (x1 > target.x0 + 0.5 && x0 < target.x1 - 0.5 && y1 > target.y0 + 0.5 && y0 < target.y1 - 0.5) return false;
+    }
+    return true;
   }
 
   /**
