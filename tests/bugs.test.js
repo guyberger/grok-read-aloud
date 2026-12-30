@@ -8008,12 +8008,6 @@ describe("ink the 20261230 fuzz still reads", { skip }, () => {
     });
   }
 
-  function present(title, html, token) {
-    test(title, { todo: true }, async () => {
-      for (const text of await twice(html)) assert.match(text, new RegExp(token));
-    });
-  }
-
   test(BLEND, { todo: true }, async () => {
     const html = `<article><style>${face}
       .screen { mix-blend-mode: screen; } .light { mix-blend-mode: lighten; } .diff { mix-blend-mode: difference; }
@@ -8136,22 +8130,43 @@ describe("ink the 20261230 fuzz still reads", { skip }, () => {
       <p class="miss">SHDVOID a white shadow on a clear gradient.</p><p>${SLOT_PAD}</p></article>`,
     "SHDVOID",
   );
-  present(
-    CLIP_COLOR,
-    `<article><style>${face} .miss { ${pad} ${ink} background-color: #141414; background-image: linear-gradient(#e74c3c 0 10px, transparent 10px); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; }</style>
-      <p class="miss">CLPCOLR a clipped color keeps these glyphs.</p><p>${SLOT_PAD}</p></article>`,
-    "CLPCOLR",
-  );
+  test(CLIP_COLOR, async () => {
+    const html = `<article><style>${face}
+      .miss { ${pad} ${ink} background-color: #141414; background-image: linear-gradient(#e74c3c 0 10px, transparent 10px); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; }
+      .tile { ${pad} ${ink} background-color: #141414; background-image: linear-gradient(#141414, #141414); background-size: 20px 16px; background-position: 0 0; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; }
+      .wash { ${pad} color: transparent; -webkit-text-fill-color: transparent; background-color: #fbfbf9; background-image: linear-gradient(#141414, #141414); background-size: 20px 16px; background-position: 0 0; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; }
+      .keep { ${pad} ${ink} background-image: linear-gradient(#141414, #141414); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; }
+    </style>
+      <p class="miss">CLPCOLR a clipped color keeps these glyphs.</p>
+      <p class="tile">CLPTILE a missed tile still shows the color.</p>
+      <p class="wash">CLPWASH a color that matches the page draws nothing.</p>
+      <p class="keep">COLKEEP a clipped fill keeps this line.</p>
+      <p>PADOPEN the open line stays.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) {
+      assert.match(text, /CLPCOLR/);
+      assert.match(text, /CLPTILE/);
+      assert.equal(text.includes("CLPWASH"), false, text.slice(0, 240));
+      assert.match(text, /COLKEEP/);
+      assert.match(text, /PADOPEN/);
+    }
+  });
   absent(
     LABEL_BLEND,
     `<article><style>${face} .lab::before { content: " LABLEND"; color: #141414; mix-blend-mode: screen; }</style>
       <p>HOSTBLN <span class="lab"></span> KEEPBLN stays beside the label.</p><p>${SLOT_PAD}</p></article>`,
     "LABLEND",
   );
-  present(
-    LABEL_COLOR,
-    `<article><style>${face} .lab::before { content: " LABCOLR"; color: transparent; -webkit-text-fill-color: transparent; background-color: #141414; background-image: linear-gradient(#e74c3c 0 4px, transparent 4px); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; padding: 14px; }</style>
-      <p>HOSTCOL <span class="lab"></span> KEEPCOL stays beside the label.</p><p>${SLOT_PAD}</p></article>`,
-    "LABCOLR",
-  );
+  test(LABEL_COLOR, async () => {
+    const html = `<article><style>${face} .lab::before { content: " LABCOLR"; color: transparent; -webkit-text-fill-color: transparent; background-color: #141414; background-image: linear-gradient(#e74c3c 0 4px, transparent 4px); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; padding: 14px; }</style>
+      <p>HOSTCOL <span class="lab"></span> KEEPCOL stays beside the label.</p>
+      <p>PADOPEN the open line stays.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) {
+      assert.match(text, /LABCOLR/);
+      assert.match(text, /HOSTCOL/);
+      assert.match(text, /KEEPCOL/);
+      assert.match(text, /PADOPEN/);
+    }
+  });
 });

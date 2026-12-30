@@ -7,8 +7,8 @@
  * pass cannot place stays unspoken when the ink misses the glyphs. A white
  * stroke or shadow on a white or transparent gradient stays unspoken. A
  * background color clipped to the glyphs stays spoken when the gradient
- * misses them, on the line and on a label. A covering control beside each
- * case still has to pass.
+ * misses them, on the line and on a label, because the color shows through
+ * the gap. A covering control beside each case still has to pass.
  */
 const shell = (title, body, extra = "", paint = "mask") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -331,14 +331,6 @@ export function dec30Scenarios(ctx) {
       dump: {},
     }));
 
-  const quiet = (name, bug, page, token, cover) =>
-    caseScenario(name, bug, page, (text) => ({
-      ok: !has(text, token) && has(text, cover) && open(text),
-      pass: `left ${token} unread and kept ${cover}`,
-      fail: `token ${has(text, token)} cover ${has(text, cover)} open ${open(text)}`,
-      dump: {},
-    }));
-
   const BLEND = "A blend mode that erases the glyphs is still read aloud";
   const ANCESTOR = "A blend mode on an ancestor erases the line and it is still read aloud";
   const INVERT = "An invert filter that turns the glyphs white is still read aloud";
@@ -357,9 +349,7 @@ export function dec30Scenarios(ctx) {
   const SHADOW_GRAD = "A white shadow on a white gradient is still read aloud";
   const STROKE_CLEAR = "A white stroke on a transparent gradient is still read aloud";
   const SHADOW_CLEAR = "A white shadow on a transparent gradient is still read aloud";
-  const CLIP_COLOR = "A background color clipped to the glyphs is left unread when the gradient misses them";
   const LABEL_BLEND = "A generated label erased by a blend mode is still read aloud";
-  const LABEL_COLOR = "A generated label whose clipped color shows through a gap is left unread";
 
   return [
     caseScenario("dec30-blend", BLEND, "dec30-blend.html", (text) => {
@@ -394,16 +384,21 @@ export function dec30Scenarios(ctx) {
     leaked("dec30-shadow-grad", SHADOW_GRAD, "dec30-stroke.html", "SHDGRAD", "SHDKEEP"),
     leaked("dec30-stroke-clear", STROKE_CLEAR, "dec30-stroke.html", "STKVOID", "STKKEEP"),
     leaked("dec30-shadow-clear", SHADOW_CLEAR, "dec30-stroke.html", "SHDVOID", "SHDKEEP"),
-    quiet("dec30-clip-color", CLIP_COLOR, "dec30-color.html", "CLPCOLR", "COLKEEP"),
+    caseScenario("dec30-clip-color", "", "dec30-color.html", (text) => ({
+      ok: has(text, "CLPCOLR") && has(text, "COLKEEP") && open(text),
+      pass: "read the clipped color and kept the fill",
+      fail: `token ${has(text, "CLPCOLR")} cover ${has(text, "COLKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
     caseScenario("dec30-label-blend", LABEL_BLEND, "dec30-label.html", (text) => ({
       ok: has(text, "LABLEND") && has(text, "HOSTBLN") && has(text, "KEEPBLN") && open(text),
       pass: "read the erased label and kept the host words",
       fail: `label ${has(text, "LABLEND")} host ${has(text, "HOSTBLN")} keep ${has(text, "KEEPBLN")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("dec30-label-color", LABEL_COLOR, "dec30-label.html", (text) => ({
-      ok: !has(text, "LABCOLR") && has(text, "HOSTCOL") && has(text, "KEEPCOL") && open(text),
-      pass: "left the visible label unread and kept the host words",
+    caseScenario("dec30-label-color", "", "dec30-label.html", (text) => ({
+      ok: has(text, "LABCOLR") && has(text, "HOSTCOL") && has(text, "KEEPCOL") && open(text),
+      pass: "read the visible label and kept the host words",
       fail: `label ${has(text, "LABCOLR")} host ${has(text, "HOSTCOL")} keep ${has(text, "KEEPCOL")} open ${open(text)}`,
       dump: {},
     })),
