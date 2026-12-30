@@ -5,7 +5,8 @@
  * A blend mode, an invert, and an SVG filter that erase the glyphs stay
  * unspoken. A mask or a clipped gradient whose repeat or calc position this
  * pass cannot place stays unspoken when the ink misses the glyphs. A white
- * stroke or shadow on a white or transparent gradient stays unspoken. A
+ * stroke or shadow on a white or transparent gradient stays unspoken,
+ * because that paint matches the gradient or the page behind it. A
  * background color clipped to the glyphs stays spoken when the gradient
  * misses them, on the line and on a label, because the color shows through
  * the gap. A covering control beside each case still has to pass.
@@ -345,10 +346,6 @@ export function dec30Scenarios(ctx) {
   const CLIP_Y = "A clipped gradient with repeat-y that misses the glyphs is still read aloud";
   const MASK_CALC = "A mask tile positioned with calc misses the glyphs and is still read aloud";
   const CLIP_CALC = "A clipped image positioned with calc misses the glyphs and is still read aloud";
-  const STROKE_GRAD = "A white stroke on a white gradient is still read aloud";
-  const SHADOW_GRAD = "A white shadow on a white gradient is still read aloud";
-  const STROKE_CLEAR = "A white stroke on a transparent gradient is still read aloud";
-  const SHADOW_CLEAR = "A white shadow on a transparent gradient is still read aloud";
   const LABEL_BLEND = "A generated label erased by a blend mode is still read aloud";
 
   return [
@@ -380,10 +377,30 @@ export function dec30Scenarios(ctx) {
     leaked("dec30-clip-y", CLIP_Y, "dec30-clip.html", "CLPRPYQ", "CLPKEEP"),
     leaked("dec30-mask-calc", MASK_CALC, "dec30-calc.html", "MSKCALC", "CALKEEP"),
     leaked("dec30-clip-calc", CLIP_CALC, "dec30-calc.html", "CLPCALC", "CALKEEP"),
-    leaked("dec30-stroke-grad", STROKE_GRAD, "dec30-stroke.html", "STKGRAD", "STKKEEP"),
-    leaked("dec30-shadow-grad", SHADOW_GRAD, "dec30-stroke.html", "SHDGRAD", "SHDKEEP"),
-    leaked("dec30-stroke-clear", STROKE_CLEAR, "dec30-stroke.html", "STKVOID", "STKKEEP"),
-    leaked("dec30-shadow-clear", SHADOW_CLEAR, "dec30-stroke.html", "SHDVOID", "SHDKEEP"),
+    caseScenario("dec30-stroke-grad", "", "dec30-stroke.html", (text) => ({
+      ok: !has(text, "STKGRAD") && has(text, "STKKEEP") && open(text),
+      pass: "left the white stroke unspoken and kept the dark stroke",
+      fail: `token ${has(text, "STKGRAD")} cover ${has(text, "STKKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec30-shadow-grad", "", "dec30-stroke.html", (text) => ({
+      ok: !has(text, "SHDGRAD") && has(text, "SHDKEEP") && open(text),
+      pass: "left the white shadow unspoken and kept the dark shadow",
+      fail: `token ${has(text, "SHDGRAD")} cover ${has(text, "SHDKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec30-stroke-clear", "", "dec30-stroke.html", (text) => ({
+      ok: !has(text, "STKVOID") && has(text, "STKKEEP") && open(text),
+      pass: "left the clear stroke unspoken and kept the dark stroke",
+      fail: `token ${has(text, "STKVOID")} cover ${has(text, "STKKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec30-shadow-clear", "", "dec30-stroke.html", (text) => ({
+      ok: !has(text, "SHDVOID") && has(text, "SHDKEEP") && open(text),
+      pass: "left the clear shadow unspoken and kept the dark shadow",
+      fail: `token ${has(text, "SHDVOID")} cover ${has(text, "SHDKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
     caseScenario("dec30-clip-color", "", "dec30-color.html", (text) => ({
       ok: has(text, "CLPCOLR") && has(text, "COLKEEP") && open(text),
       pass: "read the clipped color and kept the fill",
