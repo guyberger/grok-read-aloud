@@ -8002,9 +8002,12 @@ describe("ink the 20261230 fuzz still reads", { skip }, () => {
     }
   });
 
-  function absent(title, html, token) {
-    test(title, { todo: true }, async () => {
-      for (const text of await twice(html)) assert.equal(text.includes(token), false, text.slice(0, 240));
+  function absent(title, html, token, open = true, keep = []) {
+    test(title, open ? { todo: true } : {}, async () => {
+      for (const text of await twice(html)) {
+        assert.equal(text.includes(token), false, text.slice(0, 240));
+        for (const word of keep) assert.match(text, new RegExp(word));
+      }
     });
   }
 
@@ -8108,27 +8111,35 @@ describe("ink the 20261230 fuzz still reads", { skip }, () => {
   );
   absent(
     STROKE_GRAD,
-    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; background-color: #fff; background-image: linear-gradient(#fff, #fff); -webkit-text-stroke: 2px #fff; }</style>
-      <p class="miss">STKGRAD a white stroke on a white gradient.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; background-color: #fff; background-image: linear-gradient(#fff, #fff); -webkit-text-stroke: 2px #fff; } .keep { color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 2px #141414; }</style>
+      <p class="miss">STKGRAD a white stroke on a white gradient.</p><p class="keep">STKKEEP a dark stroke keeps this line.</p><p>PADOPEN the open line stays.</p><p>${SLOT_PAD}</p></article>`,
     "STKGRAD",
+    false,
+    ["STKKEEP", "PADOPEN"],
   );
   absent(
     SHADOW_GRAD,
-    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; background-color: #fff; background-image: linear-gradient(#fff, #fff); text-shadow: 0 0 0 #fff; }</style>
-      <p class="miss">SHDGRAD a white shadow on a white gradient.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; background-color: #fff; background-image: linear-gradient(#fff, #fff); text-shadow: 0 0 0 #fff; } .keep { color: transparent; -webkit-text-fill-color: transparent; text-shadow: 0 0 0 #141414; }</style>
+      <p class="miss">SHDGRAD a white shadow on a white gradient.</p><p class="keep">SHDKEEP a dark shadow keeps this line.</p><p>PADOPEN the open line stays.</p><p>${SLOT_PAD}</p></article>`,
     "SHDGRAD",
+    false,
+    ["SHDKEEP", "PADOPEN"],
   );
   absent(
     STROKE_CLEAR,
-    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; background-image: linear-gradient(transparent, transparent); -webkit-text-stroke: 2px #fff; }</style>
-      <p class="miss">STKVOID a white stroke on a clear gradient.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; background-image: linear-gradient(transparent, transparent); -webkit-text-stroke: 2px #fff; } .keep { color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 2px #141414; }</style>
+      <p class="miss">STKVOID a white stroke on a clear gradient.</p><p class="keep">STKKEEP a dark stroke keeps this line.</p><p>PADOPEN the open line stays.</p><p>${SLOT_PAD}</p></article>`,
     "STKVOID",
+    false,
+    ["STKKEEP", "PADOPEN"],
   );
   absent(
     SHADOW_CLEAR,
-    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; background-image: linear-gradient(transparent, transparent); text-shadow: 0 0 0 #fff; }</style>
-      <p class="miss">SHDVOID a white shadow on a clear gradient.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face} .miss { color: transparent; -webkit-text-fill-color: transparent; background-image: linear-gradient(transparent, transparent); text-shadow: 0 0 0 #fff; } .keep { color: transparent; -webkit-text-fill-color: transparent; text-shadow: 0 0 0 #141414; }</style>
+      <p class="miss">SHDVOID a white shadow on a clear gradient.</p><p class="keep">SHDKEEP a dark shadow keeps this line.</p><p>PADOPEN the open line stays.</p><p>${SLOT_PAD}</p></article>`,
     "SHDVOID",
+    false,
+    ["SHDKEEP", "PADOPEN"],
   );
   test(CLIP_COLOR, async () => {
     const html = `<article><style>${face}

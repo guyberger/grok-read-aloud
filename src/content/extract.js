@@ -4660,15 +4660,145 @@
     return contrastRatio(compositeOver(chip, bg), bg) < 1.15;
   }
 
+  /** Whether two paints are the same color for a backdrop. */
+  function samePaint(a, b) {
+    return (
+      Math.abs(a.r - b.r) < 1.5 &&
+      Math.abs(a.g - b.g) < 1.5 &&
+      Math.abs(a.b - b.b) < 1.5 &&
+      Math.abs(a.a - b.a) < 0.02
+    );
+  }
+
+  /** The stop list after a gradient's direction, or null when it is not one. */
+  function gradientStopText(image) {
+    const parsed = gradientFunction(image);
+    if (!parsed) return null;
+    const header =
+      parsed.kind === "linear"
+        ? parseLinearHeader(parsed.body)
+        : parsed.kind === "radial"
+          ? parseRadialHeader(parsed.body)
+          : parseConicHeader(parsed.body);
+    return header ? header.rest : null;
+  }
+
+  /**
+   * Colors of a gradient's stops, or null when one cannot be read.
+   *
+   * A stop position is not a color. Every stop has to resolve to a paint,
+   * including a transparent one, or the gradient is left unread.
+   */
+  function gradientStopColors(text) {
+    const colors = [];
+    const source = String(text || "");
+    let i = 0;
+    while (i < source.length) {
+      while (i < source.length && /[\s,]/.test(source[i])) i += 1;
+      if (i >= source.length) break;
+      const color = readGradientColor(source, i);
+      if (!color) return null;
+      i = color.end;
+      for (;;) {
+        const pos = readGradientLength(source, i);
+        if (!pos) break;
+        i = pos.end;
+      }
+      const paint = rgbParts(color.value);
+      if (!paint) return null;
+      colors.push(paint);
+      while (i < source.length && /\s/.test(source[i])) i += 1;
+      if (i < source.length && source[i] !== ",") return null;
+    }
+    return colors.length ? colors : null;
+  }
+
+  /**
+   * The one color a gradient paints, or null when the stops differ or cannot be read.
+   *
+   * `varied` is a gradient whose stops are not one paint. A caller that
+   * needed that color leaves the line alone.
+   */
+  function uniformGradient(image) {
+    const text = gradientStopText(image);
+    if (text === null) return null;
+    const colors = gradientStopColors(text);
+    if (!colors) return null;
+    const first = colors[0];
+    for (const color of colors) {
+      if (!samePaint(color, first)) return { varied: true };
+    }
+    return { varied: false, color: first };
+  }
+
+  /** Whether one background layer's ink meets the glyphs. Null when it cannot be placed. */
+  function imageLayerCovers(image, size, repeat, position, element, origin) {
+    const tile = maskTile(size, repeat, position, element, origin, "no-clip");
+    if (!tile) return null;
+    if (tile.kind === "empty") return false;
+    if (gradientFunction(image) && gradientImageMissesGlyphs(image, size, repeat, position, element, origin)) {
+      return false;
+    }
+    if (tile.kind === "full") return true;
+    const box = paintRect(element);
+    if (!box) return null;
+    return !regionMissesGlyphs(tile.x, tile.y, tile.x + tile.w, tile.y + tile.h, box, box.width, box.height);
+  }
+
+  /**
+   * The opaque color behind `style`'s glyphs, or null when it is not one color.
+   *
+   * A background image on top of the color is the ground when every stop is
+   * the same opaque paint and that paint meets the glyphs. A transparent
+   * gradient paints nothing, so the color under it, and then the page, is
+   * the ground. A photo, a gradient whose stops differ, or a layer this
+   * cannot place is not a color, and the caller keeps the text.
+   */
+  function backgroundBackdrop(style, element) {
+    const images = splitCssList(style.backgroundImage).filter((image) => image && image !== "none");
+    const count = images.length;
+    const sizes = repeatCssList(splitCssList(style.backgroundSize), count);
+    const repeats = repeatCssList(splitCssList(style.backgroundRepeat || "repeat"), count);
+    const positions = repeatCssList(splitCssList(style.backgroundPosition), count);
+    const origins = repeatCssList(splitCssList(style.backgroundOrigin || "padding-box"), count);
+    const box = stylePaintBox(style, element);
+    const previous = paintBoxOverride;
+    if (box) paintBoxOverride = box;
+    try {
+      let painted = null;
+      for (let i = 0; i < count; i += 1) {
+        const covers = imageLayerCovers(images[i], sizes[i], repeats[i], positions[i], element, origins[i] || "padding-box");
+        if (covers === null) return null;
+        if (!covers) continue;
+        const flat = uniformGradient(images[i]);
+        if (!flat || flat.varied) return null;
+        if (flat.color.a <= 0.02) continue;
+        if (flat.color.a < 0.92) return null;
+        painted = flat.color;
+        break;
+      }
+      if (painted) return painted;
+      const own = rgbParts(style.backgroundColor);
+      if (own && own.a >= 0.92) return own;
+      if (own && own.a > 0.02) return null;
+      const parent = flatParent(element);
+      if (!isElementNode(parent)) return null;
+      return opaqueBackground(parent);
+    } finally {
+      paintBoxOverride = previous;
+    }
+  }
+
   /**
    * Whether `color` would show against the ground under `style`.
    *
-   * A transparent color paints nothing. A color this cannot read stays, and
-   * so does one drawn over a gradient or a translucent chip. A solid chip
-   * is compared with that chip. Anything else uses the ground behind the
-   * element, the same check a fill color already takes. A background clipped
-   * to the glyphs is the paint, not that ground, so the comparison starts
-   * at the parent.
+   * A transparent color paints nothing. A color this cannot read stays.
+   * A solid chip is compared with that chip. A gradient is that ground
+   * when it is one color, and a transparent gradient is the page behind
+   * it. A photo or a gradient whose stops differ stays. Anything else
+   * uses the ground behind the element. A background clipped to the
+   * glyphs is the paint, not that ground, so the comparison starts at
+   * the parent.
    */
   function paintHasInk(color, style, element) {
     const alpha = colorAlpha(color);
@@ -4678,8 +4808,14 @@
       .trim()
       .toLowerCase();
     const clipped = clip === "text";
+    if (!clipped && style.backgroundImage && style.backgroundImage !== "none") {
+      const ground = backgroundBackdrop(style, element);
+      if (!ground) return true;
+      const fg = rgbParts(color);
+      if (!fg || fg.a <= 0) return false;
+      return contrastRatio(compositeOver(fg, ground), ground) >= 1.15;
+    }
     if (!clipped) {
-      if (style.backgroundImage && style.backgroundImage !== "none") return true;
       const own = rgbParts(style.backgroundColor);
       if (own && own.a >= 0.92) {
         const fg = rgbParts(color);
