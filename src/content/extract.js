@@ -2225,12 +2225,49 @@
     return maskClipTile({ kind: "rect", x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, clipBox, box);
   }
 
-  /** One x and one y, or null when the position is a four-value offset. */
+  /**
+   * One x and one y.
+   *
+   * A `calc()` is one value. Splitting it on spaces would turn
+   * `calc(100% - 8px)` into three tokens and leave the tile unread.
+   * Null when the position is still a four-value offset.
+   */
   function maskPositionPair(position) {
-    const pos = String(position || "").trim().split(/\s+/).filter(Boolean);
+    const pos = cssTokens(position);
     if (pos.length === 1) return [pos[0], "center"];
     if (pos.length === 2) return pos;
     return null;
+  }
+
+  /** CSS values, keeping a function and its arguments as one token. */
+  function cssTokens(value) {
+    const text = String(value || "").trim();
+    const tokens = [];
+    let i = 0;
+    while (i < text.length) {
+      while (i < text.length && /\s/.test(text[i])) i += 1;
+      if (i >= text.length) break;
+      if (/^[a-z-]+\(/i.test(text.slice(i))) {
+        const start = i;
+        let depth = 0;
+        for (; i < text.length; i += 1) {
+          if (text[i] === "(") depth += 1;
+          else if (text[i] === ")") {
+            depth -= 1;
+            if (depth === 0) {
+              i += 1;
+              break;
+            }
+          }
+        }
+        tokens.push(text.slice(start, i));
+        continue;
+      }
+      const start = i;
+      while (i < text.length && !/\s/.test(text[i])) i += 1;
+      tokens.push(text.slice(start, i));
+    }
+    return tokens;
   }
 
   /** 0 when every stop is blank, 1 when one has ink, null when a stop cannot be read. */
@@ -2416,9 +2453,18 @@
     return null;
   }
 
-  /** Where a mask image's edge sits, relative to the border box. */
+  /**
+   * Where a mask image's edge sits, relative to the border box.
+   *
+   * A percentage is a fraction of the positioning area minus the image,
+   * which is how `100%` parks the image on the far edge. `calc()` adds and
+   * subtracts those same lengths, so `calc(100% - 8px)` is 8px in from
+   * that edge and `calc(50% + 10px)` is 10px past the center.
+   */
   function maskOffset(token, area, image) {
     if (!token) return null;
+    const calc = /^calc\(\s*([\s\S]+)\s*\)$/i.exec(String(token).trim());
+    if (calc) return positionCalc(calc[1], area, image);
     const name = token.toLowerCase();
     if (name === "left" || name === "top") return 0;
     if (name === "center") {
@@ -2437,6 +2483,36 @@
     }
     if (token.endsWith("px")) return cssPx(token);
     return null;
+  }
+
+  /**
+   * A sum of percentages and pixel lengths for a position.
+   *
+   * The percentage is of `(area - image)`, the same basis a bare percentage
+   * uses. Anything else — an em the engine has not resolved, a nested
+   * function — is left alone.
+   */
+  function positionCalc(body, area, image) {
+    if (area === null || image === null) return null;
+    const basis = area - image;
+    const parts = String(body).match(/[+-]?[^+-]+/g);
+    if (!parts || !parts.length) return null;
+    let total = 0;
+    for (const raw of parts) {
+      const part = raw.trim();
+      if (!part) continue;
+      const sign = part.startsWith("-") ? -1 : 1;
+      const term = part.replace(/^[+-]\s*/, "").trim();
+      let value = null;
+      if (/^0([a-z%]+)?$/i.test(term)) value = 0;
+      else if (term.endsWith("%")) {
+        const pct = Number.parseFloat(term);
+        value = Number.isFinite(pct) ? (basis * pct) / 100 : null;
+      } else if (term.endsWith("px")) value = cssPx(term);
+      if (value === null || !Number.isFinite(value)) return null;
+      total += sign * value;
+    }
+    return total;
   }
 
   function overflowClips(style) {

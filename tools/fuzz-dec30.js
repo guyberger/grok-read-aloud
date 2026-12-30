@@ -3,8 +3,9 @@
  * Product code is not involved: these only drive the packaged extension.
  *
  * A blend mode, an invert, and an SVG filter that erase the glyphs stay
- * unspoken. A mask or a clipped gradient whose repeat or calc position this
- * pass cannot place stays unspoken when the ink misses the glyphs. A white
+ * unspoken. A mask or a clipped gradient whose repeat leaves a gap stays
+ * unspoken when the ink misses the glyphs. A calc position places the tile,
+ * so a tile in the padding stays unspoken too. A white
  * stroke or shadow on a white or transparent gradient stays unspoken,
  * because that paint matches the gradient or the page behind it. A
  * background color clipped to the glyphs stays spoken when the gradient
@@ -344,8 +345,6 @@ export function dec30Scenarios(ctx) {
   const CLIP_ROUND = "A clipped gradient with repeat round that misses the glyphs is still read aloud";
   const CLIP_X = "A clipped gradient with repeat-x that misses the glyphs is still read aloud";
   const CLIP_Y = "A clipped gradient with repeat-y that misses the glyphs is still read aloud";
-  const MASK_CALC = "A mask tile positioned with calc misses the glyphs and is still read aloud";
-  const CLIP_CALC = "A clipped image positioned with calc misses the glyphs and is still read aloud";
   const LABEL_BLEND = "A generated label erased by a blend mode is still read aloud";
 
   return [
@@ -375,8 +374,18 @@ export function dec30Scenarios(ctx) {
     leaked("dec30-clip-round", CLIP_ROUND, "dec30-clip.html", "CLPROND", "CLPKEEP"),
     leaked("dec30-clip-x", CLIP_X, "dec30-clip.html", "CLPRPXQ", "CLPKEEP"),
     leaked("dec30-clip-y", CLIP_Y, "dec30-clip.html", "CLPRPYQ", "CLPKEEP"),
-    leaked("dec30-mask-calc", MASK_CALC, "dec30-calc.html", "MSKCALC", "CALKEEP"),
-    leaked("dec30-clip-calc", CLIP_CALC, "dec30-calc.html", "CLPCALC", "CALKEEP"),
+    caseScenario("dec30-mask-calc", "", "dec30-calc.html", (text) => ({
+      ok: !has(text, "MSKCALC") && has(text, "CALKEEP") && open(text),
+      pass: "left the calc mask unspoken and kept the centered mask",
+      fail: `token ${has(text, "MSKCALC")} cover ${has(text, "CALKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec30-clip-calc", "", "dec30-calc.html", (text) => ({
+      ok: !has(text, "CLPCALC") && has(text, "CALKEEP") && open(text),
+      pass: "left the calc clip unspoken and kept the centered mask",
+      fail: `token ${has(text, "CLPCALC")} cover ${has(text, "CALKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
     caseScenario("dec30-stroke-grad", "", "dec30-stroke.html", (text) => ({
       ok: !has(text, "STKGRAD") && has(text, "STKKEEP") && open(text),
       pass: "left the white stroke unspoken and kept the dark stroke",

@@ -8099,15 +8099,31 @@ describe("ink the 20261230 fuzz still reads", { skip }, () => {
   );
   absent(
     MASK_CALC,
-    `<article><style>${face} .miss { ${pad} background: #fff; ${both("linear-gradient(#000,#000)")} mask-size: 16px 16px; -webkit-mask-size: 16px 16px; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; mask-position: right 8px bottom 8px; -webkit-mask-position: right 8px bottom 8px; }</style>
-      <p class="miss">MSKCALC a calc position misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face}
+      .miss { ${pad} background: #fff; ${both("linear-gradient(#000,#000)")} mask-size: 16px 16px; -webkit-mask-size: 16px 16px; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; mask-position: right 8px bottom 8px; -webkit-mask-position: right 8px bottom 8px; }
+      .keep { ${pad} background: #fff; ${both("linear-gradient(#000,#000)")} mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; }
+    </style>
+      <p class="miss">MSKCALC a calc position misses these glyphs.</p>
+      <p class="keep">CALKEEP a centered mask keeps this line.</p>
+      <p>PADOPEN the open line stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
     "MSKCALC",
+    false,
+    ["CALKEEP", "PADOPEN"],
   );
   absent(
     CLIP_CALC,
-    `<article><style>${face} .miss { ${pad} ${ink} background-image: linear-gradient(#141414, #141414); background-size: 18px 14px; background-repeat: no-repeat; background-position: right 6px bottom 6px; -webkit-background-clip: text; background-clip: text; }</style>
-      <p class="miss">CLPCALC a calc position misses these glyphs.</p><p>${SLOT_PAD}</p></article>`,
+    `<article><style>${face}
+      .miss { ${pad} ${ink} background-image: linear-gradient(#141414, #141414); background-size: 18px 14px; background-repeat: no-repeat; background-position: right 6px bottom 6px; -webkit-background-clip: text; background-clip: text; }
+      .keep { ${pad} ${ink} background-image: linear-gradient(#141414, #141414); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; }
+    </style>
+      <p class="miss">CLPCALC a calc position misses these glyphs.</p>
+      <p class="keep">CALKEEP a centered mask keeps this line.</p>
+      <p>PADOPEN the open line stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
     "CLPCALC",
+    false,
+    ["CALKEEP", "PADOPEN"],
   );
   absent(
     STROKE_GRAD,
