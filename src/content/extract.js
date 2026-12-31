@@ -4695,16 +4695,18 @@
    * The opaque background actually behind `element`, or null when there
    * isn't one this can be sure of.
    *
-   * A gradient or an image can be any color under the glyphs, so the text
-   * stays. A translucent layer is a blend with whatever is behind it, and
-   * guessing that blend would drop text that is still readable. The walk
-   * stops at the first solid layer. No solid layer at all — a transparent
-   * page, whose canvas color is not in the computed style — keeps the text.
+   * A uniform opaque gradient is that one color, the same as a solid chip.
+   * A photo, a gradient whose stops differ, or a layer this cannot place
+   * can be any color under the glyphs, so the text stays. A translucent
+   * layer is a blend with whatever is behind it, and guessing that blend
+   * would drop text that is still readable. The walk stops at the first
+   * solid layer. No solid layer at all — a transparent page, whose canvas
+   * color is not in the computed style — keeps the text.
    */
   function opaqueBackground(element) {
     for (let current = element; isElementNode(current); current = flatParent(current)) {
       const style = getComputedStyle(current);
-      if (style.backgroundImage && style.backgroundImage !== "none") return null;
+      if (style.backgroundImage && style.backgroundImage !== "none") return backgroundBackdrop(style, current);
       const bg = rgbParts(style.backgroundColor);
       if (!bg) return null;
       if (bg.a >= 0.92) return bg;
@@ -4721,12 +4723,44 @@
    * line — is ink.
    */
   function paintMatchesGround(element, paint) {
-    const fg = rgbParts(paint);
-    if (!fg || fg.a <= 0) return false;
+    return contrastBlanks(rgbParts(paint), element);
+  }
+
+  /**
+   * Whether `fg` drawn over `element` leaves no contrast.
+   *
+   * Only a near-match against one opaque color counts. Anything else — an
+   * unparsed color, a missing background, a photo behind the line — is ink.
+   */
+  function contrastBlanks(fg, element) {
+    if (!fg || fg.a <= 0 || !isElementNode(element)) return false;
     const bg = opaqueBackground(element);
     if (!bg) return false;
     // Below this the two colors are the same color for any practical purpose.
     return contrastRatio(compositeOver(fg, bg), bg) < 1.15;
+  }
+
+  /**
+   * Whether every covering image is one opaque color that matches the ground.
+   *
+   * A clipped gradient is the glyph paint. White letters on a white page are
+   * blank when that paint is one color and the page is the same color. A
+   * photo, a gradient whose stops differ, or a color this cannot place stays.
+   */
+  function uniformCoverBlanks(style, element) {
+    const images = splitCssList(style.backgroundImage).filter((image) => image && image !== "none");
+    let paint = null;
+    for (const image of images) {
+      const flat = uniformGradient(image);
+      if (!flat || flat.varied) return false;
+      if (flat.color.a <= 0.02) continue;
+      if (flat.color.a < 0.92) return false;
+      if (paint && !samePaint(paint, flat.color)) return false;
+      paint = flat.color;
+    }
+    if (!paint) return false;
+    const start = flatParent(element);
+    return contrastBlanks(paint, start);
   }
 
   /**
@@ -4827,7 +4861,9 @@
    * `background-clip: text` paints that background in the shape of the
    * glyphs. A list clips each image on its own, and only a layer clipped to
    * the glyphs can paint them: the field behind the line is a different
-   * layer. An image is ink only where it meets those glyphs. A tile that
+   * layer. An image is ink only where it meets those glyphs. One color that
+   * matches the ground is blank, the same as white letters on a white page.
+   * A tile that
    * sits in the padding leaves the image blank, and so does a gradient whose
    * opaque stops miss them. The color is painted behind every part the image
    * leaves clear, so a gap or a missed tile still shows `background-color`
@@ -4851,7 +4887,7 @@
     if (style.backgroundImage && style.backgroundImage !== "none") {
       const misses = backgroundImageMisses(style, element);
       if (misses === null) return false;
-      if (!misses) return false;
+      if (!misses) return uniformCoverBlanks(style, element);
       imageMisses = true;
     }
     return clippedChipBlanks(style, element, imageMisses);
