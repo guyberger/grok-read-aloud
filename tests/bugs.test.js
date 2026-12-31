@@ -8309,11 +8309,20 @@ describe("ink the 20261231 fuzz still reads", { skip }, () => {
   clipCase(CLIP_X, "CLPRX1Q", "480px 100%", "repeat-x", clipX);
   clipCase(CLIP_Y, "CLPRY1Q", "100% 100px", "repeat-y", clipY);
 
-  test(CLIP_LIST, { todo: true }, async () => {
+  test(CLIP_LIST, async () => {
     const html = `<article><style>${face} .miss { ${box} color:transparent; -webkit-text-fill-color:transparent; background-color:transparent; background-image:linear-gradient(#141414,#141414), linear-gradient(#e74c3c,#e74c3c); background-size:100% 100%; background-repeat:no-repeat; background-clip:text, padding-box; -webkit-background-clip:text, padding-box; }</style>
       <p class="miss">CLPLSTQ a clip list keeps this line.</p><p>LINKEEP a plain line stays beside it.</p><p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) {
       assert.match(text, /CLPLSTQ/);
+      assert.match(text, /LINKEEP/);
+    }
+  });
+
+  test("a field layer behind a missed glyph clip stays unspoken", async () => {
+    const html = `<article><style>${face} .miss { ${box} color:transparent; -webkit-text-fill-color:transparent; background-color:transparent; background-image:linear-gradient(#141414 0 8px, transparent 8px), linear-gradient(#e74c3c,#e74c3c); background-size:100% 100%; background-repeat:no-repeat; background-clip:text, padding-box; -webkit-background-clip:text, padding-box; }</style>
+      <p class="miss">CLPMISQ the glyph layer misses this line.</p><p>LINKEEP a plain line stays beside it.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) {
+      assert.equal(text.includes("CLPMISQ"), false, text.slice(0, 240));
       assert.match(text, /LINKEEP/);
     }
   });
