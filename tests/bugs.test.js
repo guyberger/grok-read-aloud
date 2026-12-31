@@ -8275,9 +8275,12 @@ describe("ink the 20261231 fuzz still reads", { skip }, () => {
     assert.equal(text.includes("STKOWNQ"), false, text.slice(0, 240));
   });
 
-  function missed(title, html, token) {
-    test(title, { todo: true }, async () => {
-      for (const text of await twice(html)) assert.equal(text.includes(token), false, text.slice(0, 240));
+  function missed(title, html, token, open = true, keep = []) {
+    test(title, open ? { todo: true } : {}, async () => {
+      for (const text of await twice(html)) {
+        assert.equal(text.includes(token), false, text.slice(0, 240));
+        for (const word of keep) assert.match(text, new RegExp(word));
+      }
     });
   }
 
@@ -8332,18 +8335,24 @@ describe("ink the 20261231 fuzz still reads", { skip }, () => {
     `<article><style>${face} .wash { background-image:linear-gradient(#fff,#fff); } .stroke { color:transparent; -webkit-text-fill-color:transparent; -webkit-text-stroke:2px #fff; } .dark { color:transparent; -webkit-text-fill-color:transparent; -webkit-text-stroke:2px #141414; }</style>
       <div class="wash"><p class="stroke">STKANCQ a white stroke on the parent's white gradient.</p></div><p class="dark">STKKEEP a dark stroke keeps this line.</p><p>${SLOT_PAD}</p></article>`,
     "STKANCQ",
+    false,
+    ["STKKEEP"],
   );
   missed(
     SHADOW,
     `<article><style>${face} .wash { background-image:linear-gradient(#fff,#fff); } .shadow { color:transparent; -webkit-text-fill-color:transparent; text-shadow:0 0 0 #fff; } .dark { color:transparent; -webkit-text-fill-color:transparent; -webkit-text-stroke:2px #141414; }</style>
       <div class="wash"><p class="shadow">SHDANCQ a white shadow on the parent's white gradient.</p></div><p class="dark">STKKEEP a dark stroke keeps this line.</p><p>${SLOT_PAD}</p></article>`,
     "SHDANCQ",
+    false,
+    ["STKKEEP"],
   );
   missed(
     WHITE,
     `<article><style>${face} .miss, .keep { color:transparent; -webkit-text-fill-color:transparent; background-repeat:no-repeat; background-size:100% 100%; -webkit-background-clip:text; background-clip:text; } .miss { background-image:linear-gradient(#fff,#fff); } .keep { background-image:linear-gradient(#141414,#141414); }</style>
       <p class="miss">CLPWHTQ a white gradient is clipped to these glyphs.</p><p class="keep">CLPKEEP a dark gradient keeps this line.</p><p>${SLOT_PAD}</p></article>`,
     "CLPWHTQ",
+    false,
+    ["CLPKEEP"],
   );
   missed(
     BRIGHT,

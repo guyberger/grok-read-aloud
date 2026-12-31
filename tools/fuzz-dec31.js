@@ -5,8 +5,8 @@
  * A repeated tile is still read when the ink inside each copy misses the
  * glyphs. The box of those copies covers the line, and the stops do not.
  * A clip list speaks the layer that is clipped to the glyphs. A white
- * stroke or shadow on an ancestor's white gradient is still read, and so
- * is a white gradient clipped to the glyphs on a white page.
+ * stroke or shadow on an ancestor's white gradient stays unspoken, and so
+ * does a white gradient clipped to the glyphs on a white page.
  * A brightness filter that washes the line out is still read. A covering
  * control beside each case still has to pass.
  */
@@ -311,9 +311,6 @@ export function dec31Scenarios(ctx) {
   const CLIP_SPACE = "A spaced clipped gradient misses the glyphs and is still read aloud";
   const CLIP_X = "A repeat-x clipped gradient misses the glyphs and is still read aloud";
   const CLIP_Y = "A repeat-y clipped gradient misses the glyphs and is still read aloud";
-  const STROKE = "A white stroke on an ancestor gradient is still read aloud";
-  const SHADOW = "A white shadow on an ancestor gradient is still read aloud";
-  const WHITE = "A white gradient clipped to the glyphs is still read on a white page";
   const BRIGHT = "A brightness filter that washes the glyphs white is still read aloud";
 
   return [
@@ -332,9 +329,24 @@ export function dec31Scenarios(ctx) {
       fail: `list ${has(text, "CLPLSTQ")} plain ${has(text, "LINKEEP")} open ${open(text)}`,
       dump: {},
     })),
-    still("dec31-stroke", STROKE, "dec31-ancestor.html", "STKANCQ", "STKKEEP"),
-    still("dec31-shadow", SHADOW, "dec31-ancestor.html", "SHDANCQ", "STKKEEP"),
-    still("dec31-white", WHITE, "dec31-white.html", "CLPWHTQ", "CLPKEEP"),
+    caseScenario("dec31-stroke", "", "dec31-ancestor.html", (text) => ({
+      ok: !has(text, "STKANCQ") && has(text, "STKKEEP") && open(text),
+      pass: "left the white stroke unspoken and kept the dark stroke",
+      fail: `stroke ${has(text, "STKANCQ")} dark ${has(text, "STKKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec31-shadow", "", "dec31-ancestor.html", (text) => ({
+      ok: !has(text, "SHDANCQ") && has(text, "STKKEEP") && open(text),
+      pass: "left the white shadow unspoken and kept the dark stroke",
+      fail: `shadow ${has(text, "SHDANCQ")} dark ${has(text, "STKKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
+    caseScenario("dec31-white", "", "dec31-white.html", (text) => ({
+      ok: !has(text, "CLPWHTQ") && has(text, "CLPKEEP") && open(text),
+      pass: "left the white gradient unspoken and kept the dark gradient",
+      fail: `white ${has(text, "CLPWHTQ")} dark ${has(text, "CLPKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
     still("dec31-bright", BRIGHT, "dec31-bright.html", "BRTWSHQ", "LINKEEP"),
     caseScenario("dec31-color", "", "dec31-keep.html", (text) => ({
       ok: has(text, "COLYKEP") && has(text, "STKKEEP") && !has(text, "STKOWNQ") && open(text),
