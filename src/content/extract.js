@@ -4708,6 +4708,411 @@
   }
 
   /**
+   * The one solid color behind `element`, and the element that paints it.
+   *
+   * A photo or a gradient is not one color, so this is null and the caller
+   * keeps the text. A transparent layer is not the ground, and the walk
+   * continues. The element is how a filter tells a color it recolors from
+   * one that sits behind the effect.
+   */
+  function solidGround(element) {
+    for (let current = element; isElementNode(current); current = flatParent(current)) {
+      const style = getComputedStyle(current);
+      if (style.backgroundImage && style.backgroundImage !== "none") return null;
+      const bg = rgbParts(style.backgroundColor);
+      if (!bg) return null;
+      if (bg.a >= 0.92) return { color: bg, at: current };
+      if (bg.a > 0.02) return null;
+    }
+    return null;
+  }
+
+  function clampChannel(value) {
+    return Math.min(255, Math.max(0, Math.round(value)));
+  }
+
+  /** One sRGB color after a linear channel map. `intercept` is in 0–255. */
+  function mapChannels(color, slope, intercept) {
+    const channel = (value) => clampChannel(slope * value + intercept);
+    return { r: channel(color.r), g: channel(color.g), b: channel(color.b), a: color.a ?? 1 };
+  }
+
+  /** One sRGB color after a 3×3 matrix on straight channels. */
+  function matrixChannels(color, m) {
+    const channel = (index) => clampChannel(m[index] * color.r + m[index + 1] * color.g + m[index + 2] * color.b);
+    return { r: channel(0), g: channel(3), b: channel(6), a: color.a ?? 1 };
+  }
+
+  function grayscaleMatrix(amount) {
+    const kept = 1 - amount;
+    return [
+      0.2126 + 0.7874 * kept,
+      0.7152 - 0.7152 * kept,
+      0.0722 - 0.0722 * kept,
+      0.2126 - 0.2126 * kept,
+      0.7152 + 0.2848 * kept,
+      0.0722 - 0.0722 * kept,
+      0.2126 - 0.2126 * kept,
+      0.7152 - 0.7152 * kept,
+      0.0722 + 0.9278 * kept,
+    ];
+  }
+
+  function sepiaMatrix(amount) {
+    const kept = 1 - amount;
+    return [
+      0.393 + 0.607 * kept,
+      0.769 - 0.769 * kept,
+      0.189 - 0.189 * kept,
+      0.349 - 0.349 * kept,
+      0.686 + 0.314 * kept,
+      0.168 - 0.168 * kept,
+      0.272 - 0.272 * kept,
+      0.534 - 0.534 * kept,
+      0.131 + 0.869 * kept,
+    ];
+  }
+
+  function saturateMatrix(amount) {
+    return [
+      0.213 + 0.787 * amount,
+      0.715 - 0.715 * amount,
+      0.072 - 0.072 * amount,
+      0.213 - 0.213 * amount,
+      0.715 + 0.285 * amount,
+      0.072 - 0.072 * amount,
+      0.213 - 0.213 * amount,
+      0.715 - 0.715 * amount,
+      0.072 + 0.928 * amount,
+    ];
+  }
+
+  function hueMatrix(degrees) {
+    const angle = (degrees * Math.PI) / 180;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    return [
+      0.213 + cos * 0.787 - sin * 0.213,
+      0.715 - cos * 0.715 - sin * 0.715,
+      0.072 - cos * 0.072 + sin * 0.928,
+      0.213 - cos * 0.213 + sin * 0.143,
+      0.715 + cos * 0.285 + sin * 0.14,
+      0.072 - cos * 0.072 - sin * 0.283,
+      0.213 - cos * 0.213 - sin * 0.787,
+      0.715 - cos * 0.715 + sin * 0.715,
+      0.072 + cos * 0.928 + sin * 0.072,
+    ];
+  }
+
+  /** A number or a percentage. Null when the argument is not one amount. */
+  function filterAmount(args) {
+    const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(%)?\s*$/.exec(String(args));
+    if (!match) return null;
+    const value = Number(match[1]);
+    if (!Number.isFinite(value)) return null;
+    return match[2] ? value / 100 : value;
+  }
+
+  /** Degrees, from `deg`, `rad`, `turn`, `grad`, or a bare number of degrees. */
+  function filterAngle(args) {
+    const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(deg|rad|turn|grad)?\s*$/i.exec(String(args));
+    if (!match) return null;
+    const value = Number(match[1]);
+    if (!Number.isFinite(value)) return null;
+    const unit = (match[2] || "deg").toLowerCase();
+    if (unit === "rad") return (value * 180) / Math.PI;
+    if (unit === "turn") return value * 360;
+    if (unit === "grad") return value * 0.9;
+    return value;
+  }
+
+  /**
+   * The filter functions in `filter`, in paint order.
+   *
+   * Null when a function cannot be split from the list. `none` is an empty
+   * list. Blur and a drop shadow pass the color through: they do not recolor
+   * a flat glyph. Anything else is left for the step that knows it.
+   */
+  function filterSteps(filter) {
+    const text = String(filter || "").trim();
+    if (!text || text === "none") return [];
+    const steps = [];
+    let index = 0;
+    while (index < text.length) {
+      while (index < text.length && /\s/.test(text[index])) index += 1;
+      if (index >= text.length) break;
+      const nameStart = index;
+      while (index < text.length && /[a-z-]/i.test(text[index])) index += 1;
+      const name = text.slice(nameStart, index).toLowerCase();
+      if (!name || text[index] !== "(") return null;
+      index += 1;
+      const argStart = index;
+      let depth = 1;
+      while (index < text.length && depth > 0) {
+        const ch = text[index];
+        if (ch === "(") depth += 1;
+        else if (ch === ")") depth -= 1;
+        if (depth > 0) index += 1;
+      }
+      if (depth !== 0) return null;
+      steps.push({ name, args: text.slice(argStart, index) });
+      index += 1;
+    }
+    return steps;
+  }
+
+  /** `color` through one SVG `feColorMatrix`, or null when the matrix is not one this reads. */
+  function colorMatrix(color, node) {
+    const type = String(node.getAttribute("type") || "matrix")
+      .trim()
+      .toLowerCase();
+    const values = String(node.getAttribute("values") || "")
+      .trim()
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map(Number);
+    if (values.some((value) => !Number.isFinite(value))) return null;
+    if (type === "matrix") {
+      if (values.length !== 20) return null;
+      const r = color.r / 255;
+      const g = color.g / 255;
+      const b = color.b / 255;
+      const a = color.a ?? 1;
+      const channel = (index) =>
+        values[index] * r + values[index + 1] * g + values[index + 2] * b + values[index + 3] * a + values[index + 4];
+      const alpha = channel(15);
+      return {
+        r: clampChannel(channel(0) * 255),
+        g: clampChannel(channel(5) * 255),
+        b: clampChannel(channel(10) * 255),
+        a: Math.min(1, Math.max(0, alpha)),
+      };
+    }
+    if (type === "saturate") {
+      if (values.length !== 1) return null;
+      return matrixChannels(color, saturateMatrix(values[0]));
+    }
+    if (type === "huerotate") {
+      if (values.length !== 1) return null;
+      return matrixChannels(color, hueMatrix(values[0]));
+    }
+    if (type === "luminancetoalpha") {
+      const alpha = (0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b) / 255;
+      return { r: 0, g: 0, b: 0, a: Math.min(1, Math.max(0, alpha)) };
+    }
+    return null;
+  }
+
+  /**
+   * `color` through the SVG filter `args` points at.
+   *
+   * A chain of color matrices is the same recolor as a shorthand. A blur, a
+   * merge, a light, or a filter that is not in the page is not a color this
+   * can place, so this is null and the caller keeps the text.
+   */
+  function svgFilterColor(color, args, element) {
+    const id = /#([^)"'\s]+)/.exec(String(args));
+    const doc = element?.ownerDocument;
+    if (!id || !doc || typeof doc.getElementById !== "function") return null;
+    const filter = doc.getElementById(id[1]);
+    if (!filter) return null;
+    let current = color;
+    let previous = "";
+    const kids = filter.children;
+    if (!kids || !kids.length) return null;
+    for (const kid of kids) {
+      if (String(kid.localName || "").toLowerCase() !== "fecolormatrix") return null;
+      const input = String(kid.getAttribute("in") || "").trim();
+      if (input && input !== "SourceGraphic" && input !== previous) return null;
+      const next = colorMatrix(current, kid);
+      if (!next) return null;
+      current = next;
+      previous = String(kid.getAttribute("result") || "").trim();
+    }
+    return current;
+  }
+
+  /**
+   * `color` after one filter function.
+   *
+   * Null when the function is not a recolor this can apply. The caller then
+   * keeps the text instead of guessing the pixel away. Opacity is not a
+   * recolor here: a partial fade still leaves the glyph, and a zero opacity
+   * is already hidden before the contrast check.
+   */
+  function filterStepColor(color, step, element) {
+    const amount = () => filterAmount(step.args);
+    if (step.name === "blur" || step.name === "drop-shadow" || step.name === "opacity") return color;
+    if (step.name === "brightness") {
+      const value = amount();
+      if (value === null || value < 0) return null;
+      return mapChannels(color, value, 0);
+    }
+    if (step.name === "contrast") {
+      const value = amount();
+      if (value === null || value < 0) return null;
+      return mapChannels(color, value, 127.5 * (1 - value));
+    }
+    if (step.name === "invert") {
+      const value = amount();
+      if (value === null) return null;
+      return mapChannels(color, 1 - 2 * value, 255 * value);
+    }
+    if (step.name === "grayscale") {
+      const value = amount();
+      if (value === null) return null;
+      return matrixChannels(color, grayscaleMatrix(value));
+    }
+    if (step.name === "sepia") {
+      const value = amount();
+      if (value === null) return null;
+      return matrixChannels(color, sepiaMatrix(value));
+    }
+    if (step.name === "saturate") {
+      const value = amount();
+      if (value === null || value < 0) return null;
+      return matrixChannels(color, saturateMatrix(value));
+    }
+    if (step.name === "hue-rotate") {
+      const value = filterAngle(step.args);
+      if (value === null) return null;
+      return matrixChannels(color, hueMatrix(value));
+    }
+    if (step.name === "url") return svgFilterColor(color, step.args, element);
+    return null;
+  }
+
+  /**
+   * `color` through `filter`, left to right, or null when a step is not one
+   * this can apply. `none` leaves the color alone.
+   */
+  function applyFilterList(color, filter, element) {
+    const steps = filterSteps(filter);
+    if (!steps) return null;
+    let current = color;
+    for (const step of steps) {
+      const next = filterStepColor(current, step, element);
+      if (!next) return null;
+      current = next;
+    }
+    return current;
+  }
+
+  /**
+   * One channel of `source` blended over `backdrop`.
+   *
+   * Null when `mode` is not a separable blend this can place. Both channels
+   * are 0–255. The result is 0–1, before it is scaled back.
+   */
+  function blendChannel(source, backdrop, mode) {
+    const s = source / 255;
+    const b = backdrop / 255;
+    if (mode === "multiply") return b * s;
+    if (mode === "screen") return 1 - (1 - b) * (1 - s);
+    if (mode === "darken") return Math.min(b, s);
+    if (mode === "lighten") return Math.max(b, s);
+    if (mode === "difference") return Math.abs(b - s);
+    if (mode === "exclusion") return b + s - 2 * b * s;
+    if (mode === "color-dodge") {
+      if (b <= 0) return 0;
+      if (s >= 1) return 1;
+      return Math.min(1, b / (1 - s));
+    }
+    if (mode === "plus-lighter") return Math.min(1, b + s);
+    return null;
+  }
+
+  /** `color` blended over `backdrop` by `mode`, or null when `mode` is not one this reads. */
+  function blendColor(color, backdrop, mode) {
+    const r = blendChannel(color.r, backdrop.r, mode);
+    const g = blendChannel(color.g, backdrop.g, mode);
+    const b = blendChannel(color.b, backdrop.b, mode);
+    if (r === null || g === null || b === null) return null;
+    return { r: clampChannel(r * 255), g: clampChannel(g * 255), b: clampChannel(b * 255), a: 1 };
+  }
+
+  /**
+   * Whether `ink` drawn over `field` has no contrast once filters and blend
+   * modes have recolored both.
+   *
+   * `fieldAt` is the element that paints `field`. Null means the chip belongs
+   * to the paint itself — the element's own background, or a pseudo's — so
+   * every effect from here out recolors the chip along with the glyph. A
+   * filter on an element recolors the group it paints. The glyph is always
+   * in that group. The chip is in it only when the element painted the chip
+   * or contains whoever did. That is the washed word on an unfiltered page:
+   * the glyph goes white and the page behind the filter stays white.
+   * `leading` is a pseudo's own style, applied before the host's. A blend
+   * then mixes the group with the backdrop behind that element. The glyph
+   * and the chip share that backdrop when the chip is in the group, and the
+   * glyph mixes alone when the chip is the backdrop. A filter or a blend
+   * this cannot read leaves the text.
+   */
+  function effectsBlanks(ink, field, fieldAt, element, leading) {
+    let fg = { r: ink.r, g: ink.g, b: ink.b, a: ink.a ?? 1 };
+    let bg = { r: field.r, g: field.g, b: field.b, a: 1 };
+    const paint = (color, filter, host) => applyFilterList(color, filter, host);
+    if (leading) {
+      const filtered = paint(fg, leading.filter, element);
+      if (!filtered) return false;
+      fg = filtered;
+      if (fieldAt === null) {
+        const filteredField = paint(bg, leading.filter, element);
+        if (!filteredField) return false;
+        bg = filteredField;
+      }
+      const blended = blendGroup(fg, bg, fieldAt === null, leading.mixBlendMode, element);
+      if (blended === null) return false;
+      fg = blended.fg;
+      bg = blended.bg;
+    }
+    for (let current = element; isElementNode(current); current = flatParent(current)) {
+      const style = getComputedStyle(current);
+      const covers = fieldAt === null || current === fieldAt || flatContains(current, fieldAt);
+      const filtered = paint(fg, style.filter, current);
+      if (!filtered) return false;
+      fg = filtered;
+      if (covers) {
+        const filteredField = paint(bg, style.filter, current);
+        if (!filteredField) return false;
+        bg = filteredField;
+      }
+      const blended = blendGroup(fg, bg, covers, style.mixBlendMode, flatParent(current));
+      if (blended === null) return false;
+      fg = blended.fg;
+      bg = blended.bg;
+    }
+    return contrastRatio(compositeOver(fg, bg), bg) < 1.15;
+  }
+
+  /**
+   * The group `element` paints, blended with the backdrop behind it.
+   *
+   * `covers` means the chip beside the glyph is in the group, so it blends
+   * with the same backdrop. Otherwise the chip is that backdrop, or behind
+   * it, and only the glyph mixes. The backdrop search starts at
+   * `backdropStart`: the host, for a pseudo, and the parent, for an element,
+   * so a chip on the host is behind the label and not behind the host
+   * itself. Normal is the group as it stands. A mode this cannot read, or a
+   * backdrop that is not one color, is null.
+   */
+  function blendGroup(fg, bg, covers, mode, backdropStart) {
+    const blend = String(mode || "normal")
+      .trim()
+      .toLowerCase();
+    if (!blend || blend === "normal") return { fg, bg };
+    if (!isElementNode(backdropStart)) return null;
+    const behind = solidGround(backdropStart);
+    if (!behind) return null;
+    const nextFg = blendColor(fg, behind.color, blend);
+    if (!nextFg) return null;
+    if (!covers) return { fg: nextFg, bg };
+    const nextBg = blendColor(bg, behind.color, blend);
+    if (!nextBg) return null;
+    return { fg: nextFg, bg: nextBg };
+  }
+
+  /**
    * The opaque background actually behind `element`, or null when there
    * isn't one this can be sure of.
    *
@@ -5292,9 +5697,12 @@
    * this can match, and the glyphs stay. A background clipped to the glyphs
    * is the paint, not that ground. A stroke and a shadow use that same
    * ground: a transparent color paints nothing, and a color that matches
-   * the ground is the same blank as the fill.
+   * the ground is the same blank as the fill. A filter or a blend mode
+   * recolors that pair before the comparison, so black letters washed white
+   * are the same blank as letters that were already white. `fromPseudo` is
+   * a generated label: its own filter and blend run before the host's.
    */
-  function stylePaintsNothing(style, element) {
+  function stylePaintsNothing(style, element, fromPseudo = false) {
     const size = cssPx(style.fontSize);
     if (size !== null && size <= 0) return true;
     const fill = style.webkitTextFillColor;
@@ -5316,16 +5724,21 @@
     }
     if (gradientText || shadow || stroke) return false;
     if (style.backgroundImage && style.backgroundImage !== "none") return false;
+    const leading = fromPseudo ? style : null;
     const own = rgbParts(style.backgroundColor);
     if (own && own.a >= 0.92) {
       const fg = rgbParts(paint);
       if (!fg || fg.a <= 0) return false;
-      return contrastRatio(compositeOver(fg, own), own) < 1.15;
+      return effectsBlanks(fg, own, null, element, leading);
     }
     // A translucent layer is a blend. Guessing it would drop text that is
     // still readable, which is the same rule as walking ancestors.
     if (own && own.a > 0.02) return false;
-    return paintMatchesGround(element, paint);
+    const fg = rgbParts(paint);
+    if (!fg || fg.a <= 0) return false;
+    const solid = solidGround(element);
+    if (!solid) return paintMatchesGround(element, paint);
+    return effectsBlanks(fg, solid.color, solid.at, element, leading);
   }
 
   function textPaintsNothing(element) {
@@ -6693,7 +7106,7 @@
       Number.parseFloat(style.opacity) === 0 ||
       filterHides(style.filter) ||
       pseudoCoverHides(style, element) ||
-      stylePaintsNothing(style, element);
+      stylePaintsNothing(style, element, true);
     const resolved = resolveContent(raw, element, { applyQuotes: !blank, pseudo });
     const wrapIndent = !removed && !geometry.gap && pseudoWrapIndentHides(style, resolved.text);
     const shaped = pseudoShape(style, resolved.text);

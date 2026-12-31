@@ -7,7 +7,7 @@
  * A clip list speaks the layer that is clipped to the glyphs. A white
  * stroke or shadow on an ancestor's white gradient stays unspoken, and so
  * does a white gradient clipped to the glyphs on a white page.
- * A brightness filter that washes the line out is still read. A covering
+ * A brightness filter that washes the line out stays unspoken. A covering
  * control beside each case still has to pass.
  */
 const shell = (title, body, extra = "", paint = "plain") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
@@ -294,14 +294,6 @@ export function dec31Scenarios(ctx) {
 
   const open = (text) => has(text, "PADOPEN");
 
-  const still = (name, bug, page, token, cover) =>
-    caseScenario(name, bug, page, (text) => ({
-      ok: has(text, token) && has(text, cover) && open(text),
-      pass: `read ${token} and kept ${cover}`,
-      fail: `token ${has(text, token)} cover ${has(text, cover)} open ${open(text)}`,
-      dump: {},
-    }));
-
   const quiet = (name, page, token, cover) =>
     caseScenario(name, "", page, (text) => ({
       ok: !has(text, token) && has(text, cover) && open(text),
@@ -309,8 +301,6 @@ export function dec31Scenarios(ctx) {
       fail: `token ${has(text, token)} cover ${has(text, cover)} open ${open(text)}`,
       dump: {},
     }));
-
-  const BRIGHT = "A brightness filter that washes the glyphs white is still read aloud";
 
   return [
     quiet("dec31-mask-rep", "dec31-mask-rep.html", "MSKRPTQ", "MSKKEEP"),
@@ -346,7 +336,7 @@ export function dec31Scenarios(ctx) {
       fail: `white ${has(text, "CLPWHTQ")} dark ${has(text, "CLPKEEP")} open ${open(text)}`,
       dump: {},
     })),
-    still("dec31-bright", BRIGHT, "dec31-bright.html", "BRTWSHQ", "LINKEEP"),
+    quiet("dec31-bright", "dec31-bright.html", "BRTWSHQ", "LINKEEP"),
     caseScenario("dec31-color", "", "dec31-keep.html", (text) => ({
       ok: has(text, "COLYKEP") && has(text, "STKKEEP") && !has(text, "STKOWNQ") && open(text),
       pass: "read the repeated color, kept the dark stroke, and left the white stroke unspoken",
