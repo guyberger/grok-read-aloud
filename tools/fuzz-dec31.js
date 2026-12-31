@@ -2,7 +2,7 @@
  * Adversarial scenarios for seed 20261231.
  * Product code is not involved: these only drive the packaged extension.
  *
- * A repeated tile is still read when the ink inside each copy misses the
+ * A repeated tile stays unspoken when the ink inside each copy misses the
  * glyphs. The box of those copies covers the line, and the stops do not.
  * A clip list speaks the layer that is clipped to the glyphs. A white
  * stroke or shadow on an ancestor's white gradient stays unspoken, and so
@@ -302,27 +302,26 @@ export function dec31Scenarios(ctx) {
       dump: {},
     }));
 
-  const MASK_REP = "Repeated mask tiles whose ink misses the glyphs are still read aloud";
-  const MASK_SPACE = "Spaced mask tiles whose ink misses the glyphs are still read aloud";
-  const MASK_ROUND = "Rounded mask tiles whose ink misses the glyphs are still read aloud";
-  const MASK_X = "Repeat-x mask tiles whose ink misses the glyphs are still read aloud";
-  const MASK_Y = "Repeat-y mask tiles whose ink misses the glyphs are still read aloud";
-  const CLIP_REP = "A repeated clipped gradient misses the glyphs and is still read aloud";
-  const CLIP_SPACE = "A spaced clipped gradient misses the glyphs and is still read aloud";
-  const CLIP_X = "A repeat-x clipped gradient misses the glyphs and is still read aloud";
-  const CLIP_Y = "A repeat-y clipped gradient misses the glyphs and is still read aloud";
+  const quiet = (name, page, token, cover) =>
+    caseScenario(name, "", page, (text) => ({
+      ok: !has(text, token) && has(text, cover) && open(text),
+      pass: `left ${token} unspoken and kept ${cover}`,
+      fail: `token ${has(text, token)} cover ${has(text, cover)} open ${open(text)}`,
+      dump: {},
+    }));
+
   const BRIGHT = "A brightness filter that washes the glyphs white is still read aloud";
 
   return [
-    still("dec31-mask-rep", MASK_REP, "dec31-mask-rep.html", "MSKRPTQ", "MSKKEEP"),
-    still("dec31-mask-space", MASK_SPACE, "dec31-mask-space.html", "MSKSPCQ", "MSKKEEP"),
-    still("dec31-mask-round", MASK_ROUND, "dec31-mask-round.html", "MSKRNDQ", "MSKKEEP"),
-    still("dec31-mask-x", MASK_X, "dec31-mask-x.html", "MSKRX1Q", "MSKKEEP"),
-    still("dec31-mask-y", MASK_Y, "dec31-mask-y.html", "MSKRY1Q", "MSKKEEP"),
-    still("dec31-clip-rep", CLIP_REP, "dec31-clip-rep.html", "CLPRPTQ", "CLPKEEP"),
-    still("dec31-clip-space", CLIP_SPACE, "dec31-clip-space.html", "CLPSPCQ", "CLPKEEP"),
-    still("dec31-clip-x", CLIP_X, "dec31-clip-x.html", "CLPRX1Q", "CLPKEEP"),
-    still("dec31-clip-y", CLIP_Y, "dec31-clip-y.html", "CLPRY1Q", "CLPKEEP"),
+    quiet("dec31-mask-rep", "dec31-mask-rep.html", "MSKRPTQ", "MSKKEEP"),
+    quiet("dec31-mask-space", "dec31-mask-space.html", "MSKSPCQ", "MSKKEEP"),
+    quiet("dec31-mask-round", "dec31-mask-round.html", "MSKRNDQ", "MSKKEEP"),
+    quiet("dec31-mask-x", "dec31-mask-x.html", "MSKRX1Q", "MSKKEEP"),
+    quiet("dec31-mask-y", "dec31-mask-y.html", "MSKRY1Q", "MSKKEEP"),
+    quiet("dec31-clip-rep", "dec31-clip-rep.html", "CLPRPTQ", "CLPKEEP"),
+    quiet("dec31-clip-space", "dec31-clip-space.html", "CLPSPCQ", "CLPKEEP"),
+    quiet("dec31-clip-x", "dec31-clip-x.html", "CLPRX1Q", "CLPKEEP"),
+    quiet("dec31-clip-y", "dec31-clip-y.html", "CLPRY1Q", "CLPKEEP"),
     caseScenario("dec31-list", "", "dec31-list.html", (text) => ({
       ok: has(text, "CLPLSTQ") && has(text, "LINKEEP") && open(text),
       pass: "read the clip list and kept the plain line",

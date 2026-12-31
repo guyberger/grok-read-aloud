@@ -1153,9 +1153,22 @@
     if (ink === null) return null;
     if (ink === 0) return { kind: "empty" };
     const tile = maskTile(size, repeat, position, element, origin, clip);
-    if (!tile || tile.kind === "empty") return tile;
+    if (!tile) {
+      if (gradientFunction(image) && gradientImageMissesGlyphs(image, size, repeat, position, element, origin)) {
+        return { kind: "empty" };
+      }
+      return null;
+    }
+    if (tile.kind === "empty") return tile;
     const imageBox = gradientImageBox(size, repeat, position, element, origin);
-    if (!imageBox) return tile;
+    if (!imageBox) {
+      // Several copies. The box they cover is not the ink: a band in each
+      // copy can miss the glyphs while the copies themselves cover the line.
+      if (gradientFunction(image) && gradientImageMissesGlyphs(image, size, repeat, position, element, origin)) {
+        return { kind: "empty" };
+      }
+      return tile;
+    }
     const box = paintRect(element);
     const clipName = String(clip || "border-box").trim().toLowerCase();
     const clipBox = !box || clipName === "no-clip" ? null : maskArea(box, clipName);
@@ -1219,7 +1232,9 @@
     if (!(area > 0) || !(size > 0)) return null;
     if (mode === "repeat") {
       const fills = size >= area - 0.5;
-      return { size, offset: 0, single: fills, covers: true, gap: false };
+      if (fills) return { size, offset: 0, single: true, covers: true, gap: false };
+      const count = Math.max(1, Math.ceil(area / size - 1e-6));
+      return { size, offset: 0, single: count === 1, covers: true, gap: false, count, step: size };
     }
     if (mode === "no-repeat") return { size, offset, single: true, covers: false, gap: false };
     if (mode === "space") {
@@ -1269,7 +1284,8 @@
       else if (x.single && y.single) span = { x: x.offset, y: y.offset, w: x.size, h: y.size };
     }
     let tiles = null;
-    if (!span && (x.count || 1) * (y.count || 1) <= 64) {
+    const copies = (x.count || 1) * (y.count || 1);
+    if (copies <= 64) {
       tiles = [];
       for (const left of axisOffsets(x)) {
         for (const top of axisOffsets(y)) tiles.push({ x: left, y: top, w: x.size, h: y.size });
@@ -4826,7 +4842,12 @@
         if (!images[i] || images[i] === "none") continue;
         const origin = origins[i] || "padding-box";
         const tile = maskTile(sizes[i], repeats[i], positions[i], element, origin, "no-clip");
-        if (!tile) return null;
+        if (!tile) {
+          if (gradientFunction(images[i]) && gradientImageMissesGlyphs(images[i], sizes[i], repeats[i], positions[i], element, origin)) {
+            continue;
+          }
+          return null;
+        }
         if (tile.kind === "empty") continue;
         if (gradientImageMissesGlyphs(images[i], sizes[i], repeats[i], positions[i], element, origin)) continue;
         if (tile.kind === "full") return false;
@@ -4844,15 +4865,84 @@
    * Whether a gradient image's ink misses the glyphs.
    *
    * The geometry is the one a mask already uses: the stops, the size, and
-   * the position. A gap between two bands and a disk in the padding paint
-   * nothing on the glyphs. False when the image is not a gradient, or the
-   * ink cannot be placed, so the tile decides.
+   * the position. Each copy is asked on its own, so a band in the padding of
+   * every repeated tile misses the glyphs even when the tiles cover the line.
+   * A gap between two bands and a disk in the padding paint nothing on the
+   * glyphs. False when the image is not a gradient, or the ink cannot be
+   * placed, so the tile decides.
    */
+  /**
+   * Glyph boxes for one image, in the paint box.
+   *
+   * The element's own text is the letters, which sit inside the line box.
+   * The line box is taller than those letters, so a tile that only meets the
+   * leading still misses them. A generated label has no text of its own, and
+   * its padding is not the host's, so the content box is the fallback.
+   */
+  function imageGlyphRects(element) {
+    const box = paintRect(element);
+    if (!box) return [];
+    const live = element && typeof getComputedStyle === "function" ? getComputedStyle(element) : null;
+    const edge = (value) => cssPx(value) ?? 0;
+    const own =
+      live &&
+      Math.abs((box.contentTop || 0) - (edge(live.borderTopWidth) + edge(live.paddingTop))) < 0.5 &&
+      Math.abs((box.contentLeft || 0) - (edge(live.borderLeftWidth) + edge(live.paddingLeft))) < 0.5 &&
+      Math.abs((box.contentRight || 0) - (edge(live.borderRightWidth) + edge(live.paddingRight))) < 0.5 &&
+      Math.abs((box.contentBottom || 0) - (edge(live.borderBottomWidth) + edge(live.paddingBottom))) < 0.5;
+    const doc = own && element.ownerDocument;
+    if (doc && typeof doc.createTreeWalker === "function" && typeof NodeFilter !== "undefined") {
+      const out = [];
+      const walker = doc.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node) {
+        for (const rect of textRects(node)) {
+          out.push({
+            x0: rect.left - box.left,
+            y0: rect.top - box.top,
+            x1: rect.right - box.left,
+            y1: rect.bottom - box.top,
+          });
+        }
+        node = walker.nextNode();
+      }
+      if (out.length) return out;
+    }
+    const span = glyphSpan(box);
+    if (!span) return [];
+    return [{ x0: span.left, y0: span.top, x1: span.right, y1: span.bottom }];
+  }
+
   function gradientImageMissesGlyphs(image, size, repeat, position, element, origin) {
     if (!gradientFunction(image)) return false;
-    const imageBox = gradientImageBox(size, repeat, position, element, origin);
-    if (!imageBox) return false;
-    return gradientMissesGlyphs(image, imageBox, "", element, null);
+    const placed = placedImage(size, repeat, position, element, origin);
+    if (!placed || placed.empty || !placed.layout.tiles || !placed.layout.tiles.length) return false;
+    const copies = placed.layout.tiles;
+    const sample = copies[0];
+    const hits = gradientHitTest(image, { w: sample.w, h: sample.h }, "");
+    if (!hits) return false;
+    const glyphs = imageGlyphRects(element);
+    if (!glyphs.length) return false;
+    for (const glyph of glyphs) {
+      for (const tile of copies) {
+        const imageRect = {
+          x0: placed.area.x + tile.x,
+          y0: placed.area.y + tile.y,
+          x1: placed.area.x + tile.x + tile.w,
+          y1: placed.area.y + tile.y + tile.h,
+        };
+        const rect = intersectAxis(glyph, imageRect);
+        if (!rect) continue;
+        const local = {
+          x0: rect.x0 - imageRect.x0,
+          y0: rect.y0 - imageRect.y0,
+          x1: rect.x1 - imageRect.x0,
+          y1: rect.y1 - imageRect.y0,
+        };
+        if (hits(local)) return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -4863,8 +4953,7 @@
    * the glyphs can paint them: the field behind the line is a different
    * layer. An image is ink only where it meets those glyphs. One color that
    * matches the ground is blank, the same as white letters on a white page.
-   * A tile that
-   * sits in the padding leaves the image blank, and so does a gradient whose
+   * A tile that sits in the padding leaves the image blank, and so does a gradient whose
    * opaque stops miss them. The color is painted behind every part the image
    * leaves clear, so a gap or a missed tile still shows `background-color`
    * when that color is clipped to the glyphs too. That color is the glyph
