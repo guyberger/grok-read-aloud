@@ -8220,3 +8220,126 @@ describe("ink the 20261230 fuzz still reads", { skip }, () => {
     }
   });
 });
+
+describe("ink the 20261231 fuzz still reads", { skip }, () => {
+  const face = "article, p, div, span { font: 20px/28px Georgia, serif; }";
+  const box = "padding:48px;width:520px;box-sizing:border-box;";
+  const mask = (image, size, repeat) =>
+    `mask-image:${image};-webkit-mask-image:${image};mask-size:${size};-webkit-mask-size:${size};mask-repeat:${repeat};-webkit-mask-repeat:${repeat};`;
+  const bandY = "linear-gradient(#000 0 12px, transparent 12px)";
+  const bandX = "linear-gradient(to right, #000 0 12px, transparent 12px)";
+  const clipY = "linear-gradient(#141414 0 12px, transparent 12px)";
+  const clipX = "linear-gradient(to right, #141414 0 12px, transparent 12px)";
+  const roundBand = "linear-gradient(#000 0 10px, transparent 10px)";
+  const ink =
+    "color:transparent;-webkit-text-fill-color:transparent;background-color:transparent;-webkit-background-clip:text;background-clip:text;";
+
+  async function twice(html) {
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    return results;
+  }
+
+  const MASK_REP = "Repeated mask tiles whose ink misses the glyphs are still read aloud";
+  const MASK_SPACE = "Spaced mask tiles whose ink misses the glyphs are still read aloud";
+  const MASK_ROUND = "Rounded mask tiles whose ink misses the glyphs are still read aloud";
+  const MASK_X = "Repeat-x mask tiles whose ink misses the glyphs are still read aloud";
+  const MASK_Y = "Repeat-y mask tiles whose ink misses the glyphs are still read aloud";
+  const CLIP_REP = "A repeated clipped gradient misses the glyphs and is still read aloud";
+  const CLIP_SPACE = "A spaced clipped gradient misses the glyphs and is still read aloud";
+  const CLIP_X = "A repeat-x clipped gradient misses the glyphs and is still read aloud";
+  const CLIP_Y = "A repeat-y clipped gradient misses the glyphs and is still read aloud";
+  const CLIP_LIST = "A clip list leaves visible glyphs unread";
+  const STROKE = "A white stroke on an ancestor gradient is still read aloud";
+  const SHADOW = "A white shadow on an ancestor gradient is still read aloud";
+  const WHITE = "A white gradient clipped to the glyphs is still read on a white page";
+  const BRIGHT = "A brightness filter that washes the glyphs white is still read aloud";
+
+  test("a covering mask, a repeated color, and a dark stroke stay spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .mask { ${box} ${mask("linear-gradient(#000,#000)", "100% 100%", "no-repeat")} background:#fff; }
+        .col { ${box} ${ink} background-color:#141414; background-image:linear-gradient(#e74c3c 0 10px, transparent 10px); background-size:100% 100px; background-repeat:repeat-y; }
+        .own, .dark { color:transparent; -webkit-text-fill-color:transparent; }
+        .own { background-image:linear-gradient(#fff,#fff); -webkit-text-stroke:2px #fff; }
+        .dark { -webkit-text-stroke:2px #141414; }
+      </style>
+        <p class="mask">MSKKEEP a full mask keeps this line.</p>
+        <p class="col">COLYKEP a repeat-y gap still shows the color.</p>
+        <p class="own">STKOWNQ a white stroke on its own white gradient.</p>
+        <p class="dark">STKKEEP a dark stroke keeps this line.</p>
+        <p>PADOPEN the open line stays.</p>
+        <p>${SLOT_PAD}</p></article>`,
+    );
+    for (const token of ["MSKKEEP", "COLYKEP", "STKKEEP", "PADOPEN"]) assert.match(text, new RegExp(token));
+    assert.equal(text.includes("STKOWNQ"), false, text.slice(0, 240));
+  });
+
+  function missed(title, html, token) {
+    test(title, { todo: true }, async () => {
+      for (const text of await twice(html)) assert.equal(text.includes(token), false, text.slice(0, 240));
+    });
+  }
+
+  function maskCase(title, token, size, repeat, image) {
+    missed(
+      title,
+      `<article><style>${face} .miss { ${box} ${mask(image, size, repeat)} background:#fff; } .keep { ${box} ${mask("linear-gradient(#000,#000)", "100% 100%", "no-repeat")} background:#fff; }</style>
+        <p class="miss">${token} tiles miss these glyphs.</p><p class="keep">MSKKEEP a full mask keeps this line.</p><p>${SLOT_PAD}</p></article>`,
+      token,
+    );
+  }
+
+  function clipCase(title, token, size, repeat, image) {
+    missed(
+      title,
+      `<article><style>${face} .miss { ${box} ${ink} background-image:${image}; background-size:${size}; background-repeat:${repeat}; } .keep { ${box} ${ink} background-image:linear-gradient(#141414,#141414); }</style>
+        <p class="miss">${token} a clip misses these glyphs.</p><p class="keep">CLPKEEP a clipped fill keeps this line.</p><p>${SLOT_PAD}</p></article>`,
+      token,
+    );
+  }
+
+  maskCase(MASK_REP, "MSKRPTQ", "100% 100px", "repeat", bandY);
+  maskCase(MASK_SPACE, "MSKSPCQ", "100% 50px", "space", bandY);
+  maskCase(MASK_ROUND, "MSKRNDQ", "100% 40px", "round", roundBand);
+  maskCase(MASK_X, "MSKRX1Q", "480px 100%", "repeat-x", bandX);
+  maskCase(MASK_Y, "MSKRY1Q", "100% 100px", "repeat-y", bandY);
+  clipCase(CLIP_REP, "CLPRPTQ", "100% 100px", "repeat", clipY);
+  clipCase(CLIP_SPACE, "CLPSPCQ", "100% 50px", "space", clipY);
+  clipCase(CLIP_X, "CLPRX1Q", "480px 100%", "repeat-x", clipX);
+  clipCase(CLIP_Y, "CLPRY1Q", "100% 100px", "repeat-y", clipY);
+
+  test(CLIP_LIST, { todo: true }, async () => {
+    const html = `<article><style>${face} .miss { ${box} color:transparent; -webkit-text-fill-color:transparent; background-color:transparent; background-image:linear-gradient(#141414,#141414), linear-gradient(#e74c3c,#e74c3c); background-size:100% 100%; background-repeat:no-repeat; background-clip:text, padding-box; -webkit-background-clip:text, padding-box; }</style>
+      <p class="miss">CLPLSTQ a clip list keeps this line.</p><p>LINKEEP a plain line stays beside it.</p><p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) {
+      assert.match(text, /CLPLSTQ/);
+      assert.match(text, /LINKEEP/);
+    }
+  });
+
+  missed(
+    STROKE,
+    `<article><style>${face} .wash { background-image:linear-gradient(#fff,#fff); } .stroke { color:transparent; -webkit-text-fill-color:transparent; -webkit-text-stroke:2px #fff; } .dark { color:transparent; -webkit-text-fill-color:transparent; -webkit-text-stroke:2px #141414; }</style>
+      <div class="wash"><p class="stroke">STKANCQ a white stroke on the parent's white gradient.</p></div><p class="dark">STKKEEP a dark stroke keeps this line.</p><p>${SLOT_PAD}</p></article>`,
+    "STKANCQ",
+  );
+  missed(
+    SHADOW,
+    `<article><style>${face} .wash { background-image:linear-gradient(#fff,#fff); } .shadow { color:transparent; -webkit-text-fill-color:transparent; text-shadow:0 0 0 #fff; } .dark { color:transparent; -webkit-text-fill-color:transparent; -webkit-text-stroke:2px #141414; }</style>
+      <div class="wash"><p class="shadow">SHDANCQ a white shadow on the parent's white gradient.</p></div><p class="dark">STKKEEP a dark stroke keeps this line.</p><p>${SLOT_PAD}</p></article>`,
+    "SHDANCQ",
+  );
+  missed(
+    WHITE,
+    `<article><style>${face} .miss, .keep { color:transparent; -webkit-text-fill-color:transparent; background-repeat:no-repeat; background-size:100% 100%; -webkit-background-clip:text; background-clip:text; } .miss { background-image:linear-gradient(#fff,#fff); } .keep { background-image:linear-gradient(#141414,#141414); }</style>
+      <p class="miss">CLPWHTQ a white gradient is clipped to these glyphs.</p><p class="keep">CLPKEEP a dark gradient keeps this line.</p><p>${SLOT_PAD}</p></article>`,
+    "CLPWHTQ",
+  );
+  missed(
+    BRIGHT,
+    `<article><style>${face} .wash { filter:brightness(40); }</style>
+      <p class="wash">BRTWSHQ a brightness filter washes this line out.</p><p>LINKEEP a plain line stays beside it.</p><p>${SLOT_PAD}</p></article>`,
+    "BRTWSHQ",
+  );
+});
