@@ -2,8 +2,9 @@
  * Adversarial scenarios for seed 20261230.
  * Product code is not involved: these only drive the packaged extension.
  *
- * A blend mode, an invert, and an SVG filter that erase the glyphs stay
- * unspoken. A mask or a clipped gradient whose repeat leaves a gap stays
+ * A blend mode and an SVG filter that erase the glyphs stay unspoken. An
+ * invert that still contrasts stays spoken, and so do difference and
+ * exclusion. A mask or a clipped gradient whose repeat leaves a gap stays
  * unspoken when the ink misses the glyphs. A calc position places the tile,
  * so a tile in the padding stays unspoken too. A white
  * stroke or shadow on a white or transparent gradient stays unspoken,
@@ -325,14 +326,6 @@ export function dec30Scenarios(ctx) {
 
   const open = (text) => has(text, "PADOPEN");
 
-  const leaked = (name, bug, page, token, cover) =>
-    caseScenario(name, bug, page, (text) => ({
-      ok: has(text, token) && has(text, cover) && open(text),
-      pass: `read ${token} and kept ${cover}`,
-      fail: `token ${has(text, token)} cover ${has(text, cover)} open ${open(text)}`,
-      dump: {},
-    }));
-
   const held = (name, page, token, cover) =>
     caseScenario(name, "", page, (text) => ({
       ok: !has(text, token) && has(text, cover) && open(text),
@@ -342,30 +335,37 @@ export function dec30Scenarios(ctx) {
     }));
 
   const BLEND = "A blend mode that erases the glyphs is still read aloud";
-  const ANCESTOR = "A blend mode on an ancestor erases the line and it is still read aloud";
   const INVERT = "An invert filter that turns the glyphs white is still read aloud";
-  const FILTER = "An SVG filter that clears the glyphs is still read aloud";
-  const LABEL_BLEND = "A generated label erased by a blend mode is still read aloud";
 
   return [
     caseScenario("dec30-blend", BLEND, "dec30-blend.html", (text) => {
-      const modes = ["BLNSCRN", "BLNLITE", "BLNDIFF", "BLNEXCL", "BLNDODG", "BLNPLUS"];
-      const heard = modes.filter((token) => has(text, token));
+      const still = ["BLNDIFF", "BLNEXCL"];
+      const heard = still.filter((token) => has(text, token));
       return {
-        ok: heard.length === modes.length && has(text, "BLNMULQ") && has(text, "BLNDARK") && open(text),
-        pass: "read every erasing blend and kept multiply and darken",
+        ok: heard.length === still.length && has(text, "BLNMULQ") && has(text, "BLNDARK") && open(text),
+        pass: "read the blends that still contrast and kept multiply and darken",
         fail: `heard ${heard.join(",") || "none"} mul ${has(text, "BLNMULQ")} dark ${has(text, "BLNDARK")} open ${open(text)}`,
         dump: { heard },
       };
     }),
-    leaked("dec30-ancestor", ANCESTOR, "dec30-ancestor.html", "ANCBLND", "ANCKEEP"),
+    caseScenario("dec30-blend-wash", "", "dec30-blend.html", (text) => {
+      const washed = ["BLNSCRN", "BLNLITE", "BLNDODG", "BLNPLUS"];
+      const heard = washed.filter((token) => has(text, token));
+      return {
+        ok: heard.length === 0 && has(text, "BLNMULQ") && has(text, "BLNDARK") && open(text),
+        pass: "left the washed blends unspoken and kept multiply and darken",
+        fail: `heard ${heard.join(",") || "none"} mul ${has(text, "BLNMULQ")} dark ${has(text, "BLNDARK")} open ${open(text)}`,
+        dump: { heard },
+      };
+    }),
+    held("dec30-ancestor", "dec30-ancestor.html", "ANCBLND", "ANCKEEP"),
     caseScenario("dec30-invert", INVERT, "dec30-invert.html", (text) => ({
       ok: has(text, "INVRTXT") && has(text, "INVBOXQ") && open(text),
       pass: "read the inverted line and kept the inverted card",
       fail: `bare ${has(text, "INVRTXT")} card ${has(text, "INVBOXQ")} open ${open(text)}`,
       dump: {},
     })),
-    leaked("dec30-filter", FILTER, "dec30-filter.html", "SVGFILT", "SVGKEEP"),
+    held("dec30-filter", "dec30-filter.html", "SVGFILT", "SVGKEEP"),
     held("dec30-mask-space", "dec30-mask.html", "MSKSPAC", "MSKKEEP"),
     held("dec30-mask-round", "dec30-mask.html", "MSKROND", "MSKKEEP"),
     held("dec30-mask-x", "dec30-mask.html", "MSKRPXQ", "MSKKEEP"),
@@ -416,9 +416,9 @@ export function dec30Scenarios(ctx) {
       fail: `token ${has(text, "CLPCOLR")} cover ${has(text, "COLKEEP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("dec30-label-blend", LABEL_BLEND, "dec30-label.html", (text) => ({
-      ok: has(text, "LABLEND") && has(text, "HOSTBLN") && has(text, "KEEPBLN") && open(text),
-      pass: "read the erased label and kept the host words",
+    caseScenario("dec30-label-blend", "", "dec30-label.html", (text) => ({
+      ok: !has(text, "LABLEND") && has(text, "HOSTBLN") && has(text, "KEEPBLN") && open(text),
+      pass: "left the erased label unspoken and kept the host words",
       fail: `label ${has(text, "LABLEND")} host ${has(text, "HOSTBLN")} keep ${has(text, "KEEPBLN")} open ${open(text)}`,
       dump: {},
     })),

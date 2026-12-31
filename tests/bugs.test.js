@@ -8011,20 +8011,36 @@ describe("ink the 20261230 fuzz still reads", { skip }, () => {
     });
   }
 
-  test(BLEND, { todo: true }, async () => {
+  test("a blend mode that washes the glyphs white stays unspoken", async () => {
     const html = `<article><style>${face}
-      .screen { mix-blend-mode: screen; } .light { mix-blend-mode: lighten; } .diff { mix-blend-mode: difference; }
-      .excl { mix-blend-mode: exclusion; } .dodge { mix-blend-mode: color-dodge; } .plus { mix-blend-mode: plus-lighter; }
+      .screen { mix-blend-mode: screen; } .light { mix-blend-mode: lighten; }
+      .dodge { mix-blend-mode: color-dodge; } .plus { mix-blend-mode: plus-lighter; }
+      .mul { mix-blend-mode: multiply; } .dark { mix-blend-mode: darken; }
     </style>
       <p class="screen">BLNSCRN a screen blend erases this line.</p>
       <p class="light">BLNLITE a lighten blend erases this line.</p>
-      <p class="diff">BLNDIFF a difference blend erases this line.</p>
-      <p class="excl">BLNEXCL an exclusion blend erases this line.</p>
       <p class="dodge">BLNDODG a color dodge blend erases this line.</p>
       <p class="plus">BLNPLUS a plus lighter blend erases this line.</p>
+      <p class="mul">BLNMULQ a multiply blend keeps this line.</p>
+      <p class="dark">BLNDARK a darken blend keeps this line.</p>
       <p>${SLOT_PAD}</p></article>`;
     for (const text of await twice(html)) {
-      for (const token of ["BLNSCRN", "BLNLITE", "BLNDIFF", "BLNEXCL", "BLNDODG", "BLNPLUS"]) {
+      for (const token of ["BLNSCRN", "BLNLITE", "BLNDODG", "BLNPLUS"]) {
+        assert.equal(text.includes(token), false, text.slice(0, 240));
+      }
+      assert.match(text, /BLNMULQ/);
+      assert.match(text, /BLNDARK/);
+    }
+  });
+  test(BLEND, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .diff { mix-blend-mode: difference; } .excl { mix-blend-mode: exclusion; }
+    </style>
+      <p class="diff">BLNDIFF a difference blend erases this line.</p>
+      <p class="excl">BLNEXCL an exclusion blend erases this line.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) {
+      for (const token of ["BLNDIFF", "BLNEXCL"]) {
         assert.equal(text.includes(token), false, text.slice(0, 240));
       }
     }
@@ -8035,6 +8051,8 @@ describe("ink the 20261230 fuzz still reads", { skip }, () => {
       <div class="blend"><p class="card">ANCBLND a blend on the parent erases this line.</p></div>
       <p>${SLOT_PAD}</p></article>`,
     "ANCBLND",
+    false,
+    ["keeper"],
   );
   absent(
     INVERT,
@@ -8048,6 +8066,8 @@ describe("ink the 20261230 fuzz still reads", { skip }, () => {
       <svg width="0" height="0"><filter id="gone"><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 0"/></filter></svg>
       <p class="gone">SVGFILT an SVG filter clears this line.</p><p>${SLOT_PAD}</p></article>`,
     "SVGFILT",
+    false,
+    ["keeper"],
   );
   const maskKeep =
     `.keep { ${pad} ${both("linear-gradient(#000,#000)")} mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; }`;
@@ -8206,6 +8226,8 @@ describe("ink the 20261230 fuzz still reads", { skip }, () => {
     `<article><style>${face} .lab::before { content: " LABLEND"; color: #141414; mix-blend-mode: screen; }</style>
       <p>HOSTBLN <span class="lab"></span> KEEPBLN stays beside the label.</p><p>${SLOT_PAD}</p></article>`,
     "LABLEND",
+    false,
+    ["HOSTBLN", "KEEPBLN"],
   );
   test(LABEL_COLOR, async () => {
     const html = `<article><style>${face} .lab::before { content: " LABCOLR"; color: transparent; -webkit-text-fill-color: transparent; background-color: #141414; background-image: linear-gradient(#e74c3c 0 4px, transparent 4px); background-size: 100% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; padding: 14px; }</style>
@@ -8363,5 +8385,7 @@ describe("ink the 20261231 fuzz still reads", { skip }, () => {
     `<article><style>${face} .wash { filter:brightness(40); }</style>
       <p class="wash">BRTWSHQ a brightness filter washes this line out.</p><p>LINKEEP a plain line stays beside it.</p><p>${SLOT_PAD}</p></article>`,
     "BRTWSHQ",
+    false,
+    ["LINKEEP"],
   );
 });
