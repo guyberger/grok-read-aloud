@@ -8290,6 +8290,8 @@ describe("ink the 20261231 fuzz still reads", { skip }, () => {
       `<article><style>${face} .miss { ${box} ${mask(image, size, repeat)} background:#fff; } .keep { ${box} ${mask("linear-gradient(#000,#000)", "100% 100%", "no-repeat")} background:#fff; }</style>
         <p class="miss">${token} tiles miss these glyphs.</p><p class="keep">MSKKEEP a full mask keeps this line.</p><p>${SLOT_PAD}</p></article>`,
       token,
+      false,
+      ["MSKKEEP"],
     );
   }
 
@@ -8299,6 +8301,8 @@ describe("ink the 20261231 fuzz still reads", { skip }, () => {
       `<article><style>${face} .miss { ${box} ${ink} background-image:${image}; background-size:${size}; background-repeat:${repeat}; } .keep { ${box} ${ink} background-image:linear-gradient(#141414,#141414); }</style>
         <p class="miss">${token} a clip misses these glyphs.</p><p class="keep">CLPKEEP a clipped fill keeps this line.</p><p>${SLOT_PAD}</p></article>`,
       token,
+      false,
+      ["CLPKEEP"],
     );
   }
 
