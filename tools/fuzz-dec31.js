@@ -4,9 +4,9 @@
  *
  * A repeated tile is still read when the ink inside each copy misses the
  * glyphs. The box of those copies covers the line, and the stops do not.
- * A clip list is left unread when the glyphs are painted by one of its
- * layers. A white stroke or shadow on an ancestor's white gradient is still
- * read, and so is a white gradient clipped to the glyphs on a white page.
+ * A clip list speaks the layer that is clipped to the glyphs. A white
+ * stroke or shadow on an ancestor's white gradient is still read, and so
+ * is a white gradient clipped to the glyphs on a white page.
  * A brightness filter that washes the line out is still read. A covering
  * control beside each case still has to pass.
  */
@@ -302,14 +302,6 @@ export function dec31Scenarios(ctx) {
       dump: {},
     }));
 
-  const dropped = (name, bug, page, token, cover) =>
-    caseScenario(name, bug, page, (text) => ({
-      ok: !has(text, token) && has(text, cover) && open(text),
-      pass: `left ${token} unread and kept ${cover}`,
-      fail: `token ${has(text, token)} cover ${has(text, cover)} open ${open(text)}`,
-      dump: {},
-    }));
-
   const MASK_REP = "Repeated mask tiles whose ink misses the glyphs are still read aloud";
   const MASK_SPACE = "Spaced mask tiles whose ink misses the glyphs are still read aloud";
   const MASK_ROUND = "Rounded mask tiles whose ink misses the glyphs are still read aloud";
@@ -319,7 +311,6 @@ export function dec31Scenarios(ctx) {
   const CLIP_SPACE = "A spaced clipped gradient misses the glyphs and is still read aloud";
   const CLIP_X = "A repeat-x clipped gradient misses the glyphs and is still read aloud";
   const CLIP_Y = "A repeat-y clipped gradient misses the glyphs and is still read aloud";
-  const CLIP_LIST = "A clip list leaves visible glyphs unread";
   const STROKE = "A white stroke on an ancestor gradient is still read aloud";
   const SHADOW = "A white shadow on an ancestor gradient is still read aloud";
   const WHITE = "A white gradient clipped to the glyphs is still read on a white page";
@@ -335,7 +326,12 @@ export function dec31Scenarios(ctx) {
     still("dec31-clip-space", CLIP_SPACE, "dec31-clip-space.html", "CLPSPCQ", "CLPKEEP"),
     still("dec31-clip-x", CLIP_X, "dec31-clip-x.html", "CLPRX1Q", "CLPKEEP"),
     still("dec31-clip-y", CLIP_Y, "dec31-clip-y.html", "CLPRY1Q", "CLPKEEP"),
-    dropped("dec31-list", CLIP_LIST, "dec31-list.html", "CLPLSTQ", "LINKEEP"),
+    caseScenario("dec31-list", "", "dec31-list.html", (text) => ({
+      ok: has(text, "CLPLSTQ") && has(text, "LINKEEP") && open(text),
+      pass: "read the clip list and kept the plain line",
+      fail: `list ${has(text, "CLPLSTQ")} plain ${has(text, "LINKEEP")} open ${open(text)}`,
+      dump: {},
+    })),
     still("dec31-stroke", STROKE, "dec31-ancestor.html", "STKANCQ", "STKKEEP"),
     still("dec31-shadow", SHADOW, "dec31-ancestor.html", "SHDANCQ", "STKKEEP"),
     still("dec31-white", WHITE, "dec31-white.html", "CLPWHTQ", "CLPKEEP"),

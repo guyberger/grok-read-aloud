@@ -4825,24 +4825,28 @@
    * Whether a background clipped to the glyphs leaves no ink.
    *
    * `background-clip: text` paints that background in the shape of the
-   * glyphs. An image is ink only where it meets those glyphs. A tile that
+   * glyphs. A list clips each image on its own, and only a layer clipped to
+   * the glyphs can paint them: the field behind the line is a different
+   * layer. An image is ink only where it meets those glyphs. A tile that
    * sits in the padding leaves the image blank, and so does a gradient whose
    * opaque stops miss them. The color is painted behind every part the image
-   * leaves clear, so a gap or a missed tile still shows `background-color`.
-   * That color is the glyph color when it is visible against the box behind
-   * the element. An image this cannot place stays. A solid chip is compared
-   * with the box behind the element and not with itself: the element's own
-   * chip is the paint, and a pseudo's chip is compared with the host. A chip
-   * that matches that ground is the same blank as white letters on a white
-   * page. A translucent chip is a blend, and the glyphs stay. Null when the
-   * background is not clipped to the glyphs, or it adds no color, so the
-   * caller still decides.
+   * leaves clear, so a gap or a missed tile still shows `background-color`
+   * when that color is clipped to the glyphs too. That color is the glyph
+   * color when it is visible against the box behind the element. An image
+   * this cannot place stays. A solid chip is compared with the box behind
+   * the element and not with itself: the element's own chip is the paint,
+   * and a pseudo's chip is compared with the host. A chip that matches that
+   * ground is the same blank as white letters on a white page. A translucent
+   * chip is a blend, and the glyphs stay. Null when the background is not
+   * clipped to the glyphs, or it adds no color, so the caller still decides.
    */
   function clippedBackgroundBlanks(style, element) {
     const clip = String(style.webkitBackgroundClip || style.backgroundClip || "")
       .trim()
       .toLowerCase();
-    if (clip !== "text") return null;
+    const clips = splitCssList(clip);
+    if (!clips.includes("text")) return null;
+    if (clip !== "text") return clippedListBlanks(style, element, clips);
     let imageMisses = false;
     if (style.backgroundImage && style.backgroundImage !== "none") {
       const misses = backgroundImageMisses(style, element);
@@ -4850,6 +4854,62 @@
       if (!misses) return false;
       imageMisses = true;
     }
+    return clippedChipBlanks(style, element, imageMisses);
+  }
+
+  /**
+   * Whether a clip list leaves the glyphs blank.
+   *
+   * Each image uses the clip at its own index, and a short list repeats.
+   * A layer clipped to the padding or the border paints the field, not the
+   * glyphs. One glyph layer that meets the line is ink. When every glyph
+   * layer misses, the color still shows through if the bottom layer is
+   * clipped to the glyphs. A layer this cannot place stays.
+   */
+  function clippedListBlanks(style, element, clips) {
+    const images = splitCssList(style.backgroundImage);
+    if (!images.length) return null;
+    const layerClips = repeatCssList(clips, images.length);
+    const sizes = repeatCssList(splitCssList(style.backgroundSize), images.length);
+    const repeats = repeatCssList(splitCssList(style.backgroundRepeat || "repeat"), images.length);
+    const positions = repeatCssList(splitCssList(style.backgroundPosition), images.length);
+    const origins = repeatCssList(splitCssList(style.backgroundOrigin || "padding-box"), images.length);
+    const box = stylePaintBox(style, element);
+    const previous = paintBoxOverride;
+    if (box) paintBoxOverride = box;
+    try {
+      let saw = false;
+      for (let i = 0; i < images.length; i += 1) {
+        if (layerClips[i] !== "text") continue;
+        if (!images[i] || images[i] === "none") continue;
+        saw = true;
+        const covers = imageLayerCovers(
+          images[i],
+          sizes[i],
+          repeats[i],
+          positions[i],
+          element,
+          origins[i] || "padding-box",
+        );
+        if (covers === null || covers) return false;
+      }
+      if (!saw) return null;
+      if (layerClips[images.length - 1] !== "text") return true;
+      return clippedChipBlanks(style, element, true);
+    } finally {
+      paintBoxOverride = previous;
+    }
+  }
+
+  /**
+   * Whether a solid color clipped to the glyphs matches the ground.
+   *
+   * A transparent color paints nothing once an image has already missed.
+   * A translucent color is a blend, and the glyphs stay. The element's own
+   * chip is the paint, so the comparison starts at the parent. A pseudo's
+   * chip is compared with the host.
+   */
+  function clippedChipBlanks(style, element, imageMisses) {
     const chip = rgbParts(style.backgroundColor);
     if (!chip || chip.a <= 0.02) return imageMisses ? true : null;
     if (chip.a < 0.92) return false;
