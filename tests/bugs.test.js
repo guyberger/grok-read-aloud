@@ -8389,3 +8389,232 @@ describe("ink the 20261231 fuzz still reads", { skip }, () => {
     ["LINKEEP"],
   );
 });
+
+describe("ink the 20270101 fuzz still reads", { skip }, () => {
+  const face =
+    "body, article, p, div, span { font: 20px/28px Georgia, serif; color: #141414; } article { background: #fff; }";
+  const box = "padding:48px;width:520px;box-sizing:border-box;";
+  const ink =
+    "color:transparent;-webkit-text-fill-color:transparent;background-color:transparent;";
+
+  async function twice(html) {
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    return results;
+  }
+
+  const BLEND = "Overlay, color-burn, and soft-light erase the glyphs and are still read aloud";
+  const HSL = "Hue, saturation, and color blends erase the glyphs and are still read aloud";
+  const ANCESTOR = "An ancestor overlay erases the line and it is still read aloud";
+  const LABEL = "A generated overlay label is still read aloud";
+  const GAP = "A clip list leaves the color that shows through a missed image unread";
+  const WHITE = "A white gradient in a clip list is still read on a white page";
+  const STROKE = "A filter that washes a stroke white is still read aloud";
+  const SHADOW = "A filter that washes a shadow white is still read aloud";
+  const FLOOD = "An SVG flood that paints white is still read aloud";
+  const XFER = "An SVG transfer that clears the glyphs is still read aloud";
+  const SBLEND = "An SVG blend that screens the glyphs white is still read aloud";
+
+  test("covering blends, a single clip, a dark stroke, and a color matrix stay spoken", async () => {
+    const text = await extracted(
+      `<article><style>${face}
+        .hard { mix-blend-mode: hard-light; }
+        .screen { mix-blend-mode: screen; }
+        .mul { mix-blend-mode: multiply; }
+        .lum { mix-blend-mode: luminosity; }
+        .scr { mix-blend-mode: screen; }
+        .card { background: #fff; color: #141414; }
+        .labs::before { content: " LABSCRQ"; color: #141414; mix-blend-mode: screen; }
+        .one { ${box} ${ink} background-color: #141414; background-image: linear-gradient(#e74c3c 0 10px, transparent 10px); background-size: 100% 100%; background-repeat: no-repeat; background-clip: text; -webkit-background-clip: text; }
+        .wone { ${ink} background-image: linear-gradient(#fff, #fff); background-clip: text; -webkit-background-clip: text; }
+        .dlist { ${ink} background-image: linear-gradient(#141414, #141414); background-clip: text, padding-box; -webkit-background-clip: text, padding-box; }
+        .wred { ${ink} background-image: linear-gradient(#fff, #fff), linear-gradient(#c0392b, #c0392b); background-clip: text, padding-box; -webkit-background-clip: text, padding-box; }
+        .dark { color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 2px #141414; }
+        .fill { color: #222; filter: brightness(40); }
+        .shd { color: transparent; -webkit-text-fill-color: transparent; text-shadow: 0 0 0 #141414; }
+      </style>
+      <svg width="0" height="0"><filter id="white"><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0"/></filter>
+        <filter id="disc" x="0" y="0" width="100%" height="100%"><feFlood flood-color="#c0392b" result="f"/><feComposite in="f" in2="SourceGraphic" operator="in"/></filter>
+        <filter id="keep" x="0" y="0" width="100%" height="100%"><feComponentTransfer><feFuncR type="linear" slope="1" intercept="0"/><feFuncG type="linear" slope="1" intercept="0"/><feFuncB type="linear" slope="1" intercept="0"/></feComponentTransfer></filter>
+        <filter id="mul" x="0" y="0" width="100%" height="100%"><feFlood flood-color="#ffffff" result="f"/><feBlend in="SourceGraphic" in2="f" mode="multiply"/></filter>
+      </svg>
+        <p class="hard">HARDLTQ hard light keeps this line.</p>
+        <p class="screen">SCRNCTL screen stays unspoken.</p>
+        <p class="mul">MULCTLQ multiply keeps this line.</p>
+        <p class="lum">LUMMODQ luminosity keeps this line.</p>
+        <div class="scr"><p class="card">ANCSCRQ an ancestor screen stays unspoken.</p></div>
+        <p>ANCKEEP a plain line stays beside it.</p>
+        <p>HOSTSCR <span class="labs"></span> KEEPSCR stays beside the label.</p>
+        <p class="one">GAPONEQ a single clip still shows the color.</p>
+        <p class="wone">WHTONEQ a single white clip stays unspoken.</p>
+        <p class="dlist">DRKLSTQ a dark clip list keeps this line.</p>
+        <p class="wred">WHTREDQ white letters on a red field.</p>
+        <p class="dark">STKDRKQ a dark stroke keeps this line.</p>
+        <p class="fill">FILSTKQ a bright fill stays unspoken.</p>
+        <p class="shd">SHDDRKQ a dark shadow keeps this line.</p>
+        <p style="filter:url(#white)">FEMATWQ a white matrix stays unspoken.</p>
+        <p style="filter:url(#disc)">FEDSCQ a flood cut to the glyphs stays.</p>
+        <p style="filter:url(#keep)">FEXKEPQ an identity transfer keeps this line.</p>
+        <p style="filter:url(#mul)">FEBMULQ a filter multiply keeps this line.</p>
+        <p>PADOPEN the open line stays.</p>
+        <p>${SLOT_PAD}</p></article>`,
+    );
+    for (const token of ["HARDLTQ", "MULCTLQ", "LUMMODQ", "ANCKEEP", "HOSTSCR", "KEEPSCR", "GAPONEQ", "DRKLSTQ", "WHTREDQ", "STKDRKQ", "SHDDRKQ", "FEDSCQ", "FEXKEPQ", "FEBMULQ", "PADOPEN"]) {
+      assert.match(text, new RegExp(token));
+    }
+    for (const token of ["SCRNCTL", "ANCSCRQ", "LABSCRQ", "WHTONEQ", "FILSTKQ", "FEMATWQ"]) {
+      assert.equal(text.includes(token), false, text.slice(0, 500));
+    }
+  });
+
+  function leaked(title, html, tokens, keep = []) {
+    test(title, { todo: true }, async () => {
+      for (const text of await twice(html)) {
+        for (const token of tokens) assert.equal(text.includes(token), false, text.slice(0, 400));
+        for (const word of keep) assert.match(text, new RegExp(word));
+      }
+    });
+  }
+
+  leaked(
+    BLEND,
+    `<article><style>${face}
+      .overlay { mix-blend-mode: overlay; } .burn { mix-blend-mode: color-burn; } .soft { mix-blend-mode: soft-light; }
+      .hard { mix-blend-mode: hard-light; }
+    </style>
+      <p class="overlay">OVLAYQ overlay erases this line.</p>
+      <p class="burn">COLBRNQ color burn erases this line.</p>
+      <p class="soft">SOFTLTQ soft light erases this line.</p>
+      <p class="hard">HARDLTQ hard light keeps this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["OVLAYQ", "COLBRNQ", "SOFTLTQ"],
+    ["HARDLTQ"],
+  );
+  leaked(
+    HSL,
+    `<article><style>${face}
+      .hue { mix-blend-mode: hue; } .sat { mix-blend-mode: saturation; } .color { mix-blend-mode: color; }
+      .lum { mix-blend-mode: luminosity; }
+    </style>
+      <p class="hue">HUEMODQ hue blend erases this line.</p>
+      <p class="sat">SATMODQ saturation blend erases this line.</p>
+      <p class="color">COLMODQ color blend erases this line.</p>
+      <p class="lum">LUMMODQ luminosity keeps this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["HUEMODQ", "SATMODQ", "COLMODQ"],
+    ["LUMMODQ"],
+  );
+  leaked(
+    ANCESTOR,
+    `<article><style>${face} .ovl { mix-blend-mode: overlay; } .card { background: #fff; color: #141414; }</style>
+      <div class="ovl"><p class="card">ANCOVLQ an ancestor overlay erases this line.</p></div>
+      <p>ANCKEEP a plain line stays beside it.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["ANCOVLQ"],
+    ["ANCKEEP"],
+  );
+  leaked(
+    LABEL,
+    `<article><style>${face} .ovl::before { content: " LABOVLQ"; color: #141414; mix-blend-mode: overlay; }</style>
+      <p>HOSTOVL <span class="ovl"></span> KEEPOVL stays beside the label.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["LABOVLQ"],
+    ["HOSTOVL", "KEEPOVL"],
+  );
+  test(GAP, { todo: true }, async () => {
+    const html = `<article><style>${face}
+      .gap { ${box} ${ink} background-color: #141414; background-image: linear-gradient(#e74c3c 0 8px, transparent 8px), linear-gradient(transparent, transparent); background-size: 100% 100px, 100% 100%; background-repeat: no-repeat; background-clip: text, text; -webkit-background-clip: text, text; }
+      .one { ${box} ${ink} background-color: #141414; background-image: linear-gradient(#e74c3c 0 10px, transparent 10px); background-size: 100% 100%; background-repeat: no-repeat; background-clip: text; -webkit-background-clip: text; }
+    </style>
+      <p class="gap">GAPCOLQ a missed band still shows the color.</p>
+      <p class="one">GAPONEQ a single clip still shows the color.</p>
+      <p>${SLOT_PAD}</p></article>`;
+    for (const text of await twice(html)) {
+      assert.match(text, /GAPCOLQ/);
+      assert.match(text, /GAPONEQ/);
+    }
+  });
+  leaked(
+    WHITE,
+    `<article><style>${face}
+      .wlist { ${ink} background-image: linear-gradient(#fff, #fff); background-clip: text, padding-box; -webkit-background-clip: text, padding-box; background-size: 100% 100%; background-repeat: no-repeat; }
+      .dlist { ${ink} background-image: linear-gradient(#141414, #141414); background-clip: text, padding-box; -webkit-background-clip: text, padding-box; }
+      .wred { ${ink} background-image: linear-gradient(#fff, #fff), linear-gradient(#c0392b, #c0392b); background-clip: text, padding-box; -webkit-background-clip: text, padding-box; background-size: 100% 100%; }
+    </style>
+      <p class="wlist">WHTLSTQ a white clip list draws nothing.</p>
+      <p class="dlist">DRKLSTQ a dark clip list keeps this line.</p>
+      <p class="wred">WHTREDQ white letters on a red field.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["WHTLSTQ"],
+    ["DRKLSTQ", "WHTREDQ"],
+  );
+  leaked(
+    STROKE,
+    `<article><style>${face}
+      .inv { color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 2px #000; filter: invert(1); }
+      .brt { color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 2px #333; filter: brightness(40); }
+      .dark { color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 2px #141414; }
+    </style>
+      <p class="inv">STKINVQ an inverted stroke draws nothing.</p>
+      <p class="brt">STKBRTQ a bright stroke draws nothing.</p>
+      <p class="dark">STKDRKQ a dark stroke keeps this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["STKINVQ", "STKBRTQ"],
+    ["STKDRKQ"],
+  );
+  leaked(
+    SHADOW,
+    `<article><style>${face}
+      .inv { color: transparent; -webkit-text-fill-color: transparent; text-shadow: 0 0 0 #000; filter: invert(1); }
+      .brt { color: transparent; -webkit-text-fill-color: transparent; text-shadow: 0 0 0 #333; filter: brightness(40); }
+      .dark { color: transparent; -webkit-text-fill-color: transparent; text-shadow: 0 0 0 #141414; }
+    </style>
+      <p class="inv">SHDINVQ an inverted shadow draws nothing.</p>
+      <p class="brt">SHDBRTQ a bright shadow draws nothing.</p>
+      <p class="dark">SHDDRKQ a dark shadow keeps this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["SHDINVQ", "SHDBRTQ"],
+    ["SHDDRKQ"],
+  );
+  leaked(
+    FLOOD,
+    `<article><style>${face} .flood { filter: url(#flood); } .disc { filter: url(#disc); }</style>
+      <svg width="0" height="0">
+        <filter id="flood" x="0" y="0" width="100%" height="100%"><feFlood flood-color="#ffffff" flood-opacity="1"/></filter>
+        <filter id="disc" x="0" y="0" width="100%" height="100%"><feFlood flood-color="#c0392b" result="f"/><feComposite in="f" in2="SourceGraphic" operator="in"/></filter>
+      </svg>
+      <p class="flood">FEFLODQ a flood filter clears this line.</p>
+      <p class="disc">FEDSCQ a flood cut to the glyphs stays.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["FEFLODQ"],
+    ["FEDSCQ"],
+  );
+  leaked(
+    XFER,
+    `<article><style>${face} .xfer { filter: url(#xfer); } .fade { filter: url(#fade); } .keep { filter: url(#keep); }</style>
+      <svg width="0" height="0">
+        <filter id="xfer" x="0" y="0" width="100%" height="100%"><feComponentTransfer><feFuncR type="linear" slope="0" intercept="1"/><feFuncG type="linear" slope="0" intercept="1"/><feFuncB type="linear" slope="0" intercept="1"/></feComponentTransfer></filter>
+        <filter id="fade" x="0" y="0" width="100%" height="100%"><feComponentTransfer><feFuncA type="linear" slope="0" intercept="0"/></feComponentTransfer></filter>
+        <filter id="keep" x="0" y="0" width="100%" height="100%"><feComponentTransfer><feFuncR type="linear" slope="1" intercept="0"/><feFuncG type="linear" slope="1" intercept="0"/><feFuncB type="linear" slope="1" intercept="0"/></feComponentTransfer></filter>
+      </svg>
+      <p class="xfer">FEXFERQ a transfer paints this line white.</p>
+      <p class="fade">FEFADEQ a transfer clears this line.</p>
+      <p class="keep">FEXKEPQ an identity transfer keeps this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["FEXFERQ", "FEFADEQ"],
+    ["FEXKEPQ"],
+  );
+  leaked(
+    SBLEND,
+    `<article><style>${face} .screen { filter: url(#screen); } .mul { filter: url(#mul); }</style>
+      <svg width="0" height="0">
+        <filter id="screen" x="0" y="0" width="100%" height="100%"><feFlood flood-color="#ffffff" result="f"/><feBlend in="SourceGraphic" in2="f" mode="screen"/></filter>
+        <filter id="mul" x="0" y="0" width="100%" height="100%"><feFlood flood-color="#ffffff" result="f"/><feBlend in="SourceGraphic" in2="f" mode="multiply"/></filter>
+      </svg>
+      <p class="screen">FEBLNDQ a filter screens this line away.</p>
+      <p class="mul">FEBMULQ a filter multiply keeps this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["FEBLNDQ"],
+    ["FEBMULQ"],
+  );
+});
