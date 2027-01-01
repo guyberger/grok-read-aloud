@@ -5774,9 +5774,12 @@
    * it. A photo or a gradient whose stops differ stays. Anything else
    * uses the ground behind the element. A background clipped to the
    * glyphs is the paint, not that ground, so the comparison starts at
-   * the parent.
+   * the parent. A filter or a blend recolors this paint the way it
+   * recolors a fill: the glyph always, and the chip when the effect
+   * covers the element that painted it. `leading` is a pseudo's own
+   * style, applied before the host's.
    */
-  function paintHasInk(color, style, element) {
+  function paintHasInk(color, style, element, leading = null) {
     const alpha = colorAlpha(color);
     if (alpha === null) return true;
     if (alpha <= 0) return false;
@@ -5784,25 +5787,30 @@
       .trim()
       .toLowerCase();
     const clipped = clip === "text";
+    const shows = (fg, field, fieldAt) => !effectsBlanks(fg, field, fieldAt, element, leading);
     if (!clipped && style.backgroundImage && style.backgroundImage !== "none") {
       const ground = backgroundBackdrop(style, element);
       if (!ground) return true;
       const fg = rgbParts(color);
       if (!fg || fg.a <= 0) return false;
-      return contrastRatio(compositeOver(fg, ground), ground) >= 1.15;
+      return shows(fg, ground, null);
     }
     if (!clipped) {
       const own = rgbParts(style.backgroundColor);
       if (own && own.a >= 0.92) {
         const fg = rgbParts(color);
         if (!fg || fg.a <= 0) return false;
-        return contrastRatio(compositeOver(fg, own), own) >= 1.15;
+        return shows(fg, own, null);
       }
       if (own && own.a > 0.02) return true;
     }
     const ground = clipped ? flatParent(element) : element;
     if (!isElementNode(ground)) return true;
-    return !paintMatchesGround(ground, color);
+    const fg = rgbParts(color);
+    if (!fg || fg.a <= 0) return false;
+    const solid = solidGround(ground);
+    if (!solid) return !paintMatchesGround(ground, color);
+    return shows(fg, solid.color, solid.at);
   }
 
   /** The color of one shadow layer, or null when it cannot be read. */
@@ -5834,11 +5842,12 @@
   /**
    * Whether a text-shadow paints ink.
    *
-   * A shadow whose color is transparent, or the same color as the ground,
-   * draws nothing. One layer with ink is enough. A shadow this cannot read
-   * stays.
+   * A shadow whose color is transparent, or the same color as the ground
+   * once the filter chain has recolored it, draws nothing. One layer with
+   * ink is enough. A shadow this cannot read stays. `leading` is a
+   * pseudo's own style.
    */
-  function shadowHasInk(style, element) {
+  function shadowHasInk(style, element, leading = null) {
     const shadow = style.textShadow;
     if (!shadow || shadow === "none") return false;
     const layers = splitCssList(shadow);
@@ -5846,7 +5855,7 @@
     for (const layer of layers) {
       const color = shadowLayerColor(layer);
       if (!color) return true;
-      if (paintHasInk(color, style, element)) return true;
+      if (paintHasInk(color, style, element, leading)) return true;
     }
     return false;
   }
@@ -5855,14 +5864,15 @@
    * Whether a stroke paints ink.
    *
    * Width alone is not ink. A transparent stroke, or one that matches the
-   * ground, draws nothing. A color this cannot read stays.
+   * ground after the filter chain, draws nothing. A color this cannot
+   * read stays. `leading` is a pseudo's own style.
    */
-  function strokeHasInk(style, element) {
+  function strokeHasInk(style, element, leading = null) {
     const width = Number.parseFloat(style.webkitTextStrokeWidth || "0");
     if (!(width > 0)) return false;
     const color = style.webkitTextStrokeColor;
     if (!color) return true;
-    return paintHasInk(color, style, element);
+    return paintHasInk(color, style, element, leading);
   }
 
   /**
@@ -5878,8 +5888,10 @@
    * ground: a transparent color paints nothing, and a color that matches
    * the ground is the same blank as the fill. A filter or a blend mode
    * recolors that pair before the comparison, so black letters washed white
-   * are the same blank as letters that were already white. `fromPseudo` is
-   * a generated label: its own filter and blend run before the host's.
+   * are the same blank as letters that were already white. A stroke and a
+   * shadow take that same chain, so an outline or a shadow washed into the
+   * page is blank too. `fromPseudo` is a generated label: its own filter
+   * and blend run before the host's.
    */
   function stylePaintsNothing(style, element, fromPseudo = false) {
     const size = cssPx(style.fontSize);
@@ -5890,8 +5902,9 @@
       .trim()
       .toLowerCase();
     const gradientText = clip === "text" && style.backgroundImage && style.backgroundImage !== "none";
-    const shadow = shadowHasInk(style, element);
-    const stroke = strokeHasInk(style, element);
+    const leading = fromPseudo ? style : null;
+    const shadow = shadowHasInk(style, element, leading);
+    const stroke = strokeHasInk(style, element, leading);
     // A transparent fill is blank unless the page drew the glyphs another
     // way: a background clipped to them, a shadow that contrasts, or a
     // stroke that contrasts.
@@ -5903,7 +5916,6 @@
     }
     if (gradientText || shadow || stroke) return false;
     if (style.backgroundImage && style.backgroundImage !== "none") return false;
-    const leading = fromPseudo ? style : null;
     const own = rgbParts(style.backgroundColor);
     if (own && own.a >= 0.92) {
       const fg = rgbParts(paint);
