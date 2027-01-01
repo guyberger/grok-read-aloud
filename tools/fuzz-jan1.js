@@ -4,11 +4,11 @@
  *
  * Overlay, color-burn, and soft-light erase a line on a white page, and so
  * do hue, saturation, and color. An ancestor overlay and an overlay label
- * do the same. A clip list drops a color that still shows through a missed
- * image, and a white gradient in a list is still read. A filter that washes
- * a stroke or a shadow is ignored. An SVG flood, transfer, or screen blend
- * that clears the glyphs is still read. A covering control beside each case
- * still has to pass.
+ * do the same. A clip list keeps the color that shows through a missed
+ * image, and a white gradient in a list stays unspoken on a white page. A
+ * filter that washes a stroke or a shadow is ignored. An SVG flood,
+ * transfer, or screen blend that clears the glyphs is still read. A
+ * covering control beside each case still has to pass.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -308,8 +308,6 @@ export function jan1Scenarios(ctx) {
   const HSL = "Hue, saturation, and color blends erase the glyphs and are still read aloud";
   const ANCESTOR = "An ancestor overlay erases the line and it is still read aloud";
   const LABEL = "A generated overlay label is still read aloud";
-  const GAP = "A clip list leaves the color that shows through a missed image unread";
-  const WHITE = "A white gradient in a clip list is still read on a white page";
   const STROKE = "A filter that washes a stroke white is still read aloud";
   const SHADOW = "A filter that washes a shadow white is still read aloud";
   const FLOOD = "An SVG flood that paints white is still read aloud";
@@ -373,15 +371,15 @@ export function jan1Scenarios(ctx) {
       fail: `label ${has(text, "LABSCRQ")} host ${has(text, "HOSTSCR")} keep ${has(text, "KEEPSCR")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan1-gap", GAP, "jan1-list.html", (text) => ({
-      ok: !has(text, "GAPCOLQ") && has(text, "GAPONEQ") && has(text, "DRKLSTQ") && open(text),
-      pass: "left the clip-list color unread and kept the single clip",
+    caseScenario("jan1-gap", "", "jan1-list.html", (text) => ({
+      ok: has(text, "GAPCOLQ") && has(text, "GAPONEQ") && has(text, "DRKLSTQ") && open(text),
+      pass: "read the clip-list color and kept the single clip",
       fail: `gap ${has(text, "GAPCOLQ")} one ${has(text, "GAPONEQ")} dark ${has(text, "DRKLSTQ")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan1-wlist", WHITE, "jan1-list.html", (text) => ({
-      ok: has(text, "WHTLSTQ") && has(text, "DRKLSTQ") && has(text, "WHTREDQ") && open(text),
-      pass: "read the white clip list and kept the dark list and the red field",
+    caseScenario("jan1-wlist", "", "jan1-list.html", (text) => ({
+      ok: !has(text, "WHTLSTQ") && has(text, "DRKLSTQ") && has(text, "WHTREDQ") && open(text),
+      pass: "left the white clip list unspoken and kept the dark list and the red field",
       fail: `white ${has(text, "WHTLSTQ")} dark ${has(text, "DRKLSTQ")} red ${has(text, "WHTREDQ")} open ${open(text)}`,
       dump: {},
     })),

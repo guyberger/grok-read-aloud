@@ -8467,8 +8467,8 @@ describe("ink the 20270101 fuzz still reads", { skip }, () => {
     }
   });
 
-  function leaked(title, html, tokens, keep = []) {
-    test(title, { todo: true }, async () => {
+  function leaked(title, html, tokens, keep = [], open = true) {
+    test(title, open ? { todo: true } : {}, async () => {
       for (const text of await twice(html)) {
         for (const token of tokens) assert.equal(text.includes(token), false, text.slice(0, 400));
         for (const word of keep) assert.match(text, new RegExp(word));
@@ -8521,7 +8521,7 @@ describe("ink the 20270101 fuzz still reads", { skip }, () => {
     ["LABOVLQ"],
     ["HOSTOVL", "KEEPOVL"],
   );
-  test(GAP, { todo: true }, async () => {
+  test(GAP, async () => {
     const html = `<article><style>${face}
       .gap { ${box} ${ink} background-color: #141414; background-image: linear-gradient(#e74c3c 0 8px, transparent 8px), linear-gradient(transparent, transparent); background-size: 100% 100px, 100% 100%; background-repeat: no-repeat; background-clip: text, text; -webkit-background-clip: text, text; }
       .one { ${box} ${ink} background-color: #141414; background-image: linear-gradient(#e74c3c 0 10px, transparent 10px); background-size: 100% 100%; background-repeat: no-repeat; background-clip: text; -webkit-background-clip: text; }
@@ -8547,6 +8547,7 @@ describe("ink the 20270101 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["WHTLSTQ"],
     ["DRKLSTQ", "WHTREDQ"],
+    false,
   );
   leaked(
     STROKE,
