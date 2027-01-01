@@ -5002,28 +5002,135 @@
    * One channel of `source` blended over `backdrop`.
    *
    * Null when `mode` is not a separable blend this can place. Both channels
-   * are 0–255. The result is 0–1, before it is scaled back.
+   * are 0–255. The result is 0–1, before it is scaled back. Overlay, burn,
+   * and soft-light of dark type on white come out white. Hard-light keeps
+   * the dark channel.
    */
   function blendChannel(source, backdrop, mode) {
     const s = source / 255;
     const b = backdrop / 255;
     if (mode === "multiply") return b * s;
     if (mode === "screen") return 1 - (1 - b) * (1 - s);
+    if (mode === "overlay") return b <= 0.5 ? 2 * b * s : 1 - 2 * (1 - b) * (1 - s);
     if (mode === "darken") return Math.min(b, s);
     if (mode === "lighten") return Math.max(b, s);
-    if (mode === "difference") return Math.abs(b - s);
-    if (mode === "exclusion") return b + s - 2 * b * s;
     if (mode === "color-dodge") {
       if (b <= 0) return 0;
       if (s >= 1) return 1;
       return Math.min(1, b / (1 - s));
     }
+    if (mode === "color-burn") {
+      if (b >= 1) return 1;
+      if (s <= 0) return 0;
+      return 1 - Math.min(1, (1 - b) / s);
+    }
+    if (mode === "hard-light") return s <= 0.5 ? 2 * b * s : 1 - 2 * (1 - b) * (1 - s);
+    if (mode === "soft-light") {
+      if (s <= 0.5) return b - (1 - 2 * s) * b * (1 - b);
+      const dodge = b <= 0.25 ? ((16 * b - 12) * b + 4) * b : Math.sqrt(b);
+      return b + (2 * s - 1) * (dodge - b);
+    }
+    if (mode === "difference") return Math.abs(b - s);
+    if (mode === "exclusion") return b + s - 2 * b * s;
     if (mode === "plus-lighter") return Math.min(1, b + s);
     return null;
   }
 
+  /** Luminosity the non-separable blends use. Not the contrast luminance. */
+  function blendLum(color) {
+    return 0.3 * color.r + 0.59 * color.g + 0.11 * color.b;
+  }
+
+  /** Saturation of a 0–1 color: the spread from its darkest channel to its lightest. */
+  function blendSat(color) {
+    return Math.max(color.r, color.g, color.b) - Math.min(color.r, color.g, color.b);
+  }
+
+  /**
+   * `color` pulled back into 0–1 without moving its luminosity.
+   *
+   * A channel that lands outside the range is scaled about the luminosity,
+   * which is how a hue or a saturation stays the color it was given.
+   */
+  function clipBlend(color) {
+    const lum = blendLum(color);
+    const low = Math.min(color.r, color.g, color.b);
+    const high = Math.max(color.r, color.g, color.b);
+    if (low < 0 && lum !== low) {
+      const scale = lum / (lum - low);
+      return {
+        r: lum + (color.r - lum) * scale,
+        g: lum + (color.g - lum) * scale,
+        b: lum + (color.b - lum) * scale,
+      };
+    }
+    if (high > 1 && high !== lum) {
+      const scale = (1 - lum) / (high - lum);
+      return {
+        r: lum + (color.r - lum) * scale,
+        g: lum + (color.g - lum) * scale,
+        b: lum + (color.b - lum) * scale,
+      };
+    }
+    return color;
+  }
+
+  /** `color` shifted so its luminosity is `lum`, then clipped. */
+  function setBlendLum(color, lum) {
+    const delta = lum - blendLum(color);
+    return clipBlend({ r: color.r + delta, g: color.g + delta, b: color.b + delta });
+  }
+
+  /**
+   * `color` with its saturation replaced by `sat`.
+   *
+   * The darkest channel goes to zero and the lightest goes to `sat`. A gray
+   * has no channel to scale, so the result is black and the luminosity step
+   * paints it.
+   */
+  function setBlendSat(color, sat) {
+    const order = [
+      { key: "r", value: color.r },
+      { key: "g", value: color.g },
+      { key: "b", value: color.b },
+    ].sort((left, right) => left.value - right.value);
+    const out = { r: 0, g: 0, b: 0 };
+    const span = order[2].value - order[0].value;
+    if (span > 0) {
+      out[order[1].key] = ((order[1].value - order[0].value) * sat) / span;
+      out[order[2].key] = sat;
+    }
+    return out;
+  }
+
+  /**
+   * A non-separable blend, or null when `mode` is not one.
+   *
+   * Hue, saturation, and color take the backdrop's luminosity, so dark type
+   * on white becomes white. Luminosity keeps the type's darkness and the
+   * backdrop's hue, which on white is a dark gray.
+   */
+  function nonSeparableBlend(source, backdrop, mode) {
+    const cs = { r: source.r / 255, g: source.g / 255, b: source.b / 255 };
+    const cb = { r: backdrop.r / 255, g: backdrop.g / 255, b: backdrop.b / 255 };
+    let mixed = null;
+    if (mode === "hue") mixed = setBlendLum(setBlendSat(cs, blendSat(cb)), blendLum(cb));
+    else if (mode === "saturation") mixed = setBlendLum(setBlendSat(cb, blendSat(cs)), blendLum(cb));
+    else if (mode === "color") mixed = setBlendLum(cs, blendLum(cb));
+    else if (mode === "luminosity") mixed = setBlendLum(cb, blendLum(cs));
+    if (!mixed) return null;
+    return {
+      r: clampChannel(mixed.r * 255),
+      g: clampChannel(mixed.g * 255),
+      b: clampChannel(mixed.b * 255),
+      a: 1,
+    };
+  }
+
   /** `color` blended over `backdrop` by `mode`, or null when `mode` is not one this reads. */
   function blendColor(color, backdrop, mode) {
+    const nonSeparable = ["hue", "saturation", "color", "luminosity"];
+    if (nonSeparable.includes(mode)) return nonSeparableBlend(color, backdrop, mode);
     const r = blendChannel(color.r, backdrop.r, mode);
     const g = blendChannel(color.g, backdrop.g, mode);
     const b = blendChannel(color.b, backdrop.b, mode);
@@ -5082,7 +5189,11 @@
       fg = blended.fg;
       bg = blended.bg;
     }
-    return contrastRatio(compositeOver(fg, bg), bg) < 1.15;
+    // 1.15 is the same color. Difference and exclusion of the body color on
+    // the page land near 1.3, and the page shows only a trace, so a blend or
+    // a filter that leaves a trace counts as no ink. Hard-light, multiply,
+    // and luminosity stay far above it.
+    return contrastRatio(compositeOver(fg, bg), bg) < 1.35;
   }
 
   /**

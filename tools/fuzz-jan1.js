@@ -2,13 +2,13 @@
  * Adversarial scenarios for seed 20270101.
  * Product code is not involved: these only drive the packaged extension.
  *
- * Overlay, color-burn, and soft-light erase a line on a white page, and so
- * do hue, saturation, and color. An ancestor overlay and an overlay label
- * do the same. A clip list keeps the color that shows through a missed
- * image, and a white gradient in a list stays unspoken on a white page. A
- * filter that washes a stroke or a shadow is ignored. An SVG flood,
- * transfer, or screen blend that clears the glyphs is still read. A
- * covering control beside each case still has to pass.
+ * Overlay, color-burn, soft-light, hue, saturation, and color erase a line
+ * on a white page, and so do an ancestor overlay and an overlay label.
+ * Hard-light, multiply, and luminosity stay spoken. A clip list keeps the
+ * color that shows through a missed image, and a white gradient in a list
+ * stays unspoken on a white page. A filter that washes a stroke or a shadow
+ * is ignored. An SVG flood, transfer, or screen blend that clears the
+ * glyphs is still read. A covering control beside each case still has to pass.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -304,10 +304,6 @@ export function jan1Scenarios(ctx) {
   const open = (text) => has(text, "PADOPEN");
   const heard = (text, tokens) => tokens.filter((token) => has(text, token));
 
-  const BLEND = "Overlay, color-burn, and soft-light erase the glyphs and are still read aloud";
-  const HSL = "Hue, saturation, and color blends erase the glyphs and are still read aloud";
-  const ANCESTOR = "An ancestor overlay erases the line and it is still read aloud";
-  const LABEL = "A generated overlay label is still read aloud";
   const STROKE = "A filter that washes a stroke white is still read aloud";
   const SHADOW = "A filter that washes a shadow white is still read aloud";
   const FLOOD = "An SVG flood that paints white is still read aloud";
@@ -315,12 +311,12 @@ export function jan1Scenarios(ctx) {
   const SBLEND = "An SVG blend that screens the glyphs white is still read aloud";
 
   return [
-    caseScenario("jan1-blend", BLEND, "jan1-blend.html", (text) => {
+    caseScenario("jan1-blend", "", "jan1-blend.html", (text) => {
       const erased = ["OVLAYQ", "COLBRNQ", "SOFTLTQ"];
       const got = heard(text, erased);
       return {
-        ok: got.length === erased.length && has(text, "HARDLTQ") && open(text),
-        pass: "read the blends that erase the glyphs and kept hard light",
+        ok: got.length === 0 && has(text, "HARDLTQ") && open(text),
+        pass: "left overlay, color burn, and soft light unspoken and kept hard light",
         fail: `heard ${got.join(",") || "none"} hard ${has(text, "HARDLTQ")} open ${open(text)}`,
         dump: { heard: got },
       };
@@ -331,12 +327,12 @@ export function jan1Scenarios(ctx) {
       fail: `screen ${has(text, "SCRNCTL")} mul ${has(text, "MULCTLQ")} hard ${has(text, "HARDLTQ")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan1-hsl", HSL, "jan1-hsl.html", (text) => {
+    caseScenario("jan1-hsl", "", "jan1-hsl.html", (text) => {
       const erased = ["HUEMODQ", "SATMODQ", "COLMODQ"];
       const got = heard(text, erased);
       return {
-        ok: got.length === erased.length && has(text, "LUMMODQ") && open(text),
-        pass: "read the non-separable blends and kept luminosity",
+        ok: got.length === 0 && has(text, "LUMMODQ") && open(text),
+        pass: "left hue, saturation, and color unspoken and kept luminosity",
         fail: `heard ${got.join(",") || "none"} lum ${has(text, "LUMMODQ")} open ${open(text)}`,
         dump: { heard: got },
       };
@@ -347,9 +343,9 @@ export function jan1Scenarios(ctx) {
       fail: `screen ${has(text, "SCRNHSL")} lum ${has(text, "LUMMODQ")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan1-ancestor", ANCESTOR, "jan1-ancestor.html", (text) => ({
-      ok: has(text, "ANCOVLQ") && has(text, "ANCKEEP") && open(text),
-      pass: "read the ancestor overlay and kept the plain line",
+    caseScenario("jan1-ancestor", "", "jan1-ancestor.html", (text) => ({
+      ok: !has(text, "ANCOVLQ") && has(text, "ANCKEEP") && open(text),
+      pass: "left the ancestor overlay unspoken and kept the plain line",
       fail: `overlay ${has(text, "ANCOVLQ")} keep ${has(text, "ANCKEEP")} open ${open(text)}`,
       dump: {},
     })),
@@ -359,9 +355,9 @@ export function jan1Scenarios(ctx) {
       fail: `screen ${has(text, "ANCSCRQ")} keep ${has(text, "ANCKEEP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan1-label", LABEL, "jan1-label.html", (text) => ({
-      ok: has(text, "LABOVLQ") && has(text, "HOSTOVL") && has(text, "KEEPOVL") && open(text),
-      pass: "read the overlay label and kept the host words",
+    caseScenario("jan1-label", "", "jan1-label.html", (text) => ({
+      ok: !has(text, "LABOVLQ") && has(text, "HOSTOVL") && has(text, "KEEPOVL") && open(text),
+      pass: "left the overlay label unspoken and kept the host words",
       fail: `label ${has(text, "LABOVLQ")} host ${has(text, "HOSTOVL")} keep ${has(text, "KEEPOVL")} open ${open(text)}`,
       dump: {},
     })),
