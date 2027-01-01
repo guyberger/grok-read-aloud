@@ -5392,9 +5392,13 @@
    *
    * Each image uses the clip at its own index, and a short list repeats.
    * A layer clipped to the padding or the border paints the field, not the
-   * glyphs. One glyph layer that meets the line is ink. When every glyph
-   * layer misses, the color still shows through if the bottom layer is
-   * clipped to the glyphs. A layer this cannot place stays.
+   * glyphs. The top glyph layer that meets the line is the paint: it is ink
+   * when that color contrasts with the field, so white letters on a red box
+   * stay and white letters on a white page do not. A transparent gradient
+   * paints nothing. When every glyph layer misses, the color still shows
+   * through if the bottom layer is clipped to the glyphs, and that color is
+   * compared with the box behind the element rather than with itself. A
+   * layer this cannot place stays.
    */
   function clippedListBlanks(style, element, clips) {
     const images = splitCssList(style.backgroundImage);
@@ -5409,6 +5413,7 @@
     if (box) paintBoxOverride = box;
     try {
       let saw = false;
+      let glyph = null;
       for (let i = 0; i < images.length; i += 1) {
         if (layerClips[i] !== "text") continue;
         if (!images[i] || images[i] === "none") continue;
@@ -5421,7 +5426,18 @@
           element,
           origins[i] || "padding-box",
         );
-        if (covers === null || covers) return false;
+        if (covers === null) return false;
+        if (!covers) continue;
+        const flat = uniformGradient(images[i]);
+        if (!flat || flat.varied) return false;
+        if (flat.color.a <= 0.02) continue;
+        if (flat.color.a < 0.92) return false;
+        if (!glyph) glyph = flat.color;
+      }
+      if (glyph) {
+        const field = clipListField(style, element, images, layerClips, sizes, repeats, positions, origins);
+        if (!field) return false;
+        return contrastRatio(compositeOver(glyph, field), field) < 1.15;
       }
       if (!saw) return null;
       if (layerClips[images.length - 1] !== "text") return true;
@@ -5429,6 +5445,54 @@
     } finally {
       paintBoxOverride = previous;
     }
+  }
+
+  /**
+   * The color behind a clip list's glyphs, or null when it is not one color.
+   *
+   * A layer that is not clipped to the glyphs paints the box. The top one
+   * that meets the line is the field the letters sit on, so white glyphs on
+   * a red layer stay. A transparent layer paints nothing and the walk
+   * continues. The background color is that field only when the bottom layer
+   * is not clipped to the glyphs; otherwise the color is the paint, and the
+   * field is the box behind the element. A photo or a gradient whose stops
+   * differ is not one color, and the caller keeps the text.
+   */
+  function clipListField(style, element, images, layerClips, sizes, repeats, positions, origins) {
+    for (let i = 0; i < images.length; i += 1) {
+      if (layerClips[i] === "text") continue;
+      if (!images[i] || images[i] === "none") continue;
+      const covers = imageLayerCovers(
+        images[i],
+        sizes[i],
+        repeats[i],
+        positions[i],
+        element,
+        origins[i] || "padding-box",
+      );
+      if (covers === null) return null;
+      if (!covers) continue;
+      const flat = uniformGradient(images[i]);
+      if (!flat || flat.varied) return null;
+      if (flat.color.a <= 0.02) continue;
+      if (flat.color.a < 0.92) return null;
+      return flat.color;
+    }
+    const bottom = layerClips.length ? layerClips[layerClips.length - 1] : "";
+    if (bottom !== "text") {
+      const chip = rgbParts(style.backgroundColor);
+      if (chip && chip.a >= 0.92) return chip;
+      if (chip && chip.a > 0.02) return null;
+    }
+    const live = element && typeof getComputedStyle === "function" ? getComputedStyle(element) : null;
+    const own = Boolean(
+      live &&
+        live.backgroundColor === style.backgroundColor &&
+        String(live.backgroundImage || "") === String(style.backgroundImage || ""),
+    );
+    const start = own ? flatParent(element) : element;
+    if (!isElementNode(start)) return null;
+    return opaqueBackground(start);
   }
 
   /**
@@ -5449,7 +5513,11 @@
           .trim()
           .toLowerCase()
       : "";
-    const ownPaint = Boolean(live && liveClip === "text" && live.backgroundColor === style.backgroundColor);
+    // A list whose color is clipped to the glyphs is the same paint as a
+    // single `text` clip. The element's own chip is not the ground under it.
+    const ownPaint = Boolean(
+      live && splitCssList(liveClip).includes("text") && live.backgroundColor === style.backgroundColor,
+    );
     const start = ownPaint ? flatParent(element) : element;
     if (!isElementNode(start)) return false;
     const bg = opaqueBackground(start);
