@@ -8032,7 +8032,7 @@ describe("ink the 20261230 fuzz still reads", { skip }, () => {
       assert.match(text, /BLNDARK/);
     }
   });
-  test(BLEND, { todo: true }, async () => {
+  test(BLEND, async () => {
     const html = `<article><style>${face}
       .diff { mix-blend-mode: difference; } .excl { mix-blend-mode: exclusion; }
     </style>
@@ -8059,6 +8059,7 @@ describe("ink the 20261230 fuzz still reads", { skip }, () => {
     `<article><style>${face} .bare { filter: invert(1); }</style>
       <p class="bare">INVRTXT an invert turns this line white.</p><p>${SLOT_PAD}</p></article>`,
     "INVRTXT",
+    false,
   );
   absent(
     FILTER,
@@ -8489,6 +8490,7 @@ describe("ink the 20270101 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["OVLAYQ", "COLBRNQ", "SOFTLTQ"],
     ["HARDLTQ"],
+    false,
   );
   leaked(
     HSL,
@@ -8503,6 +8505,7 @@ describe("ink the 20270101 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["HUEMODQ", "SATMODQ", "COLMODQ"],
     ["LUMMODQ"],
+    false,
   );
   leaked(
     ANCESTOR,
@@ -8512,6 +8515,7 @@ describe("ink the 20270101 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["ANCOVLQ"],
     ["ANCKEEP"],
+    false,
   );
   leaked(
     LABEL,
@@ -8520,6 +8524,7 @@ describe("ink the 20270101 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["LABOVLQ"],
     ["HOSTOVL", "KEEPOVL"],
+    false,
   );
   test(GAP, async () => {
     const html = `<article><style>${face}

@@ -2,9 +2,9 @@
  * Adversarial scenarios for seed 20261230.
  * Product code is not involved: these only drive the packaged extension.
  *
- * A blend mode and an SVG filter that erase the glyphs stay unspoken. An
- * invert that still contrasts stays spoken, and so do difference and
- * exclusion. A mask or a clipped gradient whose repeat leaves a gap stays
+ * A blend mode and an SVG filter that erase the glyphs stay unspoken,
+ * including difference, exclusion, and an invert that leaves only a trace.
+ * A mask or a clipped gradient whose repeat leaves a gap stays
  * unspoken when the ink misses the glyphs. A calc position places the tile,
  * so a tile in the padding stays unspoken too. A white
  * stroke or shadow on a white or transparent gradient stays unspoken,
@@ -334,16 +334,13 @@ export function dec30Scenarios(ctx) {
       dump: {},
     }));
 
-  const BLEND = "A blend mode that erases the glyphs is still read aloud";
-  const INVERT = "An invert filter that turns the glyphs white is still read aloud";
-
   return [
-    caseScenario("dec30-blend", BLEND, "dec30-blend.html", (text) => {
+    caseScenario("dec30-blend", "", "dec30-blend.html", (text) => {
       const still = ["BLNDIFF", "BLNEXCL"];
       const heard = still.filter((token) => has(text, token));
       return {
-        ok: heard.length === still.length && has(text, "BLNMULQ") && has(text, "BLNDARK") && open(text),
-        pass: "read the blends that still contrast and kept multiply and darken",
+        ok: heard.length === 0 && has(text, "BLNMULQ") && has(text, "BLNDARK") && open(text),
+        pass: "left difference and exclusion unspoken and kept multiply and darken",
         fail: `heard ${heard.join(",") || "none"} mul ${has(text, "BLNMULQ")} dark ${has(text, "BLNDARK")} open ${open(text)}`,
         dump: { heard },
       };
@@ -359,9 +356,9 @@ export function dec30Scenarios(ctx) {
       };
     }),
     held("dec30-ancestor", "dec30-ancestor.html", "ANCBLND", "ANCKEEP"),
-    caseScenario("dec30-invert", INVERT, "dec30-invert.html", (text) => ({
-      ok: has(text, "INVRTXT") && has(text, "INVBOXQ") && open(text),
-      pass: "read the inverted line and kept the inverted card",
+    caseScenario("dec30-invert", "", "dec30-invert.html", (text) => ({
+      ok: !has(text, "INVRTXT") && has(text, "INVBOXQ") && open(text),
+      pass: "left the inverted line unspoken and kept the inverted card",
       fail: `bare ${has(text, "INVRTXT")} card ${has(text, "INVBOXQ")} open ${open(text)}`,
       dump: {},
     })),
