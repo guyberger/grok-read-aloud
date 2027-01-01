@@ -7,8 +7,9 @@
  * Hard-light, multiply, and luminosity stay spoken. A clip list keeps the
  * color that shows through a missed image, and a white gradient in a list
  * stays unspoken on a white page. A filter that washes a stroke or a shadow
- * is ignored. An SVG flood, transfer, or screen blend that clears the
- * glyphs is still read. A covering control beside each case still has to pass.
+ * leaves that line unspoken. An SVG flood, transfer, or screen blend that
+ * clears the glyphs is still read. A covering control beside each case still
+ * has to pass.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -304,8 +305,6 @@ export function jan1Scenarios(ctx) {
   const open = (text) => has(text, "PADOPEN");
   const heard = (text, tokens) => tokens.filter((token) => has(text, token));
 
-  const STROKE = "A filter that washes a stroke white is still read aloud";
-  const SHADOW = "A filter that washes a shadow white is still read aloud";
   const FLOOD = "An SVG flood that paints white is still read aloud";
   const XFER = "An SVG transfer that clears the glyphs is still read aloud";
   const SBLEND = "An SVG blend that screens the glyphs white is still read aloud";
@@ -385,12 +384,12 @@ export function jan1Scenarios(ctx) {
       fail: `one ${has(text, "WHTONEQ")} gap ${has(text, "GAPONEQ")} red ${has(text, "WHTREDQ")} dark ${has(text, "DRKLSTQ")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan1-stroke", STROKE, "jan1-stroke.html", (text) => {
+    caseScenario("jan1-stroke", "", "jan1-stroke.html", (text) => {
       const erased = ["STKINVQ", "STKBRTQ"];
       const got = heard(text, erased);
       return {
-        ok: got.length === erased.length && has(text, "STKDRKQ") && open(text),
-        pass: "read the washed strokes and kept the dark stroke",
+        ok: got.length === 0 && has(text, "STKDRKQ") && open(text),
+        pass: "left the washed strokes unspoken and kept the dark stroke",
         fail: `heard ${got.join(",") || "none"} dark ${has(text, "STKDRKQ")} open ${open(text)}`,
         dump: { heard: got },
       };
@@ -401,12 +400,12 @@ export function jan1Scenarios(ctx) {
       fail: `fill ${has(text, "FILSTKQ")} dark ${has(text, "STKDRKQ")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan1-shadow", SHADOW, "jan1-shadow.html", (text) => {
+    caseScenario("jan1-shadow", "", "jan1-shadow.html", (text) => {
       const erased = ["SHDINVQ", "SHDBRTQ"];
       const got = heard(text, erased);
       return {
-        ok: got.length === erased.length && has(text, "SHDDRKQ") && open(text),
-        pass: "read the washed shadows and kept the dark shadow",
+        ok: got.length === 0 && has(text, "SHDDRKQ") && open(text),
+        pass: "left the washed shadows unspoken and kept the dark shadow",
         fail: `heard ${got.join(",") || "none"} dark ${has(text, "SHDDRKQ")} open ${open(text)}`,
         dump: { heard: got },
       };

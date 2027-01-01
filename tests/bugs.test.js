@@ -8567,6 +8567,7 @@ describe("ink the 20270101 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["STKINVQ", "STKBRTQ"],
     ["STKDRKQ"],
+    false,
   );
   leaked(
     SHADOW,
@@ -8581,6 +8582,7 @@ describe("ink the 20270101 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["SHDINVQ", "SHDBRTQ"],
     ["SHDDRKQ"],
+    false,
   );
   leaked(
     FLOOD,
