@@ -4903,12 +4903,200 @@
     return null;
   }
 
+  /** A number attribute, or `fallback` when it is absent. Null when it is not a number. */
+  function svgNumber(raw, fallback) {
+    if (raw === null || raw === undefined || String(raw).trim() === "") return fallback;
+    const value = Number(String(raw).trim());
+    return Number.isFinite(value) ? value : null;
+  }
+
+  function clampUnit(value) {
+    return Math.min(1, Math.max(0, value));
+  }
+
+  /**
+   * The named filter input, or `fallback` when the attribute is omitted.
+   *
+   * Undefined when the name is not a result this walk has stored.
+   * SourceGraphic and SourceAlpha are stored before the first primitive.
+   */
+  function svgInput(node, attr, results, fallback) {
+    const raw = node.getAttribute(attr);
+    if (raw === null || String(raw).trim() === "") return fallback;
+    const name = String(raw).trim();
+    if (!results.has(name)) return undefined;
+    return results.get(name);
+  }
+
+  /** The solid color an `feFlood` paints, or null when the color cannot be read. */
+  function floodPrimitive(node) {
+    const raw = String(node.getAttribute("flood-color") || "").trim();
+    const parsed = paintedChannels(raw || "#000000");
+    if (!parsed) return null;
+    const opacity = svgNumber(node.getAttribute("flood-opacity"), 1);
+    if (opacity === null) return null;
+    return { r: parsed.r, g: parsed.g, b: parsed.b, a: (parsed.a ?? 1) * clampUnit(opacity) };
+  }
+
+  /**
+   * One channel through an `feFunc*`.
+   *
+   * `value` is 0–1. Identity leaves it. Linear, gamma, table, and discrete
+   * are the transfer types. Anything else is null, and the caller keeps
+   * the text.
+   */
+  function transferFunc(node, value) {
+    const type = String(node.getAttribute("type") || "identity")
+      .trim()
+      .toLowerCase();
+    if (type === "identity") return value;
+    if (type === "linear") {
+      const slope = svgNumber(node.getAttribute("slope"), 1);
+      const intercept = svgNumber(node.getAttribute("intercept"), 0);
+      if (slope === null || intercept === null) return null;
+      return clampUnit(slope * value + intercept);
+    }
+    if (type === "gamma") {
+      const amplitude = svgNumber(node.getAttribute("amplitude"), 1);
+      const exponent = svgNumber(node.getAttribute("exponent"), 1);
+      const offset = svgNumber(node.getAttribute("offset"), 0);
+      if (amplitude === null || exponent === null || offset === null) return null;
+      return clampUnit(amplitude * value ** exponent + offset);
+    }
+    if (type === "table" || type === "discrete") {
+      const table = String(node.getAttribute("tableValues") || "")
+        .trim()
+        .split(/[\s,]+/)
+        .filter(Boolean)
+        .map(Number);
+      if (!table.length || table.some((item) => !Number.isFinite(item))) return null;
+      if (type === "discrete") {
+        const index = Math.min(table.length - 1, Math.max(0, Math.floor(value * table.length)));
+        return clampUnit(table[index]);
+      }
+      if (table.length === 1) return clampUnit(table[0]);
+      const scaled = value * (table.length - 1);
+      const index = Math.min(table.length - 2, Math.floor(scaled));
+      const t = scaled - index;
+      return clampUnit(table[index] * (1 - t) + table[index + 1] * t);
+    }
+    return null;
+  }
+
+  /** `color` through one `feComponentTransfer`. A missing channel stays as it is. */
+  function componentTransfer(color, node) {
+    const funcs = { r: null, g: null, b: null, a: null };
+    for (const kid of node.children || []) {
+      const name = String(kid.localName || "").toLowerCase();
+      if (name === "fefuncr") funcs.r = funcs.r || kid;
+      else if (name === "fefuncg") funcs.g = funcs.g || kid;
+      else if (name === "fefuncb") funcs.b = funcs.b || kid;
+      else if (name === "fefunca") funcs.a = funcs.a || kid;
+    }
+    const channel = (func, value) => (func ? transferFunc(func, value) : value);
+    const r = channel(funcs.r, color.r / 255);
+    const g = channel(funcs.g, color.g / 255);
+    const b = channel(funcs.b, color.b / 255);
+    const a = channel(funcs.a, color.a ?? 1);
+    if (r === null || g === null || b === null || a === null) return null;
+    return { r: clampChannel(r * 255), g: clampChannel(g * 255), b: clampChannel(b * 255), a: clampUnit(a) };
+  }
+
+  /** `src` drawn over `dst` with straight-alpha source-over. */
+  function sourceOver(src, dst) {
+    const sa = src.a ?? 1;
+    const da = dst.a ?? 1;
+    const alpha = sa + da * (1 - sa);
+    if (alpha <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+    const mix = (s, d) => (s * sa + d * da * (1 - sa)) / alpha;
+    return {
+      r: clampChannel(mix(src.r, dst.r)),
+      g: clampChannel(mix(src.g, dst.g)),
+      b: clampChannel(mix(src.b, dst.b)),
+      a: alpha,
+    };
+  }
+
+  /** `color` with its alpha scaled by `factor`. The straight color stays. */
+  function scaleAlpha(color, factor) {
+    const alpha = clampUnit((color.a ?? 1) * factor);
+    if (alpha <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+    return { r: color.r, g: color.g, b: color.b, a: alpha };
+  }
+
+  /**
+   * One `feComposite`. `src` is `in` and `dst` is `in2`.
+   *
+   * `in` keeps `src` only where `dst` is opaque, which is a flood cut to
+   * the glyphs. An operator this does not read is null.
+   */
+  function compositePrimitive(node, src, dst) {
+    const op = String(node.getAttribute("operator") || "over")
+      .trim()
+      .toLowerCase();
+    const sa = src.a ?? 1;
+    const da = dst.a ?? 1;
+    if (op === "over") return sourceOver(src, dst);
+    if (op === "in") return scaleAlpha(src, da);
+    if (op === "out") return scaleAlpha(src, 1 - da);
+    if (op === "atop" || op === "xor") {
+      const srcWeight = op === "atop" ? da : 1 - da;
+      const dstWeight = 1 - sa;
+      const alpha = sa * srcWeight + da * dstWeight;
+      if (alpha <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+      const mix = (s, d) => (s * sa * srcWeight + d * da * dstWeight) / alpha;
+      return { r: clampChannel(mix(src.r, dst.r)), g: clampChannel(mix(src.g, dst.g)), b: clampChannel(mix(src.b, dst.b)), a: alpha };
+    }
+    if (op === "lighter") {
+      const alpha = clampUnit(sa + da);
+      if (alpha <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+      const mix = (s, d) => (s * sa + d * da) / alpha;
+      return { r: clampChannel(mix(src.r, dst.r)), g: clampChannel(mix(src.g, dst.g)), b: clampChannel(mix(src.b, dst.b)), a: alpha };
+    }
+    if (op === "arithmetic") {
+      const k1 = svgNumber(node.getAttribute("k1"), 0);
+      const k2 = svgNumber(node.getAttribute("k2"), 0);
+      const k3 = svgNumber(node.getAttribute("k3"), 0);
+      const k4 = svgNumber(node.getAttribute("k4"), 0);
+      if (k1 === null || k2 === null || k3 === null || k4 === null) return null;
+      const premul = (s, d) => clampUnit(k1 * (s / 255) * sa * (d / 255) * da + k2 * (s / 255) * sa + k3 * (d / 255) * da + k4);
+      const alpha = clampUnit(k1 * sa * da + k2 * sa + k3 * da + k4);
+      if (alpha <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+      return {
+        r: clampChannel((premul(src.r, dst.r) / alpha) * 255),
+        g: clampChannel((premul(src.g, dst.g) / alpha) * 255),
+        b: clampChannel((premul(src.b, dst.b) / alpha) * 255),
+        a: alpha,
+      };
+    }
+    return null;
+  }
+
+  /**
+   * One `feBlend`. `src` is `in` and `dst` is `in2`, the backdrop.
+   *
+   * Normal is source-over. The other modes are the same blends a CSS
+   * `mix-blend-mode` uses. A mode this cannot read, or a partial alpha,
+   * is null so the caller keeps the text.
+   */
+  function blendPrimitive(node, src, dst) {
+    const mode = String(node.getAttribute("mode") || "normal")
+      .trim()
+      .toLowerCase();
+    if (!mode || mode === "normal") return sourceOver(src, dst);
+    if ((src.a ?? 1) < 0.98 || (dst.a ?? 1) < 0.98) return null;
+    return blendColor(src, dst, mode);
+  }
+
   /**
    * `color` through the SVG filter `args` points at.
    *
-   * A chain of color matrices is the same recolor as a shorthand. A blur, a
-   * merge, a light, or a filter that is not in the page is not a color this
-   * can place, so this is null and the caller keeps the text.
+   * Each primitive recolors one solid pixel: a flood replaces it, a color
+   * matrix or a component transfer maps its channels, and a blend or a
+   * composite mixes two stored results. A blur or an offset leaves a flat
+   * pixel as it is. A merge, a light, a displacement, or a filter that is
+   * not in the page is not a color this can place, so this is null and the
+   * caller keeps the text.
    */
   function svgFilterColor(color, args, element) {
     const id = /#([^)"'\s]+)/.exec(String(args));
@@ -4916,20 +5104,46 @@
     if (!id || !doc || typeof doc.getElementById !== "function") return null;
     const filter = doc.getElementById(id[1]);
     if (!filter) return null;
-    let current = color;
-    let previous = "";
     const kids = filter.children;
     if (!kids || !kids.length) return null;
+    const source = { r: color.r, g: color.g, b: color.b, a: color.a ?? 1 };
+    const results = new Map([
+      ["SourceGraphic", source],
+      ["SourceAlpha", { r: 0, g: 0, b: 0, a: source.a }],
+    ]);
+    let previous = source;
     for (const kid of kids) {
-      if (String(kid.localName || "").toLowerCase() !== "fecolormatrix") return null;
-      const input = String(kid.getAttribute("in") || "").trim();
-      if (input && input !== "SourceGraphic" && input !== previous) return null;
-      const next = colorMatrix(current, kid);
-      if (!next) return null;
-      current = next;
-      previous = String(kid.getAttribute("result") || "").trim();
+      const name = String(kid.localName || "").toLowerCase();
+      let output = null;
+      if (name === "feflood") {
+        output = floodPrimitive(kid);
+      } else if (
+        name === "fecolormatrix" ||
+        name === "fecomponenttransfer" ||
+        name === "feblend" ||
+        name === "fecomposite" ||
+        name === "fegaussianblur" ||
+        name === "feoffset"
+      ) {
+        const input = svgInput(kid, "in", results, previous);
+        if (input === undefined) return null;
+        if (name === "fecolormatrix") output = colorMatrix(input, kid);
+        else if (name === "fecomponenttransfer") output = componentTransfer(input, kid);
+        else if (name === "fegaussianblur" || name === "feoffset") output = { r: input.r, g: input.g, b: input.b, a: input.a ?? 1 };
+        else {
+          const second = svgInput(kid, "in2", results, previous);
+          if (second === undefined) return null;
+          output = name === "feblend" ? blendPrimitive(kid, input, second) : compositePrimitive(kid, input, second);
+        }
+      } else {
+        return null;
+      }
+      if (!output) return null;
+      const result = String(kid.getAttribute("result") || "").trim();
+      if (result) results.set(result, output);
+      previous = output;
     }
-    return current;
+    return previous;
   }
 
   /**

@@ -8596,6 +8596,7 @@ describe("ink the 20270101 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["FEFLODQ"],
     ["FEDSCQ"],
+    false,
   );
   leaked(
     XFER,
@@ -8611,6 +8612,7 @@ describe("ink the 20270101 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["FEXFERQ", "FEFADEQ"],
     ["FEXKEPQ"],
+    false,
   );
   leaked(
     SBLEND,
@@ -8624,5 +8626,6 @@ describe("ink the 20270101 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["FEBLNDQ"],
     ["FEBMULQ"],
+    false,
   );
 });

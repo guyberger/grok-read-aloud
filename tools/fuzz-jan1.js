@@ -7,9 +7,9 @@
  * Hard-light, multiply, and luminosity stay spoken. A clip list keeps the
  * color that shows through a missed image, and a white gradient in a list
  * stays unspoken on a white page. A filter that washes a stroke or a shadow
- * leaves that line unspoken. An SVG flood, transfer, or screen blend that
- * clears the glyphs is still read. A covering control beside each case still
- * has to pass.
+ * leaves that line unspoken. An SVG flood, a transfer, or a screen blend
+ * that clears the glyphs leaves that line unspoken. A covering control
+ * beside each case still has to pass.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -305,10 +305,6 @@ export function jan1Scenarios(ctx) {
   const open = (text) => has(text, "PADOPEN");
   const heard = (text, tokens) => tokens.filter((token) => has(text, token));
 
-  const FLOOD = "An SVG flood that paints white is still read aloud";
-  const XFER = "An SVG transfer that clears the glyphs is still read aloud";
-  const SBLEND = "An SVG blend that screens the glyphs white is still read aloud";
-
   return [
     caseScenario("jan1-blend", "", "jan1-blend.html", (text) => {
       const erased = ["OVLAYQ", "COLBRNQ", "SOFTLTQ"];
@@ -416,9 +412,9 @@ export function jan1Scenarios(ctx) {
       fail: `fill ${has(text, "FILSHDQ")} dark ${has(text, "SHDDRKQ")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan1-flood", FLOOD, "jan1-flood.html", (text) => ({
-      ok: has(text, "FEFLODQ") && has(text, "FEDSCQ") && open(text),
-      pass: "read the flood and kept the glyph-cut flood",
+    caseScenario("jan1-flood", "", "jan1-flood.html", (text) => ({
+      ok: !has(text, "FEFLODQ") && has(text, "FEDSCQ") && open(text),
+      pass: "left the white flood unspoken and kept the glyph-cut flood",
       fail: `flood ${has(text, "FEFLODQ")} disc ${has(text, "FEDSCQ")} open ${open(text)}`,
       dump: {},
     })),
@@ -428,15 +424,15 @@ export function jan1Scenarios(ctx) {
       fail: `matrix ${has(text, "FEMATWQ")} disc ${has(text, "FEDSCQ")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan1-xfer", XFER, "jan1-xfer.html", (text) => ({
-      ok: has(text, "FEXFERQ") && has(text, "FEFADEQ") && has(text, "FEXKEPQ") && open(text),
-      pass: "read the transfers that clear the glyphs and kept the identity",
+    caseScenario("jan1-xfer", "", "jan1-xfer.html", (text) => ({
+      ok: !has(text, "FEXFERQ") && !has(text, "FEFADEQ") && has(text, "FEXKEPQ") && open(text),
+      pass: "left the clearing transfers unspoken and kept the identity",
       fail: `white ${has(text, "FEXFERQ")} fade ${has(text, "FEFADEQ")} keep ${has(text, "FEXKEPQ")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan1-sblend", SBLEND, "jan1-sblend.html", (text) => ({
-      ok: has(text, "FEBLNDQ") && has(text, "FEBMULQ") && open(text),
-      pass: "read the screened filter and kept the multiply filter",
+    caseScenario("jan1-sblend", "", "jan1-sblend.html", (text) => ({
+      ok: !has(text, "FEBLNDQ") && has(text, "FEBMULQ") && open(text),
+      pass: "left the screened filter unspoken and kept the multiply filter",
       fail: `screen ${has(text, "FEBLNDQ")} mul ${has(text, "FEBMULQ")} open ${open(text)}`,
       dump: {},
     })),
