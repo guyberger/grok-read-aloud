@@ -8746,6 +8746,7 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["MERGWHT", "MRGARTH"],
     ["MERGEKP"],
+    false,
   );
   leaked(
     ANCESTOR,
@@ -8756,6 +8757,7 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["ANCMRGQ"],
     ["ANCKEEP"],
+    false,
   );
   leaked(
     LABEL,
@@ -8765,6 +8767,7 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["LABMRGQ"],
     ["HOSTMRG", "KEEPMRG"],
+    false,
   );
   leaked(
     TILE,
@@ -8775,6 +8778,7 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["FETILEQ"],
     ["FETILEK"],
+    false,
   );
   leaked(
     ERODE,
@@ -8785,6 +8789,7 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["FEERODQ"],
     ["FEDILKP"],
+    false,
   );
   leaked(
     CONV,
@@ -8795,6 +8800,7 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["FECONVQ"],
     ["FECONKP"],
+    false,
   );
   leaked(
     SPEC,
@@ -8805,6 +8811,7 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["FESPECQ"],
     ["FEDIFFQ"],
+    false,
   );
   leaked(
     IMAGE,
@@ -8815,6 +8822,7 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["FEIMGQ"],
     ["FEIMKEEP"],
+    false,
   );
   skipped(
     DROP,
