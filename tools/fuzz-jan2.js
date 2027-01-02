@@ -5,8 +5,8 @@
  * An SVG merge, tile, erode, convolve, specular light, or image that clears
  * the glyphs is still read. A drop shadow that is the only ink is spoken,
  * and so is a generated label drawn the same way. A background blend that
- * paints the glyphs is left unread, and one that erases a clip list is
- * still read. A covering control beside each case still has to pass.
+ * paints the glyphs is spoken, and one that erases a clip list is left
+ * unread. A covering control beside each case still has to pass.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -225,8 +225,6 @@ export function jan2Scenarios(ctx) {
   const CONV = "An SVG convolve that paints white is still read aloud";
   const SPEC = "An SVG specular light that clears the glyphs is still read aloud";
   const IMAGE = "An SVG image that paints white is still read aloud";
-  const BDIF = "A background blend that paints the glyphs is left unread";
-  const BLIST = "A background blend that erases a clip list is still read aloud";
 
   return [
     caseScenario("jan2-merge", MERGE, "jan2-merge.html", (text) => ({
@@ -307,15 +305,15 @@ export function jan2Scenarios(ctx) {
       fail: `keep ${has(text, "DROPKEEP")} host ${has(text, "HOSTDRP")} side ${has(text, "KEEPDROP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan2-bdif", BDIF, "jan2-blend.html", (text) => ({
-      ok: !has(text, "BBLDIFQ") && has(text, "BBLKEEP") && has(text, "BBLSTKP") && open(text),
-      pass: "left the difference blend unread and kept the black clip",
+    caseScenario("jan2-bdif", "", "jan2-blend.html", (text) => ({
+      ok: has(text, "BBLDIFQ") && has(text, "BBLKEEP") && has(text, "BBLSTKP") && open(text),
+      pass: "spoke the difference blend and kept the black clip",
       fail: `diff ${has(text, "BBLDIFQ")} keep ${has(text, "BBLKEEP")} list ${has(text, "BBLSTKP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan2-blist", BLIST, "jan2-blend.html", (text) => ({
-      ok: has(text, "BBLSTQ") && has(text, "BBLSTKP") && has(text, "BBLKEEP") && !has(text, "BBLMULQ") && open(text),
-      pass: "read the screened list and left the white multiply unspoken",
+    caseScenario("jan2-blist", "", "jan2-blend.html", (text) => ({
+      ok: !has(text, "BBLSTQ") && has(text, "BBLSTKP") && has(text, "BBLKEEP") && !has(text, "BBLMULQ") && open(text),
+      pass: "left the screened list unread and kept the unblended list",
       fail: `list ${has(text, "BBLSTQ")} keep ${has(text, "BBLSTKP")} clip ${has(text, "BBLKEEP")} mul ${has(text, "BBLMULQ")} open ${open(text)}`,
       dump: {},
     })),

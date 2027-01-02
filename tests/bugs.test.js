@@ -8718,8 +8718,8 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
     }
   });
 
-  function leaked(title, html, tokens, keep = []) {
-    test(title, { todo: true }, async () => {
+  function leaked(title, html, tokens, keep = [], open = true) {
+    test(title, open ? { todo: true } : {}, async () => {
       for (const text of await twice(html)) {
         for (const token of tokens) assert.equal(text.includes(token), false, text.slice(0, 400));
         for (const word of keep) assert.match(text, new RegExp(word));
@@ -8850,6 +8850,7 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     "BBLDIFQ",
     ["BBLKEEP"],
+    false,
   );
   leaked(
     BLIST,
@@ -8862,5 +8863,6 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     ["BBLSTQ"],
     ["BBLSTKP"],
+    false,
   );
 });

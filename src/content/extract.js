@@ -5824,6 +5824,27 @@
     return clippedChipBlanks(style, element, imageMisses);
   }
 
+  /** One blend mode per background layer. A short list repeats. `normal` is the default. */
+  function clipBlendModes(style, count) {
+    const listed = splitCssList(String(style.backgroundBlendMode || "normal")).map((mode) => mode.toLowerCase());
+    return repeatCssList(listed.length ? listed : ["normal"], count);
+  }
+
+  /**
+   * `src` painted over `dst` by `mode`.
+   *
+   * The bottom layer of a clip list is the paint itself: a single image
+   * clipped to the glyphs does not blend with the background color. Each
+   * layer above blends with what is already there. Normal is source-over.
+   * A mode this cannot read, or a partial alpha, is null.
+   */
+  function paintLayer(src, dst, mode) {
+    if (!dst) return { r: src.r, g: src.g, b: src.b, a: src.a ?? 1 };
+    if (!mode || mode === "normal") return sourceOver(src, dst);
+    if ((src.a ?? 1) < 0.98 || (dst.a ?? 1) < 0.98) return null;
+    return blendColor(src, dst, mode);
+  }
+
   /**
    * Whether a clip list leaves the glyphs blank.
    *
@@ -5831,11 +5852,13 @@
    * A layer clipped to the padding or the border paints the field, not the
    * glyphs. The top glyph layer that meets the line is the paint: it is ink
    * when that color contrasts with the field, so white letters on a red box
-   * stay and white letters on a white page do not. A transparent gradient
-   * paints nothing. When every glyph layer misses, the color still shows
-   * through if the bottom layer is clipped to the glyphs, and that color is
-   * compared with the box behind the element rather than with itself. A
-   * layer this cannot place stays.
+   * stay and white letters on a white page do not. A blend mixes that layer
+   * with the one under it, back to front, so two white clips in difference
+   * are black type and a black clip screened over white padding disappears.
+   * A transparent gradient paints nothing. When every glyph layer misses,
+   * the color still shows through if the bottom layer is clipped to the
+   * glyphs, and that color is compared with the box behind the element
+   * rather than with itself. A layer this cannot place stays.
    */
   function clippedListBlanks(style, element, clips) {
     const images = splitCssList(style.backgroundImage);
@@ -5845,10 +5868,46 @@
     const repeats = repeatCssList(splitCssList(style.backgroundRepeat || "repeat"), images.length);
     const positions = repeatCssList(splitCssList(style.backgroundPosition), images.length);
     const origins = repeatCssList(splitCssList(style.backgroundOrigin || "padding-box"), images.length);
+    const modes = clipBlendModes(style, images.length);
+    const blends = modes.some((mode) => mode && mode !== "normal");
     const box = stylePaintBox(style, element);
     const previous = paintBoxOverride;
     if (box) paintBoxOverride = box;
     try {
+      if (blends) {
+        let glyph = null;
+        let field = null;
+        let saw = false;
+        for (let i = images.length - 1; i >= 0; i -= 1) {
+          if (!images[i] || images[i] === "none") continue;
+          const covers = imageLayerCovers(images[i], sizes[i], repeats[i], positions[i], element, origins[i] || "padding-box");
+          if (covers === null) return false;
+          if (!covers) continue;
+          const flat = uniformGradient(images[i]);
+          if (!flat || flat.varied) return false;
+          if (flat.color.a <= 0.02) continue;
+          if (flat.color.a < 0.92) return false;
+          const onText = layerClips[i] === "text";
+          if (onText) saw = true;
+          if (onText) {
+            glyph = paintLayer(flat.color, glyph, modes[i]);
+            if (!glyph) return false;
+          } else {
+            field = paintLayer(flat.color, field, modes[i]);
+            if (!field) return false;
+            glyph = paintLayer(flat.color, glyph, modes[i]);
+            if (!glyph) return false;
+          }
+        }
+        if (glyph && saw) {
+          const ground = field || clipListField(style, element, images, layerClips, sizes, repeats, positions, origins);
+          if (!ground) return false;
+          return contrastRatio(compositeOver(glyph, ground), ground) < 1.15;
+        }
+        if (!saw) return null;
+        if (layerClips[images.length - 1] !== "text") return true;
+        return clippedChipBlanks(style, element, true);
+      }
       let saw = false;
       let glyph = null;
       for (let i = 0; i < images.length; i += 1) {
