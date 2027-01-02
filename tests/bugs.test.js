@@ -8629,3 +8629,236 @@ describe("ink the 20270101 fuzz still reads", { skip }, () => {
     false,
   );
 });
+
+describe("ink the 20270102 fuzz still reads", { skip }, () => {
+  const face = "body, article, p, div, span { font: 20px/28px Georgia, serif; color: #141414; } article { background: #fff; }";
+  const whiteImage =
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='4' fill='%23ffffff'/%3E%3C/svg%3E";
+
+  async function twice(html) {
+    const results = [];
+    for (let run = 0; run < 2; run += 1) results.push(await extracted(html));
+    return results;
+  }
+
+  const MERGE = "An SVG merge that clears the glyphs is still read aloud";
+  const ANCESTOR = "An ancestor SVG merge that clears the line is still read aloud";
+  const LABEL = "A generated label cleared by an SVG merge is still read aloud";
+  const TILE = "An SVG tile of white paint is still read aloud";
+  const ERODE = "An SVG erode that clears the glyphs is still read aloud";
+  const CONV = "An SVG convolve that paints white is still read aloud";
+  const SPEC = "An SVG specular light that clears the glyphs is still read aloud";
+  const IMAGE = "An SVG image that paints white is still read aloud";
+  const DROP = "A drop shadow that is the only ink is left unread";
+  const DLAB = "A generated label whose drop shadow is the only ink is left unread";
+  const BDIF = "A background blend that paints the glyphs is left unread";
+  const BLIST = "A background blend that erases a clip list is still read aloud";
+
+  const filters = `<svg width="0" height="0">
+    <filter id="mergew" x="0" y="0" width="100%" height="100%"><feFlood flood-color="#ffffff" result="f"/><feMerge><feMergeNode in="f"/></feMerge></filter>
+    <filter id="arith" x="0" y="0" width="100%" height="100%"><feComposite in="SourceGraphic" in2="SourceGraphic" operator="arithmetic" k1="0" k2="0" k3="0" k4="1"/></filter>
+    <filter id="arithmerge" x="0" y="0" width="100%" height="100%"><feComposite in="SourceGraphic" in2="SourceGraphic" operator="arithmetic" k1="0" k2="0" k3="0" k4="1" result="w"/><feMerge><feMergeNode in="w"/></feMerge></filter>
+    <filter id="mergek" x="0" y="0" width="100%" height="100%"><feFlood flood-color="#c0392b" result="f"/><feComposite in="f" in2="SourceAlpha" operator="in" result="c"/><feMerge><feMergeNode in="c"/></feMerge></filter>
+    <filter id="mergesrc" x="0" y="0" width="100%" height="100%"><feMerge><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="flood" x="0" y="0" width="100%" height="100%"><feFlood flood-color="#ffffff"/></filter>
+    <filter id="tile" x="0" y="0" width="100%" height="100%"><feFlood flood-color="#ffffff" result="f"/><feTile in="f"/></filter>
+    <filter id="tilek" x="0" y="0" width="100%" height="100%"><feFlood flood-color="#141414" result="f"/><feComposite in="f" in2="SourceAlpha" operator="in" result="c"/><feTile in="c"/></filter>
+    <filter id="erode" x="-50%" y="-50%" width="200%" height="200%"><feMorphology operator="erode" radius="8"/></filter>
+    <filter id="dilate" x="-20%" y="-20%" width="140%" height="140%"><feMorphology operator="dilate" radius="1"/></filter>
+    <filter id="conv" x="0" y="0" width="100%" height="100%"><feConvolveMatrix order="1" kernelMatrix="0" bias="1" preserveAlpha="true"/></filter>
+    <filter id="convid" x="0" y="0" width="100%" height="100%"><feConvolveMatrix order="1" kernelMatrix="1" bias="0" preserveAlpha="true"/></filter>
+    <filter id="spec" x="0" y="0" width="100%" height="100%"><feSpecularLighting lighting-color="#ffffff" surfaceScale="2" specularConstant="1" specularExponent="15"><feDistantLight azimuth="45" elevation="50"/></feSpecularLighting></filter>
+    <filter id="light" x="0" y="0" width="100%" height="100%"><feDiffuseLighting lighting-color="#ffffff" surfaceScale="1" diffuseConstant="1.4"><feDistantLight azimuth="45" elevation="70"/></feDiffuseLighting></filter>
+    <filter id="img" x="0" y="0" width="100%" height="100%"><feImage href="${whiteImage}" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none"/></filter>
+  </svg>`;
+
+  test("a cut flood, a dilate, a dark line, and an unblended clip stay spoken", async () => {
+    const text = await extracted(`<article><style>${face}
+      .mergek { filter: url(#mergek); }
+      .src { filter: url(#mergesrc); }
+      .arith { filter: url(#arith); }
+      .flood { filter: url(#flood); }
+      .card { background: #fff; color: #141414; }
+      .lab::before { content: " LABMRGQ"; color: #141414; filter: url(#mergew); }
+      .tilek { filter: url(#tilek); }
+      .dilate { filter: url(#dilate); }
+      .convid { filter: url(#convid); }
+      .light { filter: url(#light); }
+      .keep { color: #141414; filter: drop-shadow(7px 6px 0 #c0392b); }
+      .dlab::before { content: " LABDRPQ"; color: #fff; filter: drop-shadow(7px 6px 0 #141414); }
+      .listk, .clip, .mul { color: transparent; -webkit-text-fill-color: transparent; background-repeat: no-repeat; background-size: 100% 100%; }
+      .listk { background-image: linear-gradient(#141414, #141414), linear-gradient(#fff, #fff); background-clip: text, padding-box; -webkit-background-clip: text, padding-box; }
+      .clip { background-color: #fff; background-image: linear-gradient(#000, #000); background-clip: text; -webkit-background-clip: text; }
+      .mul { background-color: #141414; background-image: linear-gradient(#fff, #fff); background-clip: text; -webkit-background-clip: text; background-blend-mode: multiply; }
+    </style>
+      ${filters}
+      <p class="mergek">MERGEKP a merge of the cut flood keeps this line.</p>
+      <p class="src">MERGESRC a merge of the source keeps this line.</p>
+      <p class="arith">ARITHQ an arithmetic flood stays unspoken.</p>
+      <p class="flood">FEFLODQ a white flood stays unspoken.</p>
+      <p>ANCKEEP a plain line stays beside it.</p>
+      <p>HOSTMRG <span class="lab"></span> KEEPMRG stays beside the label.</p>
+      <p class="tilek">FETILEK a tiled cut flood keeps this line.</p>
+      <p class="dilate">FEDILKP a dilate keeps this line.</p>
+      <p class="convid">FECONKP an identity convolve keeps this line.</p>
+      <p class="light">FEDIFFQ a diffuse light keeps this line.</p>
+      <p>FEIMKEEP a plain line stays beside it.</p>
+      <p class="keep">DROPKEEP a dark line keeps its shadow.</p>
+      <p>HOSTDRP <span class="dlab"></span> KEEPDROP stays beside the label.</p>
+      <p class="listk">BBLSTKP a list without a blend.</p>
+      <p class="clip">BBLKEEP a black clip without a blend.</p>
+      <p class="mul">BBLMULQ a white multiply stays unspoken.</p>
+      <p>PADOPEN the open line stays.</p>
+      <p>${SLOT_PAD}</p></article>`);
+    for (const token of ["MERGEKP", "MERGESRC", "ANCKEEP", "HOSTMRG", "KEEPMRG", "FETILEK", "FEDILKP", "FECONKP", "FEDIFFQ", "FEIMKEEP", "DROPKEEP", "HOSTDRP", "KEEPDROP", "BBLSTKP", "BBLKEEP", "PADOPEN"]) {
+      assert.match(text, new RegExp(token));
+    }
+    for (const token of ["ARITHQ", "FEFLODQ", "BBLMULQ"]) {
+      assert.equal(text.includes(token), false, text.slice(0, 500));
+    }
+  });
+
+  function leaked(title, html, tokens, keep = []) {
+    test(title, { todo: true }, async () => {
+      for (const text of await twice(html)) {
+        for (const token of tokens) assert.equal(text.includes(token), false, text.slice(0, 400));
+        for (const word of keep) assert.match(text, new RegExp(word));
+      }
+    });
+  }
+
+  function skipped(title, html, token, keep = []) {
+    test(title, { todo: true }, async () => {
+      for (const text of await twice(html)) {
+        assert.match(text, new RegExp(token));
+        for (const word of keep) assert.match(text, new RegExp(word));
+      }
+    });
+  }
+
+  leaked(
+    MERGE,
+    `<article><style>${face} .mergew { filter: url(#mergew); } .arithm { filter: url(#arithmerge); } .mergek { filter: url(#mergek); }</style>
+      ${filters}
+      <p class="mergew">MERGWHT a merge of white draws nothing.</p>
+      <p class="arithm">MRGARTH a merge after a white composite draws nothing.</p>
+      <p class="mergek">MERGEKP a merge of the cut flood keeps this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["MERGWHT", "MRGARTH"],
+    ["MERGEKP"],
+  );
+  leaked(
+    ANCESTOR,
+    `<article><style>${face} .anc { filter: url(#mergew); } .card { background: #fff; color: #141414; }</style>
+      ${filters}
+      <div class="anc"><p class="card">ANCMRGQ an ancestor merge draws nothing.</p></div>
+      <p>ANCKEEP a plain line stays beside it.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["ANCMRGQ"],
+    ["ANCKEEP"],
+  );
+  leaked(
+    LABEL,
+    `<article><style>${face} .lab::before { content: " LABMRGQ"; color: #141414; filter: url(#mergew); }</style>
+      ${filters}
+      <p>HOSTMRG <span class="lab"></span> KEEPMRG stays beside the label.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["LABMRGQ"],
+    ["HOSTMRG", "KEEPMRG"],
+  );
+  leaked(
+    TILE,
+    `<article><style>${face} .tile { filter: url(#tile); } .tilek { filter: url(#tilek); }</style>
+      ${filters}
+      <p class="tile">FETILEQ a tiled white flood draws nothing.</p>
+      <p class="tilek">FETILEK a tiled cut flood keeps this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["FETILEQ"],
+    ["FETILEK"],
+  );
+  leaked(
+    ERODE,
+    `<article><style>${face} .erode { filter: url(#erode); } .dilate { filter: url(#dilate); }</style>
+      ${filters}
+      <p class="erode">FEERODQ an erode clears this line.</p>
+      <p class="dilate">FEDILKP a dilate keeps this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["FEERODQ"],
+    ["FEDILKP"],
+  );
+  leaked(
+    CONV,
+    `<article><style>${face} .conv { filter: url(#conv); } .convid { filter: url(#convid); }</style>
+      ${filters}
+      <p class="conv">FECONVQ a convolve paints this line white.</p>
+      <p class="convid">FECONKP an identity convolve keeps this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["FECONVQ"],
+    ["FECONKP"],
+  );
+  leaked(
+    SPEC,
+    `<article><style>${face} .spec { filter: url(#spec); } .light { filter: url(#light); }</style>
+      ${filters}
+      <p class="spec">FESPECQ a specular light clears this line.</p>
+      <p class="light">FEDIFFQ a diffuse light keeps this line.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["FESPECQ"],
+    ["FEDIFFQ"],
+  );
+  leaked(
+    IMAGE,
+    `<article><style>${face} .img { filter: url(#img); }</style>
+      ${filters}
+      <p class="img">FEIMGQ an image paints this line white.</p>
+      <p>FEIMKEEP a plain line stays beside it.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["FEIMGQ"],
+    ["FEIMKEEP"],
+  );
+  skipped(
+    DROP,
+    `<article><style>${face}
+      .drop { color: #fff; filter: drop-shadow(7px 6px 0 #141414); }
+      .keep { color: #141414; filter: drop-shadow(7px 6px 0 #c0392b); }
+    </style>
+      <p class="drop">DROPSHQ a drop shadow is the only ink.</p>
+      <p class="keep">DROPKEEP a dark line keeps its shadow.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    "DROPSHQ",
+    ["DROPKEEP"],
+  );
+  skipped(
+    DLAB,
+    `<article><style>${face} .dlab::before { content: " LABDRPQ"; color: #fff; filter: drop-shadow(7px 6px 0 #141414); }</style>
+      <p>HOSTDRP <span class="dlab"></span> KEEPDROP stays beside the label.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    "LABDRPQ",
+    ["HOSTDRP", "KEEPDROP"],
+  );
+  skipped(
+    BDIF,
+    `<article><style>${face}
+      .dif, .keep { color: transparent; -webkit-text-fill-color: transparent; background-repeat: no-repeat; background-size: 100% 100%; }
+      .dif { background-color: #fff; background-image: linear-gradient(#fff, #fff), linear-gradient(#fff, #fff); background-clip: text, text; -webkit-background-clip: text, text; background-blend-mode: difference, normal; }
+      .keep { background-color: #fff; background-image: linear-gradient(#000, #000); background-clip: text; -webkit-background-clip: text; }
+    </style>
+      <p class="dif">BBLDIFQ difference of two white clips.</p>
+      <p class="keep">BBLKEEP a black clip without a blend.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    "BBLDIFQ",
+    ["BBLKEEP"],
+  );
+  leaked(
+    BLIST,
+    `<article><style>${face}
+      .list, .listk { color: transparent; -webkit-text-fill-color: transparent; background-repeat: no-repeat; background-size: 100% 100%; background-image: linear-gradient(#141414, #141414), linear-gradient(#fff, #fff); background-clip: text, padding-box; -webkit-background-clip: text, padding-box; }
+      .list { background-blend-mode: screen, normal; }
+    </style>
+      <p class="list">BBLSTQ a list screens the glyph layer.</p>
+      <p class="listk">BBLSTKP a list without a blend.</p>
+      <p>${SLOT_PAD}</p></article>`,
+    ["BBLSTQ"],
+    ["BBLSTKP"],
+  );
+});
