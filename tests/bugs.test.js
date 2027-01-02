@@ -8727,8 +8727,8 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
     });
   }
 
-  function skipped(title, html, token, keep = []) {
-    test(title, { todo: true }, async () => {
+  function skipped(title, html, token, keep = [], open = true) {
+    test(title, open ? { todo: true } : {}, async () => {
       for (const text of await twice(html)) {
         assert.match(text, new RegExp(token));
         for (const word of keep) assert.match(text, new RegExp(word));
@@ -8827,6 +8827,7 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     "DROPSHQ",
     ["DROPKEEP"],
+    false,
   );
   skipped(
     DLAB,
@@ -8835,6 +8836,7 @@ describe("ink the 20270102 fuzz still reads", { skip }, () => {
       <p>${SLOT_PAD}</p></article>`,
     "LABDRPQ",
     ["HOSTDRP", "KEEPDROP"],
+    false,
   );
   skipped(
     BDIF,

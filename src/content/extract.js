@@ -5353,6 +5353,81 @@
   }
 
   /**
+   * The offset copy a CSS `drop-shadow()` paints, or null when the arguments
+   * cannot be read.
+   *
+   * The color may lead or follow the lengths. Two lengths are the offset and
+   * the blur is zero; a third length is the blur. A computed filter writes
+   * pixels, so a length in `em` is left unread.
+   */
+  function parseDropShadow(args) {
+    const text = String(args || "").trim();
+    if (!text) return null;
+    let colorText = "";
+    let rest = text;
+    const fn = /(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|color)\(/i.exec(text);
+    if (fn) {
+      let depth = 0;
+      let end = -1;
+      for (let i = fn.index; i < text.length; i += 1) {
+        if (text[i] === "(") depth += 1;
+        else if (text[i] === ")") {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      if (end < 0) return null;
+      colorText = text.slice(fn.index, end);
+      rest = `${text.slice(0, fn.index)} ${text.slice(end)}`.trim();
+    } else {
+      const hex = /#[0-9a-f]{3,8}\b/i.exec(text);
+      if (hex) {
+        colorText = hex[0];
+        rest = `${text.slice(0, hex.index)} ${text.slice(hex.index + hex[0].length)}`.trim();
+      }
+    }
+    const numbers = [];
+    const words = [];
+    for (const token of rest.split(/\s+/).filter(Boolean)) {
+      if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:px)?$/i.test(token)) numbers.push(token);
+      else if (/^[a-z]+$/i.test(token)) words.push(token);
+      else return null;
+    }
+    if (!colorText) colorText = words[0] || "";
+    if (!colorText || numbers.length < 2 || numbers.length > 3) return null;
+    const px = numbers.map((token) => lengthPx(token));
+    if (px.some((value) => value === null)) return null;
+    const color = rgbParts(colorText);
+    if (!color) return null;
+    return { dx: px[0], dy: px[1], blur: px[2] || 0, color };
+  }
+
+  /**
+   * Ink a `drop-shadow()` adds beside `source`, or null when it cannot be read.
+   *
+   * The shadow is the alpha mask drawn in its own color, under the glyph and
+   * shifted by the offset. An opaque glyph with no offset and no blur covers
+   * that copy, so the shadow adds nothing. A transparent mask has nothing to
+   * shift. Anything else is a second paint, and a later filter recolors it
+   * with the glyph.
+   */
+  function dropShadowExtra(step, source) {
+    const parsed = parseDropShadow(step.args);
+    if (!parsed) return null;
+    const alpha = source.a ?? 1;
+    if (alpha <= 0.02) return undefined;
+    const opaque = alpha >= 0.98;
+    const spills = Math.abs(parsed.dx) > 0.5 || Math.abs(parsed.dy) > 0.5 || parsed.blur > 0.5;
+    if (opaque && !spills) return undefined;
+    const shadowAlpha = Math.min(parsed.color.a ?? 1, alpha);
+    if (shadowAlpha <= 0.02) return undefined;
+    return { r: parsed.color.r, g: parsed.color.g, b: parsed.color.b, a: shadowAlpha };
+  }
+
+  /**
    * Whether `ink` drawn over `field` has no contrast once filters and blend
    * modes have recolored both.
    *
@@ -5366,48 +5441,85 @@
    * `leading` is a pseudo's own style, applied before the host's. A blend
    * then mixes the group with the backdrop behind that element. The glyph
    * and the chip share that backdrop when the chip is in the group, and the
-   * glyph mixes alone when the chip is the backdrop. A filter or a blend
+   * glyph mixes alone when the chip is the backdrop. A drop shadow is a
+   * second paint in that same group: white type with a dark offset copy is
+   * ink even when the type itself matches the page. A filter or a blend
    * this cannot read leaves the text.
    */
   function effectsBlanks(ink, field, fieldAt, element, leading) {
     let fg = { r: ink.r, g: ink.g, b: ink.b, a: ink.a ?? 1 };
     let bg = { r: field.r, g: field.g, b: field.b, a: 1 };
-    const paint = (color, filter, host) => applyFilterList(color, filter, host);
-    if (leading) {
-      const filtered = paint(fg, leading.filter, element);
-      if (!filtered) return false;
-      fg = filtered;
-      if (fieldAt === null) {
-        const filteredField = paint(bg, leading.filter, element);
-        if (!filteredField) return false;
-        bg = filteredField;
+    let shadows = [];
+    const applyFilter = (filter, host, covers) => {
+      const steps = filterSteps(filter);
+      if (!steps) return false;
+      for (const step of steps) {
+        if (step.name === "drop-shadow") {
+          const extra = dropShadowExtra(step, fg);
+          if (extra === null) return false;
+          if (extra) shadows.push(extra);
+          continue;
+        }
+        const next = filterStepColor(fg, step, host);
+        if (!next) return false;
+        fg = next;
+        const painted = [];
+        for (const shadow of shadows) {
+          const out = filterStepColor(shadow, step, host);
+          if (!out) return false;
+          painted.push(out);
+        }
+        shadows = painted;
+        if (!covers) continue;
+        const nextBg = filterStepColor(bg, step, host);
+        if (!nextBg) return false;
+        bg = nextBg;
       }
-      const blended = blendGroup(fg, bg, fieldAt === null, leading.mixBlendMode, element);
+      return true;
+    };
+    const applyBlend = (mode, backdropStart, covers) => {
+      const blended = blendGroup(fg, bg, covers, mode, backdropStart);
       if (blended === null) return false;
       fg = blended.fg;
       bg = blended.bg;
+      const blend = String(mode || "normal")
+        .trim()
+        .toLowerCase();
+      if (!blend || blend === "normal" || !shadows.length) return true;
+      if (!isElementNode(backdropStart)) return false;
+      const behind = solidGround(backdropStart);
+      if (!behind) return false;
+      const painted = [];
+      for (const shadow of shadows) {
+        if ((shadow.a ?? 1) < 0.98) return false;
+        const out = blendColor(shadow, behind.color, blend);
+        if (!out) return false;
+        painted.push(out);
+      }
+      shadows = painted;
+      return true;
+    };
+    if (leading) {
+      if (!applyFilter(leading.filter, element, fieldAt === null)) return false;
+      if (!applyBlend(leading.mixBlendMode, element, fieldAt === null)) return false;
     }
     for (let current = element; isElementNode(current); current = flatParent(current)) {
       const style = getComputedStyle(current);
       const covers = fieldAt === null || current === fieldAt || flatContains(current, fieldAt);
-      const filtered = paint(fg, style.filter, current);
-      if (!filtered) return false;
-      fg = filtered;
-      if (covers) {
-        const filteredField = paint(bg, style.filter, current);
-        if (!filteredField) return false;
-        bg = filteredField;
-      }
-      const blended = blendGroup(fg, bg, covers, style.mixBlendMode, flatParent(current));
-      if (blended === null) return false;
-      fg = blended.fg;
-      bg = blended.bg;
+      if (!applyFilter(style.filter, current, covers)) return false;
+      if (!applyBlend(style.mixBlendMode, flatParent(current), covers)) return false;
     }
     // 1.15 is the same color. Difference and exclusion of the body color on
     // the page land near 1.3, and the page shows only a trace, so a blend or
     // a filter that leaves a trace counts as no ink. Hard-light, multiply,
-    // and luminosity stay far above it.
-    return contrastRatio(compositeOver(fg, bg), bg) < 1.35;
+    // and luminosity stay far above it. A shadow that still contrasts is
+    // the ink, even when the glyph itself washed out.
+    const blank = (color) => contrastRatio(compositeOver(color, bg), bg) < 1.35;
+    if (!blank(fg)) return false;
+    for (const shadow of shadows) {
+      if (!blank(shadow)) return false;
+    }
+    return true;
   }
 
   /**
