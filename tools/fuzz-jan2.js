@@ -3,10 +3,10 @@
  * Product code is not involved: these only drive the packaged extension.
  *
  * An SVG merge, tile, erode, convolve, specular light, or image that clears
- * the glyphs is still read. A drop shadow that is the only ink is left
- * unread, and so is a generated label drawn the same way. A background
- * blend that paints the glyphs is left unread, and one that erases a clip
- * list is still read. A covering control beside each case still has to pass.
+ * the glyphs is still read. A drop shadow that is the only ink is spoken,
+ * and so is a generated label drawn the same way. A background blend that
+ * paints the glyphs is left unread, and one that erases a clip list is
+ * still read. A covering control beside each case still has to pass.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
   <style>
@@ -225,8 +225,6 @@ export function jan2Scenarios(ctx) {
   const CONV = "An SVG convolve that paints white is still read aloud";
   const SPEC = "An SVG specular light that clears the glyphs is still read aloud";
   const IMAGE = "An SVG image that paints white is still read aloud";
-  const DROP = "A drop shadow that is the only ink is left unread";
-  const DLAB = "A generated label whose drop shadow is the only ink is left unread";
   const BDIF = "A background blend that paints the glyphs is left unread";
   const BLIST = "A background blend that erases a clip list is still read aloud";
 
@@ -291,15 +289,15 @@ export function jan2Scenarios(ctx) {
       fail: `tile ${has(text, "FETILEK")} dilate ${has(text, "FEDILKP")} conv ${has(text, "FECONKP")} light ${has(text, "FEDIFFQ")} plain ${has(text, "FEIMKEEP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan2-drop", DROP, "jan2-drop.html", (text) => ({
-      ok: !has(text, "DROPSHQ") && has(text, "DROPKEEP") && open(text),
-      pass: "left the drop shadow unread and kept the dark line",
+    caseScenario("jan2-drop", "", "jan2-drop.html", (text) => ({
+      ok: has(text, "DROPSHQ") && has(text, "DROPKEEP") && open(text),
+      pass: "spoke the drop shadow and kept the dark line",
       fail: `shadow ${has(text, "DROPSHQ")} keep ${has(text, "DROPKEEP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan2-dlab", DLAB, "jan2-drop.html", (text) => ({
-      ok: !has(text, "LABDRPQ") && has(text, "HOSTDRP") && has(text, "KEEPDROP") && open(text),
-      pass: "left the drop-shadow label unread and kept the host words",
+    caseScenario("jan2-dlab", "", "jan2-drop.html", (text) => ({
+      ok: has(text, "LABDRPQ") && has(text, "HOSTDRP") && has(text, "KEEPDROP") && open(text),
+      pass: "spoke the drop-shadow label and kept the host words",
       fail: `label ${has(text, "LABDRPQ")} host ${has(text, "HOSTDRP")} keep ${has(text, "KEEPDROP")} open ${open(text)}`,
       dump: {},
     })),
