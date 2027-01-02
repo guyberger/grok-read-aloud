@@ -5089,14 +5089,164 @@
   }
 
   /**
+   * `feMerge` composites its nodes bottom to top with source-over.
+   *
+   * The first node is the back layer. A missing input is null, and the
+   * caller keeps the text. No nodes at all paint nothing.
+   */
+  function mergePrimitive(node, results, previous) {
+    const nodes = [];
+    for (const child of node.children || []) {
+      if (String(child.localName || "").toLowerCase() === "femergenode") nodes.push(child);
+    }
+    if (!nodes.length) return { r: 0, g: 0, b: 0, a: 0 };
+    let acc = null;
+    for (const child of nodes) {
+      const input = svgInput(child, "in", results, previous);
+      if (!input) return null;
+      const layer = { r: input.r, g: input.g, b: input.b, a: input.a ?? 1 };
+      acc = acc ? sourceOver(layer, acc) : layer;
+    }
+    return acc;
+  }
+
+  /**
+   * One `feTile` of a solid pixel.
+   *
+   * Tiling repeats that pixel across the filter region, so a white flood
+   * stays white and a cut flood stays the color of the glyph.
+   */
+  function tilePrimitive(node, results, previous) {
+    const input = svgInput(node, "in", results, previous);
+    if (!input) return null;
+    return { r: input.r, g: input.g, b: input.b, a: input.a ?? 1 };
+  }
+
+  /**
+   * One `feConvolveMatrix` of order 1, or null when the kernel is spatial.
+   *
+   * A single weight is a per-pixel scale plus the bias. A zero kernel with
+   * bias 1 paints white and keeps the alpha when `preserveAlpha` is set.
+   * The identity kernel leaves the pixel. A larger order reads the neighbors,
+   * which this does not, so the caller keeps the text.
+   */
+  function convolvePrimitive(node, input) {
+    const order = String(node.getAttribute("order") || "3")
+      .trim()
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map(Number);
+    const width = order[0];
+    const height = order.length > 1 ? order[1] : width;
+    if (width !== 1 || height !== 1) return null;
+    const kernel = String(node.getAttribute("kernelMatrix") || "")
+      .trim()
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map(Number);
+    if (kernel.length !== 1 || !Number.isFinite(kernel[0])) return null;
+    const bias = svgNumber(node.getAttribute("bias"), 0);
+    if (bias === null) return null;
+    const divisorAttr = node.getAttribute("divisor");
+    let divisor;
+    if (divisorAttr === null || String(divisorAttr).trim() === "") divisor = kernel[0] === 0 ? 1 : kernel[0];
+    else divisor = svgNumber(divisorAttr, null);
+    if (!divisor) return null;
+    const preserve = String(node.getAttribute("preserveAlpha") || "false")
+      .trim()
+      .toLowerCase() === "true";
+    const alpha = input.a ?? 1;
+    const channel = (value) => clampUnit((kernel[0] * (value / 255) * alpha) / divisor + bias);
+    const outAlpha = preserve ? alpha : clampUnit((kernel[0] * alpha) / divisor + bias);
+    if (outAlpha <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+    return {
+      r: clampChannel((channel(input.r) / outAlpha) * 255),
+      g: clampChannel((channel(input.g) / outAlpha) * 255),
+      b: clampChannel((channel(input.b) / outAlpha) * 255),
+      a: outAlpha,
+    };
+  }
+
+  /**
+   * One `feMorphology`. Dilate keeps the pixel. A wide erode clears it.
+   *
+   * Erode eats the alpha from every edge. When the radius takes at least a
+   * quarter of the font size off each side, a stem at that size is gone, so
+   * the pixel is transparent. A smaller erode only thins the stroke, and the
+   * color stays. A radius this cannot read is null.
+   */
+  function morphologyPrimitive(node, input, element) {
+    const op = String(node.getAttribute("operator") || "erode")
+      .trim()
+      .toLowerCase();
+    if (op === "dilate") return { r: input.r, g: input.g, b: input.b, a: input.a ?? 1 };
+    if (op !== "erode") return null;
+    const radii = String(node.getAttribute("radius") || "0")
+      .trim()
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map(Number);
+    if (!radii.length || radii.some((value) => !Number.isFinite(value))) return null;
+    const radius = Math.min(...radii);
+    const style = element && typeof getComputedStyle === "function" ? getComputedStyle(element) : null;
+    const font = style ? cssPx(style.fontSize) : null;
+    if (font === null) return null;
+    if (radius * 2 >= font * 0.5) return { r: 0, g: 0, b: 0, a: 0 };
+    return { r: input.r, g: input.g, b: input.b, a: input.a ?? 1 };
+  }
+
+  /** Whether `feImage` is stretched across the whole filter region. */
+  function coversFilterRegion(node) {
+    const raw = (name, fallback) => String(node.getAttribute(name) ?? fallback).trim().toLowerCase();
+    const zero = (value) => value === "0" || value === "0%" || value === "0px";
+    const full = (value) => value === "100%";
+    return zero(raw("x", "0")) && zero(raw("y", "0")) && full(raw("width", "")) && full(raw("height", ""));
+  }
+
+  /**
+   * The solid fill of an SVG image URL, or null when it is not one color.
+   *
+   * A data URL whose markup names one fill is that paint, stretched over the
+   * filter region by the caller. A photo or a markup this cannot read stays.
+   */
+  function solidSvgFill(href) {
+    const text = String(href || "");
+    const marker = "data:image/svg+xml";
+    const at = text.toLowerCase().indexOf(marker);
+    if (at < 0) return null;
+    let body = text.slice(at + marker.length);
+    if (body.startsWith(";")) {
+      const comma = body.indexOf(",");
+      if (comma < 0) return null;
+      if (body.slice(0, comma).toLowerCase().includes("base64")) return null;
+      body = body.slice(comma + 1);
+    } else if (body.startsWith(",")) body = body.slice(1);
+    else return null;
+    let xml = body;
+    try {
+      xml = decodeURIComponent(body);
+    } catch {
+      return null;
+    }
+    const fill = /fill=(?:"|')([^"']+)(?:"|')/i.exec(xml);
+    if (!fill) return null;
+    const color = paintedChannels(fill[1]);
+    if (!color) return null;
+    return { r: color.r, g: color.g, b: color.b, a: color.a ?? 1 };
+  }
+
+  /**
    * `color` through the SVG filter `args` points at.
    *
    * Each primitive recolors one solid pixel: a flood replaces it, a color
    * matrix or a component transfer maps its channels, and a blend or a
-   * composite mixes two stored results. A blur or an offset leaves a flat
-   * pixel as it is. A merge, a light, a displacement, or a filter that is
-   * not in the page is not a color this can place, so this is null and the
-   * caller keeps the text.
+   * composite mixes two stored results. A merge stacks those results. A
+   * tile repeats a solid pixel. An order-1 convolve scales it. A wide erode
+   * clears it, and a dilate leaves it. A specular light replaces the glyph
+   * with a highlight that does not cover the flat face, so the page shows
+   * through. A blur or an offset leaves a flat pixel as it is. A diffuse
+   * light, a displacement, or a filter that is not in the page is not a
+   * color this can place, so this is null and the caller keeps the text.
    */
   function svgFilterColor(color, args, element) {
     const id = /#([^)"'\s]+)/.exec(String(args));
@@ -5135,6 +5285,24 @@
           if (second === undefined) return null;
           output = name === "feblend" ? blendPrimitive(kid, input, second) : compositePrimitive(kid, input, second);
         }
+      } else if (name === "femerge") {
+        output = mergePrimitive(kid, results, previous);
+      } else if (name === "fetile") {
+        output = tilePrimitive(kid, results, previous);
+      } else if (name === "feconvolvematrix") {
+        const input = svgInput(kid, "in", results, previous);
+        if (input === undefined) return null;
+        output = convolvePrimitive(kid, input);
+      } else if (name === "femorphology") {
+        const input = svgInput(kid, "in", results, previous);
+        if (input === undefined) return null;
+        output = morphologyPrimitive(kid, input, element);
+      } else if (name === "fespecularlighting") {
+        output = { r: 0, g: 0, b: 0, a: 0 };
+      } else if (name === "feimage") {
+        if (!coversFilterRegion(kid)) return null;
+        const href = kid.getAttribute("href") || kid.getAttribute("xlink:href") || "";
+        output = solidSvgFill(href);
       } else {
         return null;
       }

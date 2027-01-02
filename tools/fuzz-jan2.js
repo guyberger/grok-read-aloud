@@ -2,10 +2,10 @@
  * Adversarial scenarios for seed 20270102.
  * Product code is not involved: these only drive the packaged extension.
  *
- * An SVG merge, tile, erode, convolve, specular light, or image that clears
- * the glyphs is still read. A drop shadow that is the only ink is spoken,
- * and so is a generated label drawn the same way. A background blend that
- * paints the glyphs is spoken, and one that erases a clip list is left
+ * An SVG merge, tile, erode, convolve, specular light, or white image that
+ * clears the glyphs is left unread. A drop shadow that is the only ink is
+ * spoken, and so is a generated label drawn the same way. A background blend
+ * that paints the glyphs is spoken, and one that erases a clip list is left
  * unread. A covering control beside each case still has to pass.
  */
 const shell = (title, body, extra = "") => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
@@ -217,19 +217,11 @@ export function jan2Scenarios(ctx) {
 
   const open = (text) => has(text, "PADOPEN");
 
-  const MERGE = "An SVG merge that clears the glyphs is still read aloud";
-  const ANCESTOR = "An ancestor SVG merge that clears the line is still read aloud";
-  const LABEL = "A generated label cleared by an SVG merge is still read aloud";
-  const TILE = "An SVG tile of white paint is still read aloud";
-  const ERODE = "An SVG erode that clears the glyphs is still read aloud";
-  const CONV = "An SVG convolve that paints white is still read aloud";
-  const SPEC = "An SVG specular light that clears the glyphs is still read aloud";
-  const IMAGE = "An SVG image that paints white is still read aloud";
 
   return [
-    caseScenario("jan2-merge", MERGE, "jan2-merge.html", (text) => ({
-      ok: has(text, "MERGWHT") && has(text, "MRGARTH") && has(text, "MERGEKP") && has(text, "MERGESRC") && !has(text, "ARITHQ") && !has(text, "FEFLODQ") && open(text),
-      pass: "read both clearing merges and kept the cut flood",
+    caseScenario("jan2-merge", "", "jan2-merge.html", (text) => ({
+      ok: !has(text, "MERGWHT") && !has(text, "MRGARTH") && has(text, "MERGEKP") && has(text, "MERGESRC") && !has(text, "ARITHQ") && !has(text, "FEFLODQ") && open(text),
+      pass: "left both clearing merges unread and kept the cut flood",
       fail: `white ${has(text, "MERGWHT")} arith ${has(text, "MRGARTH")} keep ${has(text, "MERGEKP")} src ${has(text, "MERGESRC")} bare ${has(text, "ARITHQ")} flood ${has(text, "FEFLODQ")} open ${open(text)}`,
       dump: {},
     })),
@@ -239,45 +231,45 @@ export function jan2Scenarios(ctx) {
       fail: `keep ${has(text, "MERGEKP")} src ${has(text, "MERGESRC")} plain ${has(text, "ANCKEEP")} bare ${has(text, "ARITHQ")} flood ${has(text, "FEFLODQ")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan2-ancestor", ANCESTOR, "jan2-merge.html", (text) => ({
-      ok: has(text, "ANCMRGQ") && has(text, "ANCKEEP") && !has(text, "FEFLODQ") && open(text),
-      pass: "read the ancestor merge and kept the plain line",
+    caseScenario("jan2-ancestor", "", "jan2-merge.html", (text) => ({
+      ok: !has(text, "ANCMRGQ") && has(text, "ANCKEEP") && !has(text, "FEFLODQ") && open(text),
+      pass: "left the ancestor merge unread and kept the plain line",
       fail: `ancestor ${has(text, "ANCMRGQ")} plain ${has(text, "ANCKEEP")} flood ${has(text, "FEFLODQ")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan2-label", LABEL, "jan2-merge.html", (text) => ({
-      ok: has(text, "LABMRGQ") && has(text, "HOSTMRG") && has(text, "KEEPMRG") && open(text),
-      pass: "read the cleared label and kept the host words",
+    caseScenario("jan2-label", "", "jan2-merge.html", (text) => ({
+      ok: !has(text, "LABMRGQ") && has(text, "HOSTMRG") && has(text, "KEEPMRG") && open(text),
+      pass: "left the cleared label unread and kept the host words",
       fail: `label ${has(text, "LABMRGQ")} host ${has(text, "HOSTMRG")} keep ${has(text, "KEEPMRG")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan2-tile", TILE, "jan2-prim.html", (text) => ({
-      ok: has(text, "FETILEQ") && has(text, "FETILEK") && open(text),
-      pass: "read the white tile and kept the cut tile",
+    caseScenario("jan2-tile", "", "jan2-prim.html", (text) => ({
+      ok: !has(text, "FETILEQ") && has(text, "FETILEK") && open(text),
+      pass: "left the white tile unread and kept the cut tile",
       fail: `white ${has(text, "FETILEQ")} keep ${has(text, "FETILEK")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan2-erode", ERODE, "jan2-prim.html", (text) => ({
-      ok: has(text, "FEERODQ") && has(text, "FEDILKP") && open(text),
-      pass: "read the erode and kept the dilate",
+    caseScenario("jan2-erode", "", "jan2-prim.html", (text) => ({
+      ok: !has(text, "FEERODQ") && has(text, "FEDILKP") && open(text),
+      pass: "left the erode unread and kept the dilate",
       fail: `erode ${has(text, "FEERODQ")} dilate ${has(text, "FEDILKP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan2-conv", CONV, "jan2-prim.html", (text) => ({
-      ok: has(text, "FECONVQ") && has(text, "FECONKP") && open(text),
-      pass: "read the white convolve and kept the identity",
+    caseScenario("jan2-conv", "", "jan2-prim.html", (text) => ({
+      ok: !has(text, "FECONVQ") && has(text, "FECONKP") && open(text),
+      pass: "left the white convolve unread and kept the identity",
       fail: `white ${has(text, "FECONVQ")} keep ${has(text, "FECONKP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan2-spec", SPEC, "jan2-prim.html", (text) => ({
-      ok: has(text, "FESPECQ") && has(text, "FEDIFFQ") && has(text, "FEIMKEEP") && open(text),
-      pass: "read the specular light and kept the diffuse light",
+    caseScenario("jan2-spec", "", "jan2-prim.html", (text) => ({
+      ok: !has(text, "FESPECQ") && has(text, "FEDIFFQ") && has(text, "FEIMKEEP") && open(text),
+      pass: "left the specular light unread and kept the diffuse light",
       fail: `spec ${has(text, "FESPECQ")} diffuse ${has(text, "FEDIFFQ")} plain ${has(text, "FEIMKEEP")} open ${open(text)}`,
       dump: {},
     })),
-    caseScenario("jan2-image", IMAGE, "jan2-prim.html", (text) => ({
-      ok: has(text, "FEIMGQ") && has(text, "FEIMKEEP") && open(text),
-      pass: "read the white image and kept the plain line",
+    caseScenario("jan2-image", "", "jan2-prim.html", (text) => ({
+      ok: !has(text, "FEIMGQ") && has(text, "FEIMKEEP") && open(text),
+      pass: "left the white image unread and kept the plain line",
       fail: `image ${has(text, "FEIMGQ")} plain ${has(text, "FEIMKEEP")} open ${open(text)}`,
       dump: {},
     })),
